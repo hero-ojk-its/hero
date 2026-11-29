@@ -16,19 +16,25 @@ import {
   Check,
   ScrollText,
   X,
+  History,
+  Save,
 } from 'lucide-react';
 import {
   fetchProfilPov,
   generateDraftTanggapan,
+  simpanVersiTanggapan,
   pesanGalatTanggapan,
   warnaTingkatDampak,
 } from '../../lib/tanggapanApi';
 import type {
   ProfilPov,
   DraftTanggapanResponse,
+  TanggapanVersiRingkas,
+  TanggapanVersiDetail,
   PesanGalat,
 } from '../../lib/tanggapanApi';
 import { TanggapanPovExportModal } from './TanggapanPovExportModal';
+import { TanggapanPovVersionHistory } from './TanggapanPovVersionHistory';
 
 export interface TanggapanPovPanelProps {
   documentId: number;
@@ -158,6 +164,26 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
   // --------------------------------------------------------------------------
+  // State Versioning Tanggapan Analis (Issue #80, HERO Fase 4)
+  // --------------------------------------------------------------------------
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const [catatanVersiInput, setCatatanVersiInput] = useState<string>('');
+  const [isSavingVersion, setIsSavingVersion] = useState<boolean>(false);
+  const [saveVersionError, setSaveVersionError] = useState<PesanGalat | null>(null);
+  const [saveVersionFeedback, setSaveVersionFeedback] = useState<{
+    type: 'success' | 'info';
+    message: string;
+    nomorVersi: number;
+    baru: boolean;
+  } | null>(null);
+
+  const [isHistoryExpanded, setIsHistoryExpanded] = useState<boolean>(false);
+  const [activeLoadedVersion, setActiveLoadedVersion] = useState<TanggapanVersiDetail | null>(null);
+  const [refreshVersionTrigger, setRefreshVersionTrigger] = useState<number>(0);
+  const [riwayatVersiList, setRiwayatVersiList] = useState<TanggapanVersiRingkas[]>([]);
+  const [exportVersiTarget, setExportVersiTarget] = useState<number | null>(null);
+
+  // --------------------------------------------------------------------------
   // 1. Pemuatan Profil PoV saat mount / coba lagi
   // --------------------------------------------------------------------------
   const muatProfil = useCallback(async () => {
@@ -191,12 +217,113 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
     setErrorGenerate(null);
     setPasalHilang([]);
     setExportNotice(null);
+    setActiveLoadedVersion(null);
+    setSaveVersionFeedback(null);
+    setExportVersiTarget(null);
+    setRiwayatVersiList([]);
+    setRefreshVersionTrigger((c) => c + 1);
   }, [documentId]);
+
+  // Sinkronisasi pembersihan state saat selectedProfilId berubah
+  useEffect(() => {
+    setActiveLoadedVersion(null);
+    setSaveVersionFeedback(null);
+    setExportVersiTarget(null);
+    setRiwayatVersiList([]);
+    setRefreshVersionTrigger((c) => c + 1);
+  }, [selectedProfilId]);
 
   // Profil yang sedang dipilih
   const activeProfil = useMemo(() => {
     return profilList.find((p) => p.id === selectedProfilId) || null;
   }, [profilList, selectedProfilId]);
+
+  // Tanggapan analis yang valid (kunci <= 40 karakter, teks tidak kosong)
+  const activeSudah = useMemo(() => {
+    const res: Record<string, string> = {};
+    for (const [k, v] of Object.entries(analystResponses)) {
+      if (typeof v === 'string' && v.trim().length > 0) {
+        const cleanKey = k.trim();
+        if (cleanKey.length <= 40) {
+          res[cleanKey] = v.trim();
+        }
+      }
+    }
+    return res;
+  }, [analystResponses]);
+
+  const jumlahTanggapanTerisi = Object.keys(activeSudah).length;
+
+  // --------------------------------------------------------------------------
+  // Handler Versioning Tanggapan Analis
+  // --------------------------------------------------------------------------
+  const handleOpenSaveModal = () => {
+    setCatatanVersiInput('');
+    setSaveVersionError(null);
+    setIsSaveModalOpen(true);
+  };
+
+  const handleSimpanVersi = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (isSavingVersion || !selectedProfilId) return;
+
+    if (catatanVersiInput.length > 500) {
+      setSaveVersionError({
+        judul: 'Catatan Versi Terlalu Panjang',
+        pesan: 'Catatan versi maksimal 500 karakter.',
+      });
+      return;
+    }
+
+    setIsSavingVersion(true);
+    setSaveVersionError(null);
+
+    try {
+      const res = await simpanVersiTanggapan(documentId, {
+        profil: selectedProfilId,
+        sudah: activeSudah,
+        catatan_versi: catatanVersiInput.trim() || undefined,
+      });
+
+      if (res.baru) {
+        setSaveVersionFeedback({
+          type: 'success',
+          message: `Versi ${res.nomor_versi} berhasil disimpan (${res.jumlah_pasal} pasal).`,
+          nomorVersi: res.nomor_versi,
+          baru: true,
+        });
+      } else {
+        setSaveVersionFeedback({
+          type: 'info',
+          message: `Tidak ada perubahan tanggapan sejak Versi ${res.nomor_versi}. Versi baru tidak dibuat.`,
+          nomorVersi: res.nomor_versi,
+          baru: false,
+        });
+      }
+
+      setRefreshVersionTrigger((c) => c + 1);
+      setIsSaveModalOpen(false);
+    } catch (err) {
+      setSaveVersionError(pesanGalatTanggapan(err));
+    } finally {
+      setIsSavingVersion(false);
+    }
+  };
+
+  const handlePilihVersi = (detail: TanggapanVersiDetail) => {
+    setAnalystResponses(detail.sudah || {});
+    setActiveLoadedVersion(detail);
+    const newlyExpanded: Record<string, boolean> = { ...expandedCards };
+    Object.keys(detail.sudah || {}).forEach((pasal) => {
+      newlyExpanded[pasal] = true;
+    });
+    setExpandedCards(newlyExpanded);
+  };
+
+  const handleEksporVersiFromHistory = (versi: TanggapanVersiRingkas) => {
+    setExportVersiTarget(versi.nomor_versi);
+    setIsExportModalOpen(true);
+  };
 
   // --------------------------------------------------------------------------
   // 2. Eksekusi Generate Draft Tanggapan PoV
@@ -419,12 +546,47 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                 </label>
               </div>
 
-              {/* Tombol Aksi: Ekspor Catatan Dinas & Generate */}
+              {/* Tombol Aksi: Riwayat Versi, Simpan Versi, Ekspor Catatan Dinas & Generate */}
               <div className="sm:col-span-2 lg:col-span-1 flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryExpanded((prev) => !prev)}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    isHistoryExpanded
+                      ? 'bg-red-50 border-red-300 text-red-800'
+                      : 'bg-white hover:bg-gray-50 border-gray-300 text-gray-700 shadow-2xs'
+                  }`}
+                  title={isHistoryExpanded ? 'Tutup riwayat versi' : 'Lihat riwayat versi tersimpan'}
+                >
+                  <History size={14} className="text-red-700 shrink-0" />
+                  <span>Riwayat Versi</span>
+                  {riwayatVersiList.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-red-100 text-red-800 font-bold border border-red-200">
+                      {riwayatVersiList.length}
+                    </span>
+                  )}
+                </button>
+
                 {laporan && (
                   <button
                     type="button"
-                    onClick={() => setIsExportModalOpen(true)}
+                    onClick={handleOpenSaveModal}
+                    disabled={generating || isSavingVersion}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    title="Simpan kumpulan tanggapan saat ini sebagai versi baru"
+                  >
+                    <Save size={14} className="text-red-700 shrink-0" />
+                    <span>Simpan Versi</span>
+                  </button>
+                )}
+
+                {laporan && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportVersiTarget(null);
+                      setIsExportModalOpen(true);
+                    }}
                     disabled={generating}
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
                     title="Ekspor draft tanggapan ke naskah Catatan Dinas (DOCX/PDF)"
@@ -502,12 +664,27 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                 )}
               </div>
             )}
+
+            {/* Riwayat Versi Tanggapan PoV (Issue #80, HERO Fase 4) */}
+            {isHistoryExpanded && (
+              <div className="pt-3.5 border-t border-gray-200">
+                <TanggapanPovVersionHistory
+                  documentId={documentId}
+                  profil={selectedProfilId}
+                  activeVersi={activeLoadedVersion?.nomor_versi ?? null}
+                  refreshTrigger={refreshVersionTrigger}
+                  onPilihVersi={handlePilihVersi}
+                  onEksporVersi={handleEksporVersiFromHistory}
+                  onRiwayatLoaded={(items) => setRiwayatVersiList(items)}
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* ==================================================================== */}
-      {/* 2. ERROR & STATUS GENERATE                                           */}
+      {/* 2. ERROR & STATUS GENERATE / VERSIONING                              */}
       {/* ==================================================================== */}
       {errorGenerate && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-xl space-y-2">
@@ -516,6 +693,74 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
             <span>{errorGenerate.judul}</span>
           </div>
           <p className="text-xs text-red-700 leading-normal">{errorGenerate.pesan}</p>
+        </div>
+      )}
+
+      {/* Banner Feedback Simpan Versi Tanggapan */}
+      {saveVersionFeedback && (
+        <div
+          className={`p-3.5 rounded-xl border flex items-start justify-between gap-3 shadow-2xs ${
+            saveVersionFeedback.baru
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : 'bg-blue-50 border-blue-300 text-blue-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs">
+            {saveVersionFeedback.baru ? (
+              <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+            ) : (
+              <Info size={16} className="text-blue-600 shrink-0" />
+            )}
+            <span className="font-medium">{saveVersionFeedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSaveVersionFeedback(null)}
+            className="text-gray-400 hover:text-gray-600 p-0.5 rounded cursor-pointer"
+            aria-label="Tutup pesan"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Banner Versi Historis Aktif di Editor */}
+      {activeLoadedVersion && (
+        <div className="p-3.5 rounded-xl border bg-amber-50 border-amber-300 text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-2xs">
+          <div className="flex items-center gap-2.5 text-xs">
+            <History size={16} className="text-amber-700 shrink-0" />
+            <div>
+              <span className="font-bold">
+                Versi {activeLoadedVersion.nomor_versi} sedang aktif di editor
+              </span>
+              <span className="text-amber-800 ml-1.5 text-[11px]">
+                ({activeLoadedVersion.jumlah_pasal} pasal ditanggapi
+                {activeLoadedVersion.catatan_versi ? ` — "${activeLoadedVersion.catatan_versi}"` : ''})
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setExportVersiTarget(activeLoadedVersion.nomor_versi);
+                setIsExportModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-semibold cursor-pointer shadow-2xs"
+            >
+              <ScrollText size={12} />
+              <span>Ekspor Versi {activeLoadedVersion.nomor_versi}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveLoadedVersion(null)}
+              className="text-amber-700 hover:text-amber-900 p-1 rounded hover:bg-amber-100 cursor-pointer"
+              title="Tutup banner versi aktif (tanggapan tetap di editor)"
+              aria-label="Tutup banner versi"
+            >
+              <X size={15} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1020,10 +1265,153 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
           </div>
         </div>
       )}
+      {/* Modal Simpan Versi Tanggapan */}
+      {isSaveModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSavingVersion) setIsSaveModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-simpan-versi-title"
+            className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-gray-200"
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-3 bg-white">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-red-100 flex items-center justify-center text-red-700 shrink-0">
+                  <Save size={18} />
+                </div>
+                <div>
+                  <h3 id="modal-simpan-versi-title" className="text-sm font-bold text-gray-900">
+                    Simpan Versi Tanggapan PoV
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    Arsipkan kumpulan tanggapan analis per pasal ke dalam basis data versi.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(false)}
+                disabled={isSavingVersion}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 disabled:opacity-50 cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <form onSubmit={handleSimpanVersi} className="p-5 space-y-4 bg-gray-50/50">
+              {saveVersionError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs space-y-1">
+                  <div className="font-semibold text-red-800 flex items-center gap-1.5">
+                    <AlertCircle size={14} className="text-red-600 shrink-0" />
+                    <span>{saveVersionError.judul}</span>
+                  </div>
+                  <p className="text-red-700">{saveVersionError.pesan}</p>
+                </div>
+              )}
+
+              {/* Status Ringkasan Tanggapan */}
+              <div className="p-3 bg-white border border-gray-200 rounded-lg space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-500">Profil Sudut Pandang (PoV):</span>
+                  <span className="font-semibold text-gray-800">
+                    {activeProfil?.nama || selectedProfilId}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-500">Pasal Ditanggapi:</span>
+                  <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    {jumlahTanggapanTerisi} pasal
+                  </span>
+                </div>
+                {activeLoadedVersion && (
+                  <div className="flex items-center justify-between pt-1 border-t border-gray-100 text-[11px] text-amber-800">
+                    <span>Basis Versi Sebelumnya:</span>
+                    <span className="font-semibold">Versi {activeLoadedVersion.nomor_versi}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Input Catatan Versi (Maks 500 karakter) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="catatan-versi-input" className="text-xs font-semibold text-gray-700">
+                    Catatan Versi (Opsional):
+                  </label>
+                  <span
+                    className={`text-[11px] font-mono ${
+                      catatanVersiInput.length > 500
+                        ? 'text-red-600 font-bold'
+                        : catatanVersiInput.length > 450
+                        ? 'text-amber-600'
+                        : 'text-gray-400'
+                    }`}
+                  >
+                    {catatanVersiInput.length} / 500
+                  </span>
+                </div>
+                <textarea
+                  id="catatan-versi-input"
+                  rows={3}
+                  value={catatanVersiInput}
+                  onChange={(e) => setCatatanVersiInput(e.target.value)}
+                  placeholder="Misal: Penyesuaian tanggapan Pasal 7 terkait SLA integrasi API Core Banking..."
+                  maxLength={500}
+                  disabled={isSavingVersion}
+                  className="w-full text-xs p-2.5 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-red-600 focus:border-red-600 leading-relaxed placeholder:text-gray-400"
+                />
+                <p className="text-[11px] text-gray-400 leading-relaxed">
+                  Catatan ini akan tampil di daftar riwayat untuk memudahkan identifikasi versi.
+                </p>
+              </div>
+
+              {/* Modal Actions */}
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => setIsSaveModalOpen(false)}
+                  disabled={isSavingVersion}
+                  className="px-3.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingVersion}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-red-700 hover:bg-red-800 transition cursor-pointer disabled:opacity-60 shadow-xs"
+                >
+                  {isSavingVersion ? (
+                    <>
+                      <RefreshCw size={13} className="animate-spin" />
+                      <span>Menyimpan Versi...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={14} />
+                      <span>Simpan Versi</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal Ekspor Catatan Dinas Tanggapan PoV */}
       <TanggapanPovExportModal
         open={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
+        onClose={() => {
+          setIsExportModalOpen(false);
+          setExportVersiTarget(null);
+        }}
         documentId={documentId}
         profil={selectedProfilId}
         denganHarmonisasi={denganHarmonisasi}
@@ -1032,6 +1420,8 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
         defaultYth={laporan?.surat?.kepada}
         defaultDari={laporan?.surat?.dari}
         defaultHal={laporan?.surat?.hal}
+        versiDipilih={exportVersiTarget}
+        riwayatVersi={riwayatVersiList}
         onSuccess={(result) => {
           setExportNotice({
             filename: result.filename,
