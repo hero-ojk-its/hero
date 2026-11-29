@@ -156,6 +156,27 @@ export interface paths {
         patch: operations["update_category_api_v1_categories__category_id__patch"];
         trace?: never;
     };
+    "/api/v1/ingest/extract-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ekstraksi metadata otomatis dari file PDF sebelum proses upload/simpan
+         * @description Mengekstrak informasi metadata (Judul, Nomor, Jenis, Bidang/Sektor, Tanggal Terbit)
+         *     secara otomatis dari halaman awal PDF tanpa menyimpannya ke database.
+         */
+        post: operations["extract_metadata_api_v1_ingest_extract_metadata_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingest/upload-pdf": {
         parameters: {
             query?: never;
@@ -335,6 +356,27 @@ export interface paths {
         get: operations["ingest_status_api_v1_ingest_status_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/extract-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ekstraksi metadata otomatis dari file PDF
+         * @description Mengekstrak informasi metadata (Judul, Nomor, Jenis, Bidang/Sektor, Tanggal Terbit)
+         *     secara otomatis dari halaman awal PDF tanpa menyimpannya ke database.
+         */
+        post: operations["extract_metadata_api_v1_documents_extract_metadata_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -790,7 +832,13 @@ export interface paths {
         put?: never;
         /**
          * [Internal] Mengembalikan dokumen ke antrean ekstraksi
-         * @description Mengembalikan dokumen ke status 'diterima' dan mereset claimed_at (tidak mereset attempt count).
+         * @description Mengembalikan dokumen ke status 'diterima' dan mereset claimed_at.
+         *
+         *     Hitungan percobaan TIDAK direset kecuali ``reset_percobaan=true``. Tanpa itu,
+         *     dokumen yang sudah kehabisan jatah percobaan langsung ditandai gagal lagi di
+         *     bawah — benar untuk gangguan sesaat, tetapi membuat dokumen yang gagal karena
+         *     bug pipeline tidak akan pernah bisa diekstraksi ulang sesudah bug itu
+         *     diperbaiki (ditemukan 16 Nov 2026 pada dokumen matriks #2016 dan #2017).
          */
         post: operations["requeue_document_extraction_api_v1_internal_extraction_requeue__document_id__post"];
         delete?: never;
@@ -1425,6 +1473,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ml/tanggapan/profil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Daftar Profil PoV Tanggapan
+         * @description Profil sudut pandang (PoV) unit yang tersedia untuk menyusun draft tanggapan. Diteruskan apa adanya dari layanan analisa.
+         */
+        get: operations["get_ml_tanggapan_profil_api_v1_ml_tanggapan_profil_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ml/tanggapan/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Tanggapan Berbasis PoV Unit
+         * @description Draft tanggapan atas draft regulasi dari sudut pandang unit (PoV): pasal berdampak beserta alasannya,
+         *     checklist kelengkapan, dan susunan catatan dinas. Hasil berstatus Draft, tidak disimpan, dan tidak di-cache.
+         *
+         *     Bila temuan harmonisasi menyebut dokumen di luar hak akses pengguna, draft disusun ulang tanpa
+         *     harmonisasi (`harmonisasi_disaring: true`) karena nama dokumen pembanding ikut tertulis di teks narasi.
+         */
+        post: operations["post_ml_tanggapan_api_v1_ml_tanggapan__document_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ml/tanggapan/{document_id}/ekspor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ekspor Draft Tanggapan PoV (DOCX, PDF)
+         * @description Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa
+         *     dan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan
+         *     selain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).
+         *
+         *     Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final
+         *     divalidasi pilot user (#29).
+         */
+        post: operations["post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ml/cari": {
         parameters: {
             query?: never;
@@ -1542,13 +1659,34 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Ekspor laporan harmonisasi regulasi (DOCX, CSV, JSON) (US-50 #73)
-         * @description [US-50, FR-HRM-13] Mengekspor laporan hasil harmonisasi draft regulasi ke berkas DOCX, CSV, atau JSON
+         * Ekspor laporan harmonisasi regulasi (DOCX, CSV, JSON, XLSX) (US-50 #73)
+         * @description [US-50, FR-HRM-13] Mengekspor laporan hasil harmonisasi draft regulasi ke berkas DOCX, CSV, JSON, atau XLSX
          *     langsung dari hasil yang tersimpan di basis data (tanpa memanggil layanan ML).
          */
         get: operations["export_document_harmonization_api_v1_documents__document_id__harmonisasi_ekspor_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{document_id}/harmonisasi/ekspor/catatan-dinas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ekspor laporan harmonisasi format Catatan Dinas (DOCX, PDF)
+         * @description Mengekspor laporan hasil harmonisasi draft regulasi ke format Catatan Dinas (DOCX atau PDF).
+         *     Mengikuti tata naskah dinas resmi DPEA / OJK.
+         */
+        post: operations["export_document_harmonization_catatan_dinas_api_v1_documents__document_id__harmonisasi_ekspor_catatan_dinas_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1856,6 +1994,22 @@ export interface components {
             /** Skipped Count */
             skipped_count: number;
         };
+        /** Body_extract_metadata_api_v1_documents_extract_metadata_post */
+        Body_extract_metadata_api_v1_documents_extract_metadata_post: {
+            /**
+             * File
+             * @description File PDF untuk diekstrak metadatanya
+             */
+            file: string;
+        };
+        /** Body_extract_metadata_api_v1_ingest_extract_metadata_post */
+        Body_extract_metadata_api_v1_ingest_extract_metadata_post: {
+            /**
+             * File
+             * @description File PDF untuk diekstrak metadatanya
+             */
+            file: string;
+        };
         /** Body_login_api_v1_auth_login_post */
         Body_login_api_v1_auth_login_post: {
             /** Grant Type */
@@ -1887,8 +2041,11 @@ export interface components {
              * @description Daftar file PDF regulasi yang diunggah (bisa jamak / multiple files)
              */
             files: string[];
-            /** @description Klasifikasi akses (publik / non_publik) - WAJIB untuk kepatuhan NDA */
-            access_classification: components["schemas"]["KlasifikasiAkses"];
+            /**
+             * @description Klasifikasi akses (opsional, default: publik)
+             * @default publik
+             */
+            access_classification: components["schemas"]["KlasifikasiAkses"] | null;
             /** @description Peran dokumen: corpus_eksisting | draft_kajian (WAJIB dinyatakan) */
             document_role: components["schemas"]["PeranDokumen"];
             /**
@@ -2118,6 +2275,51 @@ export interface components {
             export_path?: string | null;
             /** Message */
             message?: string | null;
+        };
+        /** CatatanDinasExportIn */
+        CatatanDinasExportIn: {
+            /**
+             * Format
+             * @default docx
+             */
+            format: string | null;
+            /** Run Id */
+            run_id?: number | null;
+            /**
+             * Pakai Ai
+             * @default false
+             */
+            pakai_ai: boolean | null;
+            /** Nomor Cd */
+            nomor_cd?: string | null;
+            /** Yth */
+            yth?: string | null;
+            /** Dari */
+            dari?: string | null;
+            /** Sifat */
+            sifat?: string | null;
+            /** Lampiran */
+            lampiran?: string | null;
+            /** Hal */
+            hal?: string | null;
+            /** Tanggal */
+            tanggal?: string | null;
+            /** Unit Peminta */
+            unit_peminta?: string | null;
+            /** Nomor Nd */
+            nomor_nd?: string | null;
+            /** Tanggal Nd */
+            tanggal_nd?: string | null;
+            /** Hal Nd */
+            hal_nd?: string | null;
+            /** Catatan Tambahan */
+            catatan_tambahan?: string | null;
+            /** Penandatangan Jabatan */
+            penandatangan_jabatan?: string | null;
+            /** Penandatangan Nama */
+            penandatangan_nama?: string | null;
+            /** Penandatangan Nip */
+            penandatangan_nip?: string | null;
         };
         /** CategoryCreateRequest */
         CategoryCreateRequest: {
@@ -2705,6 +2907,28 @@ export interface components {
             access_classification?: string | null;
             /** Document Role */
             document_role?: string | null;
+        };
+        /** ExtractedMetadataResponse */
+        ExtractedMetadataResponse: {
+            /** Title */
+            title?: string | null;
+            /** Regulation Number */
+            regulation_number?: string | null;
+            /** Regulation Type */
+            regulation_type?: string | null;
+            /** Regulation Year */
+            regulation_year?: number | null;
+            /** Bidang */
+            bidang?: string | null;
+            /** Release Date */
+            release_date?: string | null;
+            /**
+             * Page Count
+             * @default 0
+             */
+            page_count: number;
+            /** Raw Preview */
+            raw_preview?: string | null;
         };
         /** ExtractionErrorIn */
         ExtractionErrorIn: {
@@ -3649,6 +3873,8 @@ export interface components {
             /** Pages Visited */
             pages_visited: number;
             candidates_summary: components["schemas"]["ScanSummaryCount"];
+            /** Candidates Total Live */
+            candidates_total_live?: number | null;
             /** Truncated */
             truncated: boolean;
             /** Stats */
@@ -3934,6 +4160,78 @@ export interface components {
              * @default false
              */
             replace_all: boolean;
+        };
+        /**
+         * TanggapanPovEksporIn
+         * @description Isian ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas.
+         *     Aturan validasi kop (panjang maksimum, karakter kontrol, format, tanggal) sama dengan
+         *     CatatanDinasExportIn karena diwarisi dari IsianKopNaskahDinas. Batas `sudah` diperiksa di gerbang
+         *     (sama dengan POST /api/v1/ml/tanggapan/{document_id}).
+         */
+        TanggapanPovEksporIn: {
+            /**
+             * Format
+             * @description Format berkas: docx (bawaan) atau pdf
+             * @default docx
+             */
+            format: string | null;
+            /**
+             * Nomor Cd
+             * @description Nomor Catatan Dinas (maks 60); kosong = placeholder
+             */
+            nomor_cd?: string | null;
+            /**
+             * Tanggal
+             * @description Tanggal (YYYY-MM-DD); kosong = placeholder
+             */
+            tanggal?: string | null;
+            /**
+             * Yth
+             * @description Yth. (maks 200); kosong = `surat.kepada` dari layanan analisa
+             */
+            yth?: string | null;
+            /**
+             * Dari
+             * @description Dari (maks 200); kosong = `surat.dari` dari layanan analisa
+             */
+            dari?: string | null;
+            /**
+             * Sifat
+             * @description Sifat (maks 60); kosong = bawaan Catatan Dinas
+             */
+            sifat?: string | null;
+            /**
+             * Lampiran
+             * @description Lampiran (maks 120); kosong = bawaan Catatan Dinas
+             */
+            lampiran?: string | null;
+            /**
+             * Hal
+             * @description Hal (maks 300), dipakai apa adanya; kosong = `surat.hal` dengan judul dirapikan
+             */
+            hal?: string | null;
+            /**
+             * Penandatangan Jabatan
+             * @description Jabatan penandatangan (maks 200)
+             */
+            penandatangan_jabatan?: string | null;
+            /**
+             * Penandatangan Nama
+             * @description Nama penandatangan (maks 200)
+             */
+            penandatangan_nama?: string | null;
+            /**
+             * Penandatangan Nip
+             * @description NIP penandatangan (maks 30)
+             */
+            penandatangan_nip?: string | null;
+            /**
+             * Sudah
+             * @description Tanggapan yang sudah ditulis analis per pasal, mis. {"Pasal 5": "..."} (maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Diteruskan ke layanan analisa.
+             */
+            sudah?: {
+                [key: string]: string;
+            } | null;
         };
         /** TanggapanTemuanIn */
         TanggapanTemuanIn: {
@@ -4564,6 +4862,58 @@ export interface operations {
             };
         };
     };
+    extract_metadata_api_v1_ingest_extract_metadata_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_extract_metadata_api_v1_ingest_extract_metadata_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtractedMetadataResponse"];
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin tidak memadai */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ukuran berkas melebihi batas maksimal */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Format atau isi berkas PDF tidak valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     upload_pdf_api_v1_ingest_upload_pdf_post: {
         parameters: {
             query?: never;
@@ -4904,6 +5254,58 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IngestStatusResponse"];
                 };
+            };
+        };
+    };
+    extract_metadata_api_v1_documents_extract_metadata_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_extract_metadata_api_v1_documents_extract_metadata_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtractedMetadataResponse"];
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin tidak memadai */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ukuran berkas melebihi batas maksimal */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Format atau isi berkas PDF tidak valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5765,7 +6167,10 @@ export interface operations {
     };
     requeue_document_extraction_api_v1_internal_extraction_requeue__document_id__post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Nolkan hitungan percobaan ekstraksi. Dipakai saat dokumen diantre ulang karena PIPELINE-nya diperbaiki, bukan karena gangguan sesaat. */
+                reset_percobaan?: boolean;
+            };
             header?: {
                 "X-Internal-API-Key"?: string | null;
             };
@@ -6970,6 +7375,224 @@ export interface operations {
             };
         };
     };
+    get_ml_tanggapan_profil_api_v1_ml_tanggapan_profil_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin tidak memadai / akses dokumen ditolak */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Jawaban layanan analisa bukan JSON valid */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permintaan ke layanan analisa melebihi batas waktu */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_ml_tanggapan_api_v1_ml_tanggapan__document_id__post: {
+        parameters: {
+            query?: {
+                /** @description ID profil PoV; kosong = profil bawaan layanan analisa */
+                profil?: string | null;
+                /** @description Sertakan temuan harmonisasi dalam draft tanggapan */
+                dengan_harmonisasi?: boolean;
+            };
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: string;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin tidak memadai / akses dokumen ditolak */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bukan dokumen draft kajian (`bukan_draft`) atau body `sudah` melebihi batas (`sudah_tidak_valid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Jawaban layanan analisa bukan JSON valid */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permintaan ke layanan analisa melebihi batas waktu */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post: {
+        parameters: {
+            query?: {
+                /** @description ID profil PoV; kosong = profil bawaan layanan analisa */
+                profil?: string | null;
+                /** @description Sertakan temuan harmonisasi dalam draft tanggapan */
+                dengan_harmonisasi?: boolean;
+            };
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TanggapanPovEksporIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Berkas draft tanggapan berkop Catatan Dinas (DOCX atau PDF). Header `Content-Disposition` memuat nama berkas; `X-Tanggapan-Harmonisasi-Disaring: true|false` menandai temuan harmonisasi yang tidak disertakan karena memuat dokumen di luar hak akses pengguna. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin `ANALISA_EKSPOR` tidak dimiliki / akses dokumen ditolak */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), atau isian kop tidak valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permintaan ke layanan analisa melebihi batas waktu */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_ml_cari_api_v1_ml_cari_get: {
         parameters: {
             query: {
@@ -7176,7 +7799,7 @@ export interface operations {
     export_document_harmonization_api_v1_documents__document_id__harmonisasi_ekspor_get: {
         parameters: {
             query?: {
-                /** @description Format berkas ekspor: docx | csv | json */
+                /** @description Format berkas ekspor: docx | csv | json | xlsx */
                 format?: string;
                 /** @description ID eksekusi tertentu dari riwayat harmonisasi */
                 run_id?: number | null;
@@ -7189,7 +7812,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Berkas ekspor laporan harmonisasi dalam format DOCX, CSV, atau JSON. */
+            /** @description Berkas ekspor laporan harmonisasi dalam format DOCX, CSV, JSON, atau XLSX. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7198,6 +7821,7 @@ export interface operations {
                     "application/json": unknown;
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
                     "text/csv": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
                 };
             };
             /** @description Akses ditolak (dokumen non-publik memerlukan otentikasi) */
@@ -7215,6 +7839,55 @@ export interface operations {
                 content?: never;
             };
             /** @description Bukan dokumen draft kajian atau format tidak didukung */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_document_harmonization_catatan_dinas_api_v1_documents__document_id__harmonisasi_ekspor_catatan_dinas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CatatanDinasExportIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Berkas ekspor Catatan Dinas dalam format DOCX atau PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description Akses ditolak (dokumen non-publik memerlukan otentikasi atau peran tidak berizin) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dokumen tidak ditemukan atau belum pernah diharmonisasi */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bukan dokumen draft kajian atau parameter tidak valid */
             422: {
                 headers: {
                     [name: string]: unknown;
