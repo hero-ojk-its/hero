@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   History,
   RotateCcw,
@@ -74,6 +74,11 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
   const [loadingDetailNomor, setLoadingDetailNomor] = useState<number | null>(null);
   const [error, setError] = useState<PesanGalat | null>(null);
 
+  const onRiwayatLoadedRef = useRef(onRiwayatLoaded);
+  useEffect(() => {
+    onRiwayatLoadedRef.current = onRiwayatLoaded;
+  });
+
   const muatRiwayat = useCallback(async () => {
     if (!documentId || !profil) return;
     setLoading(true);
@@ -83,13 +88,13 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
       // Pastikan urutan terbaru di atas
       const sorted = [...data].sort((a, b) => b.nomor_versi - a.nomor_versi);
       setRiwayat(sorted);
-      onRiwayatLoaded?.(sorted);
+      onRiwayatLoadedRef.current?.(sorted);
     } catch (err) {
       setError(pesanGalatTanggapan(err));
     } finally {
       setLoading(false);
     }
-  }, [documentId, profil, onRiwayatLoaded]);
+  }, [documentId, profil]);
 
   useEffect(() => {
     void muatRiwayat();
