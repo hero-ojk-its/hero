@@ -2076,6 +2076,50 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
 - **Kode Galat:** 404 (dokumen tidak ditemukan / `dokumen_nonaktif` / `profil_tidak_dikenal` / `dokumen_belum_siap_analisa`), 422 `bukan_draft`, 422 `sudah_tidak_valid`, 422 isian kop tidak valid, 502 `surat_tidak_tersedia` bila laporan tidak memuat `surat`, 5xx/502/503/504 lain seperti 11.10.
 - **Audit:** `EXPORT_TANGGAPAN_POV` (document_id, profil, format, harmonisasi_disaring, jumlah_pasal) untuk ekspor yang berhasil; nilai isian form tidak dicatat.
 - **Catatan format:** Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10). Format final menyusul setelah divalidasi pilot user (#29, belum ditunjuk).
+- **Versi tersimpan:** query opsional `versi` — lihat 11.12.
+
+### 11.12 Versi Draft Tanggapan PoV (#80, US-56)
+Opsi A (disepakati dengan frontend, PR #240): analis hanya menyunting **tanggapan per pasal** (`sudah: {"Pasal 5": "teks", ...}`). Yang disimpan sebagai versi hanya `sudah`; surat dan berkas ekspor selalu disusun ulang oleh layanan analisa dari `sudah`. Tidak ada editor surat bebas. Riwayat bersifat tambah-saja: versi tidak dapat diubah atau dihapus lewat API (ikut terhapus bila dokumennya dihapus).
+
+Ketiga endpoint di bawah: izin `ANALISA_JALANKAN`, hanya untuk dokumen `draft_kajian` (422 `bukan_draft`), akses dokumen sama dengan 11.10 (404 dokumen tidak ditemukan / `dokumen_nonaktif`, 403 akses ditolak). Tidak memanggil layanan analisa.
+
+**1. Simpan versi** — `POST /api/v1/ml/tanggapan/{document_id}/versi`
+- **Body JSON (TanggapanVersiIn):**
+  - `profil` (wajib): ID profil PoV, mis. `"unit_bisnis_it"`; dibersihkan (strip), maks 64 karakter, kosong → 422.
+  - `sudah` (wajib, boleh `{}`): tanggapan analis per pasal — batas sama dengan 11.10 (maks 300 kunci, kunci maks 40 karakter, nilai maks 4000 karakter; 422 `sudah_tidak_valid`).
+  - `catatan_versi` (opsional): keterangan singkat; karakter kontrol dibuang, maks 500 karakter (422 bila lebih).
+- **Nomor versi:** berurutan mulai 1 per (dokumen, profil). Profil lain dan dokumen lain mempunyai urutan sendiri.
+- **Aturan `baru`:**
+  - `sudah` berbeda dari versi terakhir (dokumen, profil) → versi baru, **201**, `"baru": true`.
+  - `sudah` identik dengan versi terakhir (dibandingkan setelah strip kunci dan nilai; urutan kunci diabaikan) → tidak ada versi baru, **200**, respons = versi terakhir dengan `"baru": false` (`catatan_versi` baru diabaikan).
+  - Identik dengan versi yang lebih lama (bukan terakhir) tetap menjadi versi baru.
+- **Respons (TanggapanVersiSimpan):** `nomor_versi`, `profil`, `catatan_versi`, `jumlah_pasal`, `dibuat_oleh`, `created_at`, `sudah`, `baru`.
+
+**2. Riwayat versi** — `GET /api/v1/ml/tanggapan/{document_id}/versi?profil=<wajib>`
+- **Respons:** array `TanggapanVersiRingkas`, terbaru dulu, **tanpa** isi `sudah`:
+  - `nomor_versi`, `profil`, `catatan_versi`, `jumlah_pasal` (jumlah kunci `sudah`), `created_at`
+  - `dibuat_oleh`: `{"id", "nama"}` (`nama` = nama lengkap, atau username bila kosong); `null` bila disimpan saat auth mati atau penggunanya telah dihapus.
+- Profil belum mempunyai versi → `[]`. Profil kosong → 422 `profil_wajib`.
+
+**3. Detail versi** — `GET /api/v1/ml/tanggapan/{document_id}/versi/{nomor_versi}?profil=<wajib>`
+- **Respons (TanggapanVersiDetail):** field riwayat ditambah `sudah` utuh (untuk mengisi kembali editor).
+- Versi tidak ada untuk (dokumen, profil) tersebut → 404 `versi_tidak_ditemukan`.
+
+**4. Ekspor memakai versi** — `POST /api/v1/ml/tanggapan/{document_id}/ekspor?profil=<id>&versi=<n>` (11.11)
+- `versi` (opsional, integer ≥ 1): `sudah` diambil dari versi tersimpan (dokumen, `profil`, `versi`) lalu diteruskan ke layanan analisa.
+- `versi` tanpa `profil` → 422 `profil_wajib`; versi tidak ada → 404 `versi_tidak_ditemukan`; `versi` bersama body `sudah` yang tidak kosong → 422 `versi_dan_sudah` ("Pilih salah satu: versi tersimpan atau isian sudah."). Body `sudah: {}` bersama `versi` diperbolehkan (diabaikan).
+- Tanpa `versi`: perilaku 11.11 tidak berubah.
+- Audit `EXPORT_TANGGAPAN_POV` mendapat kunci `versi` (nomor versi) bila query `versi` dipakai; tanpa `versi`, kunci tersebut tidak dicantumkan (dibaca sebagai null).
+
+- **Kode Galat (ringkas):** 401, 403, 404 (dokumen / `dokumen_nonaktif` / `versi_tidak_ditemukan`), 422 (`bukan_draft`, `sudah_tidak_valid`, `profil_wajib`, `versi_dan_sudah`, validasi body).
+- **Audit:** `SIMPAN_VERSI_TANGGAPAN` (document_id, profil, nomor_versi, jumlah_pasal, baru) untuk setiap simpan, termasuk yang identik (`baru: false`). Isi teks `sudah` dan `catatan_versi` **tidak** dicatat.
+- **Alur yang disarankan untuk frontend:**
+  1. Susun draft: `POST /tanggapan/{id}?profil=…` (11.10), editor per pasal diisi dari `pasal_berdampak[]`.
+  2. Analis menyunting tanggapan per pasal (state `sudah`).
+  3. "Simpan versi": `POST /tanggapan/{id}/versi` dengan `{profil, sudah, catatan_versi}`; tampilkan "Versi N tersimpan" (201) atau "Tidak ada perubahan sejak versi N" (200, `baru: false`).
+  4. Riwayat: `GET /tanggapan/{id}/versi?profil=…`.
+  5. Buka versi: `GET /tanggapan/{id}/versi/{n}?profil=…`, isi editor dengan `sudah` (lalu boleh susun ulang draft 11.10 dengan body `sudah` tersebut).
+  6. Ekspor: `POST /tanggapan/{id}/ekspor?profil=…&versi=n` tanpa body `sudah`.
 
 ---
 

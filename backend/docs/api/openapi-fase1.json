@@ -5437,7 +5437,7 @@
           "Analisa (ML)"
         ],
         "summary": "Ekspor Draft Tanggapan PoV (DOCX, PDF)",
-        "description": "Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa\ndan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan\nselain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).\n\nFormat awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final\ndivalidasi pilot user (#29).",
+        "description": "Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa\ndan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan\nselain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).\n\nFormat awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final\ndivalidasi pilot user (#29).\n\nDengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).",
         "operationId": "post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post",
         "security": [
           {
@@ -5484,6 +5484,25 @@
               "title": "Dengan Harmonisasi"
             },
             "description": "Sertakan temuan harmonisasi dalam draft tanggapan"
+          },
+          {
+            "name": "versi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Nomor versi tersimpan (#80) sebagai sumber `sudah`; wajib bersama `profil`, tidak boleh bersama body `sudah`",
+              "title": "Versi"
+            },
+            "description": "Nomor versi tersimpan (#80) sebagai sumber `sudah`; wajib bersama `profil`, tidak boleh bersama body `sudah`"
           }
         ],
         "requestBody": {
@@ -5527,10 +5546,218 @@
             "description": "Permintaan ke layanan analisa melebihi batas waktu"
           },
           "404": {
-            "description": "Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa"
+            "description": "Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, dokumen belum tersedia di layanan analisa, atau versi tersimpan tidak ditemukan (`versi_tidak_ditemukan`)"
           },
           "422": {
-            "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), atau isian kop tidak valid"
+            "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), isian kop tidak valid, `versi` tanpa `profil` (`profil_wajib`), atau `versi` bersama `sudah` (`versi_dan_sudah`)"
+          }
+        }
+      }
+    },
+    "/api/v1/ml/tanggapan/{document_id}/versi": {
+      "post": {
+        "tags": [
+          "Analisa (ML)",
+          "Analisa (ML)"
+        ],
+        "summary": "Simpan Versi Draft Tanggapan PoV",
+        "description": "Simpan tanggapan analis per pasal (`sudah`) sebagai versi baru draft tanggapan (riwayat tambah-saja).\nNomor versi berurutan mulai 1 per (dokumen, profil). Bila `sudah` identik dengan versi terakhir\n(setelah strip kunci/nilai), tidak ada versi baru: respons 200 berisi versi terakhir dengan `baru: false`.\nTidak memanggil layanan analisa. Audit `SIMPAN_VERSI_TANGGAPAN` tanpa isi teks.",
+        "operationId": "post_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TanggapanVersiIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TanggapanVersiSimpan"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "`sudah` identik dengan versi terakhir; tidak ada versi baru (`baru: false`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TanggapanVersiSimpan"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autentikasi diperlukan"
+          },
+          "403": {
+            "description": "Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak"
+          },
+          "404": {
+            "description": "Dokumen tidak ditemukan / nonaktif"
+          },
+          "422": {
+            "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), profil kosong / lebih dari 64 karakter, atau `catatan_versi` lebih dari 500 karakter"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Analisa (ML)",
+          "Analisa (ML)"
+        ],
+        "summary": "Riwayat Versi Draft Tanggapan PoV",
+        "description": "Riwayat versi draft tanggapan untuk satu profil, terbaru dulu, tanpa isi `sudah`.",
+        "operationId": "get_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "profil",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "ID profil PoV (wajib)",
+              "title": "Profil"
+            },
+            "description": "ID profil PoV (wajib)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TanggapanVersiRingkas"
+                  },
+                  "title": "Response Get Ml Tanggapan Versi Api V1 Ml Tanggapan  Document Id  Versi Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autentikasi diperlukan"
+          },
+          "403": {
+            "description": "Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak"
+          },
+          "404": {
+            "description": "Dokumen tidak ditemukan / nonaktif"
+          },
+          "422": {
+            "description": "Bukan dokumen draft kajian (`bukan_draft`) atau profil kosong (`profil_wajib`)"
+          }
+        }
+      }
+    },
+    "/api/v1/ml/tanggapan/{document_id}/versi/{nomor_versi}": {
+      "get": {
+        "tags": [
+          "Analisa (ML)",
+          "Analisa (ML)"
+        ],
+        "summary": "Detail Versi Draft Tanggapan PoV",
+        "description": "Satu versi lengkap beserta `sudah`, untuk mengisi kembali editor tanggapan per pasal.",
+        "operationId": "get_ml_tanggapan_versi_detail_api_v1_ml_tanggapan__document_id__versi__nomor_versi__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "nomor_versi",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Nomor Versi"
+            }
+          },
+          {
+            "name": "profil",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "ID profil PoV (wajib)",
+              "title": "Profil"
+            },
+            "description": "ID profil PoV (wajib)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TanggapanVersiDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autentikasi diperlukan"
+          },
+          "403": {
+            "description": "Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak"
+          },
+          "404": {
+            "description": "Dokumen tidak ditemukan / nonaktif, atau versi tidak ditemukan (`versi_tidak_ditemukan`)"
+          },
+          "422": {
+            "description": "Bukan dokumen draft kajian (`bukan_draft`) atau profil kosong (`profil_wajib`)"
           }
         }
       }
@@ -13625,6 +13852,248 @@
           "diperbarui"
         ],
         "title": "TanggapanTemuanResponse"
+      },
+      "TanggapanVersiDetail": {
+        "properties": {
+          "nomor_versi": {
+            "type": "integer",
+            "title": "Nomor Versi"
+          },
+          "profil": {
+            "type": "string",
+            "title": "Profil"
+          },
+          "catatan_versi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Versi"
+          },
+          "jumlah_pasal": {
+            "type": "integer",
+            "title": "Jumlah Pasal",
+            "description": "Jumlah pasal pada `sudah` versi ini"
+          },
+          "dibuat_oleh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TanggapanVersiPembuat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Penyimpan versi; null bila auth mati"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "sudah": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Sudah"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nomor_versi",
+          "profil",
+          "jumlah_pasal",
+          "created_at",
+          "sudah"
+        ],
+        "title": "TanggapanVersiDetail",
+        "description": "Satu versi lengkap beserta `sudah` (untuk mengisi editor tanggapan per pasal)."
+      },
+      "TanggapanVersiIn": {
+        "properties": {
+          "profil": {
+            "type": "string",
+            "title": "Profil",
+            "description": "ID profil PoV (wajib, maks 64 karakter), mis. unit_bisnis_it"
+          },
+          "sudah": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Sudah",
+            "description": "Tanggapan analis per pasal, mis. {\"Pasal 5\": \"...\"} (maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Boleh kosong."
+          },
+          "catatan_versi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Versi",
+            "description": "Keterangan singkat versi (maks 500 karakter); karakter kontrol dibuang"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profil",
+          "sudah"
+        ],
+        "title": "TanggapanVersiIn",
+        "description": "Body simpan versi. Batas `sudah` (jumlah pasal, panjang kunci/teks) diperiksa di gerbang dengan aturan\nyang sama dengan POST /api/v1/ml/tanggapan/{document_id}; dict kosong diperbolehkan."
+      },
+      "TanggapanVersiPembuat": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nama": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nama",
+            "description": "Nama lengkap pengguna, atau username bila nama kosong"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "TanggapanVersiPembuat"
+      },
+      "TanggapanVersiRingkas": {
+        "properties": {
+          "nomor_versi": {
+            "type": "integer",
+            "title": "Nomor Versi"
+          },
+          "profil": {
+            "type": "string",
+            "title": "Profil"
+          },
+          "catatan_versi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Versi"
+          },
+          "jumlah_pasal": {
+            "type": "integer",
+            "title": "Jumlah Pasal",
+            "description": "Jumlah pasal pada `sudah` versi ini"
+          },
+          "dibuat_oleh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TanggapanVersiPembuat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Penyimpan versi; null bila auth mati"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nomor_versi",
+          "profil",
+          "jumlah_pasal",
+          "created_at"
+        ],
+        "title": "TanggapanVersiRingkas",
+        "description": "Satu baris riwayat versi (tanpa isi `sudah`)."
+      },
+      "TanggapanVersiSimpan": {
+        "properties": {
+          "nomor_versi": {
+            "type": "integer",
+            "title": "Nomor Versi"
+          },
+          "profil": {
+            "type": "string",
+            "title": "Profil"
+          },
+          "catatan_versi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Versi"
+          },
+          "jumlah_pasal": {
+            "type": "integer",
+            "title": "Jumlah Pasal",
+            "description": "Jumlah pasal pada `sudah` versi ini"
+          },
+          "dibuat_oleh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TanggapanVersiPembuat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Penyimpan versi; null bila auth mati"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "sudah": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Sudah"
+          },
+          "baru": {
+            "type": "boolean",
+            "title": "Baru",
+            "description": "true = versi baru dibuat (201); false = `sudah` identik dengan versi terakhir, tidak ada versi baru (200, mengembalikan versi terakhir)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nomor_versi",
+          "profil",
+          "jumlah_pasal",
+          "created_at",
+          "sudah",
+          "baru"
+        ],
+        "title": "TanggapanVersiSimpan",
+        "description": "Respons simpan versi."
       },
       "TujuanTarik": {
         "type": "string",
