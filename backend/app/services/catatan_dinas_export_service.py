@@ -248,18 +248,22 @@ class CatatanDinasData:
     penandatangan_nip: str
     footer_urd: str
     ai_footnote: Optional[str] = None
+    # True: judul butir dicetak tebal di depan paragraf utama (draft tanggapan PoV).
+    # Bawaan False agar keluaran Catatan Dinas harmonisasi tidak berubah.
+    tampilkan_judul_butir: bool = False
 
 
-def generate_catatan_dinas_filename(doc: Document, ext: str) -> Tuple[str, str]:
+def slug_judul_berkas(teks: str) -> str:
+    """Potongan nama berkas dari judul: karakter terlarang -> '_', maks 50 karakter."""
+    slug = re.sub(r'[\s/\\:*?"<>|]+', "_", teks).strip("_")
+    return slug[:50].rstrip("_")
+
+
+def bersihkan_nama_berkas(raw_name: str, ext: str, fallback_ascii: str) -> Tuple[str, str]:
     """
-    Format nama berkas: catatan_dinas_<slug judul>_<id>.<ext>
-    Mengembalikan (filename_ascii, filename_utf8).
+    Membersihkan nama berkas unduhan; mengembalikan (filename_ascii, filename_utf8).
+    `fallback_ascii` dipakai bila versi ASCII kosong.
     """
-    title_part = doc.title or f"dokumen_{doc.id}"
-    slug = re.sub(r'[\s/\\:*?"<>|]+', "_", title_part).strip("_")
-    slug = slug[:50].rstrip("_")
-    raw_name = f"catatan_dinas_{slug}_{doc.id}.{ext}"
-
     cleaned_utf8 = re.sub(r'[\s/\\:*?"<>|]+', "_", raw_name)
     cleaned_utf8 = re.sub(r"_+", "_", cleaned_utf8)
 
@@ -267,9 +271,19 @@ def generate_catatan_dinas_filename(doc: Document, ext: str) -> Tuple[str, str]:
     cleaned_ascii = re.sub(r'[\s/\\:*?"<>|]+', "_", norm_ascii)
     cleaned_ascii = re.sub(r"_+", "_", cleaned_ascii)
     if not cleaned_ascii or cleaned_ascii == f".{ext}":
-        cleaned_ascii = f"catatan_dinas_dokumen_{doc.id}.{ext}"
+        cleaned_ascii = fallback_ascii
 
     return cleaned_ascii, cleaned_utf8
+
+
+def generate_catatan_dinas_filename(doc: Document, ext: str) -> Tuple[str, str]:
+    """
+    Format nama berkas: catatan_dinas_<slug judul>_<id>.<ext>
+    Mengembalikan (filename_ascii, filename_utf8).
+    """
+    slug = slug_judul_berkas(doc.title or f"dokumen_{doc.id}")
+    raw_name = f"catatan_dinas_{slug}_{doc.id}.{ext}"
+    return bersihkan_nama_berkas(raw_name, ext, f"catatan_dinas_dokumen_{doc.id}.{ext}")
 
 
 def _normalkan_narasi_ai(val: Any) -> Optional[str]:
@@ -832,6 +846,10 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
 
         run_num = p_butir.add_run(f"{butir.nomor}. ")
         run_num.bold = True
+        if data.tampilkan_judul_butir and butir.judul_butir.strip():
+            p_butir.add_run(butir.judul_butir).bold = True
+            if butir.paragraf_utama:
+                p_butir.add_run("\n")
         p_butir.add_run(butir.paragraf_utama)
 
         # Jika ada kelompok pasal (Butir 3: Tanggapan)
@@ -1066,7 +1084,11 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
     # 4. Butir Bernomor
     for butir in data.butir_items:
         escaped_utama = html.escape(butir.paragraf_utama).replace("\r\n", "<br/>").replace("\n", "<br/>")
-        text_b = f"<b>{butir.nomor}.</b> {escaped_utama}"
+        if data.tampilkan_judul_butir and butir.judul_butir.strip():
+            sambung = "<br/>" if escaped_utama else ""
+            text_b = f"<b>{butir.nomor}. {html.escape(butir.judul_butir)}</b>{sambung}{escaped_utama}"
+        else:
+            text_b = f"<b>{butir.nomor}.</b> {escaped_utama}"
         story.append(Paragraph(text_b, style_butir))
 
         if butir.pasal_groups:

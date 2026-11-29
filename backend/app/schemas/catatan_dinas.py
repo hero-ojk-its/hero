@@ -24,27 +24,15 @@ def _sanitize_string(val: Optional[str]) -> Optional[str]:
     return cleaned if cleaned else None
 
 
-class CatatanDinasExportIn(BaseModel):
-    format: Optional[str] = "docx"
-    run_id: Optional[int] = None
-    pakai_ai: Optional[bool] = False
-    nomor_cd: Optional[str] = None
-    yth: Optional[str] = None
-    dari: Optional[str] = None
-    sifat: Optional[str] = None
-    lampiran: Optional[str] = None
-    hal: Optional[str] = None
-    tanggal: Optional[date] = None
-    unit_peminta: Optional[str] = None
-    nomor_nd: Optional[str] = None
-    tanggal_nd: Optional[date] = None
-    hal_nd: Optional[str] = None
-    catatan_tambahan: Optional[str] = None
-    penandatangan_jabatan: Optional[str] = None
-    penandatangan_nama: Optional[str] = None
-    penandatangan_nip: Optional[str] = None
+class IsianKopNaskahDinas(BaseModel):
+    """
+    Aturan validasi bersama isian kop naskah dinas (format, tanggal, panjang maksimum, karakter kontrol).
+    Tidak mendeklarasikan field: setiap skema turunan mendeklarasikan field miliknya sendiri
+    (urutan field skema turunan tetap), dan validator di bawah berlaku untuk field yang ada saja.
+    Dipakai oleh CatatanDinasExportIn dan TanggapanPovEksporIn.
+    """
 
-    @field_validator("format")
+    @field_validator("format", check_fields=False)
     @classmethod
     def validate_format(cls, v: Optional[str]) -> str:
         if not v:
@@ -54,7 +42,7 @@ class CatatanDinasExportIn(BaseModel):
             raise ValueError(f"Format '{v}' tidak didukung. Format yang tersedia: docx, pdf.")
         return v_clean
 
-    @field_validator("tanggal", "tanggal_nd", mode="before")
+    @field_validator("tanggal", "tanggal_nd", mode="before", check_fields=False)
     @classmethod
     def parse_date_optional(cls, v: Any) -> Any:
         if v is None:
@@ -81,6 +69,7 @@ class CatatanDinasExportIn(BaseModel):
         "penandatangan_nama",
         "penandatangan_nip",
         mode="before",
+        check_fields=False,
     )
     @classmethod
     def sanitize_and_check_length(cls, v: Any, info) -> Optional[str]:
@@ -113,3 +102,23 @@ class CatatanDinasExportIn(BaseModel):
             raise ValueError(f"Panjang {label} melebihi batas maksimum {limit} karakter.")
         return cleaned
 
+
+class CatatanDinasExportIn(IsianKopNaskahDinas):
+    format: Optional[str] = "docx"
+    run_id: Optional[int] = None
+    pakai_ai: Optional[bool] = False
+    nomor_cd: Optional[str] = None
+    yth: Optional[str] = None
+    dari: Optional[str] = None
+    sifat: Optional[str] = None
+    lampiran: Optional[str] = None
+    hal: Optional[str] = None
+    tanggal: Optional[date] = None
+    unit_peminta: Optional[str] = None
+    nomor_nd: Optional[str] = None
+    tanggal_nd: Optional[date] = None
+    hal_nd: Optional[str] = None
+    catatan_tambahan: Optional[str] = None
+    penandatangan_jabatan: Optional[str] = None
+    penandatangan_nama: Optional[str] = None
+    penandatangan_nip: Optional[str] = None

@@ -1,11 +1,14 @@
 """
 app/schemas/tanggapan.py
-Skema Pydantic untuk penandaan dan tanggapan temuan harmonisasi (Langkah 39, US-49 #71).
+Skema Pydantic untuk penandaan dan tanggapan temuan harmonisasi (Langkah 39, US-49 #71)
+serta isian ekspor draft tanggapan PoV (#82, US-58).
 """
-from datetime import datetime
+from datetime import date, datetime
 import json
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.catatan_dinas import IsianKopNaskahDinas
 
 
 class TanggapanTemuanIn(BaseModel):
@@ -80,3 +83,29 @@ class RekapTanggapanResponse(BaseModel):
     total: RekapJumlah
     per_jenis: Dict[str, RekapJumlah]
     filter: Dict[str, Any]
+
+
+class TanggapanPovEksporIn(IsianKopNaskahDinas):
+    """
+    Isian ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas.
+    Aturan validasi kop (panjang maksimum, karakter kontrol, format, tanggal) sama dengan
+    CatatanDinasExportIn karena diwarisi dari IsianKopNaskahDinas. Batas `sudah` diperiksa di gerbang
+    (sama dengan POST /api/v1/ml/tanggapan/{document_id}).
+    """
+
+    format: Optional[str] = Field("docx", description="Format berkas: docx (bawaan) atau pdf")
+    nomor_cd: Optional[str] = Field(None, description="Nomor Catatan Dinas (maks 60); kosong = placeholder")
+    tanggal: Optional[date] = Field(None, description="Tanggal (YYYY-MM-DD); kosong = placeholder")
+    yth: Optional[str] = Field(None, description="Yth. (maks 200); kosong = `surat.kepada` dari layanan analisa")
+    dari: Optional[str] = Field(None, description="Dari (maks 200); kosong = `surat.dari` dari layanan analisa")
+    sifat: Optional[str] = Field(None, description="Sifat (maks 60); kosong = bawaan Catatan Dinas")
+    lampiran: Optional[str] = Field(None, description="Lampiran (maks 120); kosong = bawaan Catatan Dinas")
+    hal: Optional[str] = Field(None, description="Hal (maks 300), dipakai apa adanya; kosong = `surat.hal` dengan judul dirapikan")
+    penandatangan_jabatan: Optional[str] = Field(None, description="Jabatan penandatangan (maks 200)")
+    penandatangan_nama: Optional[str] = Field(None, description="Nama penandatangan (maks 200)")
+    penandatangan_nip: Optional[str] = Field(None, description="NIP penandatangan (maks 30)")
+    sudah: Optional[Dict[str, str]] = Field(
+        None,
+        description='Tanggapan yang sudah ditulis analis per pasal, mis. {"Pasal 5": "..."} '
+        "(maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Diteruskan ke layanan analisa.",
+    )
