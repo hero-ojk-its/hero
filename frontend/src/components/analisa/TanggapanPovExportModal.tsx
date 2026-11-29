@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
 import {
   X,
@@ -94,9 +94,12 @@ export const TanggapanPovExportModal: React.FC<TanggapanPovExportModalProps> = (
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<PesanGalat | null>(null);
 
-  // Reset & inisialisasi pilihan saat modal dibuka
+  // Ref untuk mendeteksi transisi pembukaan modal (false -> true)
+  const wasOpenRef = useRef<boolean>(false);
+
+  // Reset & inisialisasi pilihan HANYA saat modal dibuka pertama kali (transisi false -> true)
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setErrorMessage(null);
       if (typeof versiDipilih === 'number') {
         setSumberMode('versi');
@@ -110,6 +113,7 @@ export const TanggapanPovExportModal: React.FC<TanggapanPovExportModalProps> = (
         }
       }
     }
+    wasOpenRef.current = open;
   }, [open, versiDipilih, riwayatVersi]);
 
   // Keyboard accessibility: Escape untuk menutup modal
@@ -340,7 +344,12 @@ export const TanggapanPovExportModal: React.FC<TanggapanPovExportModalProps> = (
                     name="pov-cd-sumber"
                     value="versi"
                     checked={sumberMode === 'versi'}
-                    onChange={() => setSumberMode('versi')}
+                    onChange={() => {
+                      setSumberMode('versi');
+                      if (selectedVersi === null && riwayatVersi && riwayatVersi.length > 0) {
+                        setSelectedVersi(riwayatVersi[0].nomor_versi);
+                      }
+                    }}
                     className="mt-0.5 text-red-700 focus:ring-red-600 cursor-pointer"
                   />
                   <div className="space-y-0.5">

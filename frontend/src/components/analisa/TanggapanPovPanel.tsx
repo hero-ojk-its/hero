@@ -182,6 +182,8 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   const [refreshVersionTrigger, setRefreshVersionTrigger] = useState<number>(0);
   const [riwayatVersiList, setRiwayatVersiList] = useState<TanggapanVersiRingkas[]>([]);
   const [exportVersiTarget, setExportVersiTarget] = useState<number | null>(null);
+  const [pendingVersionDetail, setPendingVersionDetail] = useState<TanggapanVersiDetail | null>(null);
+  const [isConfirmLoadModalOpen, setIsConfirmLoadModalOpen] = useState<boolean>(false);
 
   // --------------------------------------------------------------------------
   // 1. Pemuatan Profil PoV saat mount / coba lagi
@@ -221,6 +223,8 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
     setSaveVersionFeedback(null);
     setExportVersiTarget(null);
     setRiwayatVersiList([]);
+    setPendingVersionDetail(null);
+    setIsConfirmLoadModalOpen(false);
     setRefreshVersionTrigger((c) => c + 1);
   }, [documentId]);
 
@@ -230,6 +234,8 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
     setSaveVersionFeedback(null);
     setExportVersiTarget(null);
     setRiwayatVersiList([]);
+    setPendingVersionDetail(null);
+    setIsConfirmLoadModalOpen(false);
     setRefreshVersionTrigger((c) => c + 1);
   }, [selectedProfilId]);
 
@@ -253,6 +259,40 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   }, [analystResponses]);
 
   const jumlahTanggapanTerisi = Object.keys(activeSudah).length;
+
+  // Memeriksa apakah terdapat tanggapan analis di editor yang berbeda / belum disimpan ke versi
+  const adaPerubahanBelumTersimpan = useMemo(() => {
+    const currentSudah = activeSudah;
+    const baseSudah = activeLoadedVersion?.sudah || null;
+
+    if (!baseSudah) {
+      // Belum pernah memuat versi arsip: ada perubahan bila editor sudah memiliki isian tanggapan
+      return Object.keys(currentSudah).length > 0;
+    }
+
+    // Versi historis sedang aktif: periksa apakah ada perbedaan data dengan versi aktif
+    const currentKeys = Object.keys(currentSudah);
+    const baseCleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(baseSudah)) {
+      if (typeof v === 'string' && v.trim().length > 0) {
+        const cleanK = k.trim();
+        if (cleanK.length <= 40) {
+          baseCleaned[cleanK] = v.trim();
+        }
+      }
+    }
+    const baseKeys = Object.keys(baseCleaned);
+
+    if (currentKeys.length !== baseKeys.length) return true;
+
+    for (const k of currentKeys) {
+      if (currentSudah[k] !== baseCleaned[k]) {
+        return true;
+      }
+    }
+
+    return false;
+  }, [activeSudah, activeLoadedVersion]);
 
   // --------------------------------------------------------------------------
   // Handler Versioning Tanggapan Analis
@@ -310,7 +350,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
     }
   };
 
-  const handlePilihVersi = (detail: TanggapanVersiDetail) => {
+  const applyLoadedVersion = (detail: TanggapanVersiDetail) => {
     setAnalystResponses(detail.sudah || {});
     setActiveLoadedVersion(detail);
     const newlyExpanded: Record<string, boolean> = { ...expandedCards };
@@ -318,6 +358,31 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
       newlyExpanded[pasal] = true;
     });
     setExpandedCards(newlyExpanded);
+  };
+
+  const handlePilihVersi = (detail: TanggapanVersiDetail) => {
+    // Jika tidak ada perubahan yang belum disimpan di editor, langsung buka versi
+    if (!adaPerubahanBelumTersimpan) {
+      applyLoadedVersion(detail);
+      return;
+    }
+
+    // Jika ada perubahan belum tersimpan, minta konfirmasi analis
+    setPendingVersionDetail(detail);
+    setIsConfirmLoadModalOpen(true);
+  };
+
+  const handleKonfirmasiBukaVersi = () => {
+    if (pendingVersionDetail) {
+      applyLoadedVersion(pendingVersionDetail);
+    }
+    setPendingVersionDetail(null);
+    setIsConfirmLoadModalOpen(false);
+  };
+
+  const handleBatalBukaVersi = () => {
+    setPendingVersionDetail(null);
+    setIsConfirmLoadModalOpen(false);
   };
 
   const handleEksporVersiFromHistory = (versi: TanggapanVersiRingkas) => {
@@ -675,7 +740,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                   refreshTrigger={refreshVersionTrigger}
                   onPilihVersi={handlePilihVersi}
                   onEksporVersi={handleEksporVersiFromHistory}
-                  onRiwayatLoaded={(items) => setRiwayatVersiList(items)}
+                  onRiwayatLoaded={setRiwayatVersiList}
                 />
               </div>
             )}
@@ -1401,6 +1466,59 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Buka Versi Historis */}
+      {isConfirmLoadModalOpen && pendingVersionDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleBatalBukaVersi();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-confirm-buka-versi-title"
+            className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-gray-200"
+          >
+            <div className="p-5 space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={20} />
+                </div>
+                <div className="space-y-1">
+                  <h3 id="modal-confirm-buka-versi-title" className="text-sm font-bold text-gray-900">
+                    Konfirmasi Buka Versi {pendingVersionDetail.nomor_versi}
+                  </h3>
+                  <p className="text-xs text-gray-600 leading-relaxed">
+                    Terdapat perubahan tanggapan analis di editor yang belum disimpan sebagai versi baru ke server.
+                  </p>
+                  <p className="text-xs text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-200 leading-relaxed">
+                    Membuka versi ini akan <strong>menggantikan seluruh teks tanggapan di editor</strong> dengan arsip tanggapan dari <strong>Versi {pendingVersionDetail.nomor_versi}</strong> ({pendingVersionDetail.jumlah_pasal} pasal).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={handleBatalBukaVersi}
+                  className="px-3.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleKonfirmasiBukaVersi}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 transition cursor-pointer shadow-2xs"
+                >
+                  Lanjut & Ganti Tanggapan
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

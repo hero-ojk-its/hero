@@ -533,7 +533,9 @@ export function pesanGalatTanggapan(err: unknown): PesanGalat {
 
   const kode = kodeGalat(err);
   const detail = err.detail;
-  const teks = typeof detail === 'string' ? detail : '';
+  const teks = typeof detail === 'string'
+    ? detail
+    : (detail && typeof detail === 'object' ? JSON.stringify(detail) : '');
 
   switch (err.status) {
     case 401:
@@ -600,7 +602,11 @@ export function pesanGalatTanggapan(err: unknown): PesanGalat {
           pesan: 'Profil sudut pandang (PoV) wajib ditentukan untuk mengelola versi tanggapan.',
         };
       }
-      if (teks.includes('catatan_versi') || teks.includes('500')) {
+      if (
+        kode === 'catatan_versi_tidak_valid' ||
+        kode === 'catatan_versi' ||
+        teks.includes('catatan_versi')
+      ) {
         return {
           judul: 'Catatan versi terlalu panjang',
           pesan: 'Catatan versi melebihi batas maksimum 500 karakter.',
