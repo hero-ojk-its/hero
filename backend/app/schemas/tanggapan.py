@@ -1,14 +1,15 @@
 """
 app/schemas/tanggapan.py
 Skema Pydantic untuk penandaan dan tanggapan temuan harmonisasi (Langkah 39, US-49 #71)
-serta isian ekspor draft tanggapan PoV (#82, US-58).
+serta isian ekspor draft tanggapan PoV (#82, US-58) dan versi draft tanggapan PoV (#80, US-56).
 """
 from datetime import date, datetime
 import json
+import unicodedata
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.catatan_dinas import IsianKopNaskahDinas
+from app.schemas.catatan_dinas import IsianKopNaskahDinas, _sanitize_string
 
 
 class TanggapanTemuanIn(BaseModel):
@@ -108,4 +109,85 @@ class TanggapanPovEksporIn(IsianKopNaskahDinas):
         None,
         description='Tanggapan yang sudah ditulis analis per pasal, mis. {"Pasal 5": "..."} '
         "(maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Diteruskan ke layanan analisa.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Versi draft tanggapan PoV (#80, US-56) — opsi A: tanggapan analis per pasal (`sudah`)
+# ---------------------------------------------------------------------------
+
+PROFIL_VERSI_MAKS = 64
+CATATAN_VERSI_MAKS = 500
+
+
+class TanggapanVersiIn(BaseModel):
+    """
+    Body simpan versi. Batas `sudah` (jumlah pasal, panjang kunci/teks) diperiksa di gerbang dengan aturan
+    yang sama dengan POST /api/v1/ml/tanggapan/{document_id}; dict kosong diperbolehkan.
+    """
+
+    profil: str = Field(..., description="ID profil PoV (wajib, maks 64 karakter), mis. unit_bisnis_it")
+    sudah: Dict[str, str] = Field(
+        ...,
+        description='Tanggapan analis per pasal, mis. {"Pasal 5": "..."} '
+        "(maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Boleh kosong.",
+    )
+    catatan_versi: Optional[str] = Field(
+        None, description="Keterangan singkat versi (maks 500 karakter); karakter kontrol dibuang"
+    )
+
+    @field_validator("profil", mode="before")
+    @classmethod
+    def validate_profil(cls, v: Any) -> str:
+        if not isinstance(v, str):
+            raise ValueError("Profil harus berupa teks")
+        bersih = v.strip()
+        if not bersih:
+            raise ValueError("Profil wajib diisi")
+        if len(bersih) > PROFIL_VERSI_MAKS:
+            raise ValueError(f"Profil maksimal {PROFIL_VERSI_MAKS} karakter")
+        if any(unicodedata.category(c).startswith("C") for c in bersih):
+            raise ValueError("Profil memuat karakter yang tidak diperbolehkan")
+        return bersih
+
+    @field_validator("catatan_versi", mode="before")
+    @classmethod
+    def validate_catatan_versi(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        bersih = _sanitize_string(v if isinstance(v, str) else str(v))
+        if bersih is not None and len(bersih) > CATATAN_VERSI_MAKS:
+            raise ValueError(f"Catatan versi maksimal {CATATAN_VERSI_MAKS} karakter")
+        return bersih
+
+
+class TanggapanVersiPembuat(BaseModel):
+    id: int
+    nama: Optional[str] = Field(None, description="Nama lengkap pengguna, atau username bila nama kosong")
+
+
+class TanggapanVersiRingkas(BaseModel):
+    """Satu baris riwayat versi (tanpa isi `sudah`)."""
+
+    nomor_versi: int
+    profil: str
+    catatan_versi: Optional[str] = None
+    jumlah_pasal: int = Field(..., description="Jumlah pasal pada `sudah` versi ini")
+    dibuat_oleh: Optional[TanggapanVersiPembuat] = Field(None, description="Penyimpan versi; null bila auth mati")
+    created_at: datetime
+
+
+class TanggapanVersiDetail(TanggapanVersiRingkas):
+    """Satu versi lengkap beserta `sudah` (untuk mengisi editor tanggapan per pasal)."""
+
+    sudah: Dict[str, str]
+
+
+class TanggapanVersiSimpan(TanggapanVersiDetail):
+    """Respons simpan versi."""
+
+    baru: bool = Field(
+        ...,
+        description="true = versi baru dibuat (201); false = `sudah` identik dengan versi terakhir, "
+        "tidak ada versi baru (200, mengembalikan versi terakhir)",
     )

@@ -33,4 +33,5 @@ from app.models.scan_session import ScanSession  # noqa: F401
 from app.models.scan_candidate import ScanCandidate  # noqa: F401
 from app.models.percobaan_login import PercobaanLogin  # noqa: F401
 from app.models.tanggapan_temuan import TanggapanTemuan  # noqa: F401
+from app.models.draft_tanggapan_versi import DraftTanggapanVersi  # noqa: F401
 

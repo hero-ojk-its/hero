@@ -7,7 +7,8 @@ Tanggung jawab gerbang:
 2. Menyaring secara rekursif hasil analisa, temuan, referensi, dan korpus harmonisasi agar data dokumen yang tidak diizinkan tidak bocor.
 3. Menyeragamkan kode dan format galat (503 bila belum dikonfigurasi / tidak tersedia, 504 saat timeout, 422 bila pembanding kosong).
 4. Mencatat jejak audit ringkas RUN_HARMONIZATION saat harmonisasi dijalankan
-   dan RUN_TANGGAPAN_POV saat draft tanggapan PoV disusun (EXPORT_TANGGAPAN_POV saat diekspor ke DOCX/PDF).
+   dan RUN_TANGGAPAN_POV saat draft tanggapan PoV disusun (EXPORT_TANGGAPAN_POV saat diekspor ke DOCX/PDF,
+   SIMPAN_VERSI_TANGGAPAN saat versi tanggapan analis per pasal disimpan).
 """
 import asyncio
 import logging
@@ -39,6 +40,7 @@ from app.services.audit_service import (
     RUN_ANALYSIS,
     RUN_HARMONIZATION,
     RUN_TANGGAPAN_POV,
+    SIMPAN_VERSI_TANGGAPAN,
     record_audit,
 )
 from app.services.analysis_run_service import record_run
@@ -47,8 +49,16 @@ from app.services.tanggapan_service import (
     tandai_kunci_temuan,
 )
 from app.services.tanggapan_pov_export_service import MEDIA_TYPE_DOCX, MEDIA_TYPE_PDF, export_tanggapan_pov
+from app.services.tanggapan_versi_service import ambil_versi, daftar_versi, detail_versi, simpan_versi
 from app.schemas.harmonisasi import HarmonisasiResponse
-from app.schemas.tanggapan import TanggapanPovEksporIn
+from app.schemas.tanggapan import (
+    PROFIL_VERSI_MAKS,
+    TanggapanPovEksporIn,
+    TanggapanVersiDetail,
+    TanggapanVersiIn,
+    TanggapanVersiRingkas,
+    TanggapanVersiSimpan,
+)
 
 logger = logging.getLogger("hero")
 
@@ -1647,8 +1657,14 @@ async def post_ml_tanggapan(
         },
         **_RESPONSES_GERBANG_ML,
         403: {"description": "Izin `ANALISA_EKSPOR` tidak dimiliki / akses dokumen ditolak"},
-        404: {"description": "Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa"},
-        422: {"description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), atau isian kop tidak valid"},
+        404: {
+            "description": "Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, dokumen belum tersedia di layanan "
+            "analisa, atau versi tersimpan tidak ditemukan (`versi_tidak_ditemukan`)"
+        },
+        422: {
+            "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), "
+            "isian kop tidak valid, `versi` tanpa `profil` (`profil_wajib`), atau `versi` bersama `sudah` (`versi_dan_sudah`)"
+        },
         502: {"description": "Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`)"},
     },
 )
@@ -1657,6 +1673,11 @@ async def post_ml_tanggapan_ekspor(
     request: Request,
     profil: Optional[str] = Query(None, max_length=64, description="ID profil PoV; kosong = profil bawaan layanan analisa"),
     dengan_harmonisasi: bool = Query(True, description="Sertakan temuan harmonisasi dalam draft tanggapan"),
+    versi: Optional[int] = Query(
+        None,
+        ge=1,
+        description="Nomor versi tersimpan (#80) sebagai sumber `sudah`; wajib bersama `profil`, tidak boleh bersama body `sudah`",
+    ),
     payload: Optional[TanggapanPovEksporIn] = Body(default_factory=TanggapanPovEksporIn),
     db: Session = Depends(get_db),
     client: httpx.AsyncClient = Depends(get_ml_client),
@@ -1669,14 +1690,33 @@ async def post_ml_tanggapan_ekspor(
 
     Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final
     divalidasi pilot user (#29).
+
+    Dengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).
     """
     if payload is None:
         payload = TanggapanPovEksporIn()
     doc, profil_bersih = _siapkan_tanggapan(db, document_id, current_user, payload.sudah, profil)
+
+    sudah = payload.sudah
+    if versi is not None:
+        if not profil_bersih:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "profil_wajib", "message": "Profil PoV wajib diisi bila memakai versi tersimpan."},
+            )
+        if payload.sudah:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "versi_dan_sudah",
+                    "message": "Pilih salah satu: versi tersimpan atau isian sudah.",
+                },
+            )
+        sudah = _ambil_versi_atau_404(db, document_id, profil_bersih, versi).sudah
     allowed_ids = allowed_document_ids(db, user=current_user)
 
     hasil = await _ambil_tanggapan_tersaring(
-        client, document_id, profil_bersih, dengan_harmonisasi, payload.sudah, allowed_ids
+        client, document_id, profil_bersih, dengan_harmonisasi, sudah, allowed_ids
     )
     if hasil.galat is not None:
         raise hasil.galat
@@ -1713,6 +1753,7 @@ async def post_ml_tanggapan_ekspor(
                 "format": payload.format,
                 "harmonisasi_disaring": hasil.harmonisasi_disaring,
                 "jumlah_pasal": jumlah_pasal,
+                **({"versi": versi} if versi is not None else {}),
             },
             ip_address=client_ip,
             commit=True,
@@ -1721,6 +1762,138 @@ async def post_ml_tanggapan_ekspor(
         logger.warning("Gagal mencatat audit EXPORT_TANGGAPAN_POV: %s", exc)
 
     return Response(content=content_bytes, media_type=media_type, headers=headers)
+
+
+# ---------------------------------------------------------------------------
+# Versi draft tanggapan PoV (#80, US-56) — opsi A: tanggapan analis per pasal (`sudah`)
+# ---------------------------------------------------------------------------
+
+_RESPONSES_VERSI_TANGGAPAN = {
+    401: {"description": "Autentikasi diperlukan"},
+    403: {"description": "Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak"},
+    404: {"description": "Dokumen tidak ditemukan / nonaktif"},
+    422: {"description": "Bukan dokumen draft kajian (`bukan_draft`) atau profil kosong (`profil_wajib`)"},
+}
+
+
+def _profil_versi_wajib(profil: Optional[str]) -> str:
+    """Profil query untuk endpoint versi: wajib, dibersihkan (strip)."""
+    bersih = (profil or "").strip()
+    if not bersih:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "profil_wajib", "message": "Profil PoV wajib diisi."},
+        )
+    return bersih
+
+
+def _ambil_versi_atau_404(db: Session, document_id: int, profil: str, nomor_versi: int):
+    versi = ambil_versi(db, document_id, profil, nomor_versi)
+    if versi is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "versi_tidak_ditemukan", "message": "Versi draft tanggapan tidak ditemukan."},
+        )
+    return versi
+
+
+@router.post(
+    "/tanggapan/{document_id}/versi",
+    summary="Simpan Versi Draft Tanggapan PoV",
+    status_code=status.HTTP_201_CREATED,
+    response_model=TanggapanVersiSimpan,
+    responses={
+        200: {"model": TanggapanVersiSimpan, "description": "`sudah` identik dengan versi terakhir; tidak ada versi baru (`baru: false`)"},
+        **_RESPONSES_VERSI_TANGGAPAN,
+        422: {
+            "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), "
+            "profil kosong / lebih dari 64 karakter, atau `catatan_versi` lebih dari 500 karakter"
+        },
+    },
+)
+def post_ml_tanggapan_versi(
+    document_id: int,
+    payload: TanggapanVersiIn,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user=Depends(perlu_izin(Izin.ANALISA_JALANKAN)),
+):
+    """
+    Simpan tanggapan analis per pasal (`sudah`) sebagai versi baru draft tanggapan (riwayat tambah-saja).
+    Nomor versi berurutan mulai 1 per (dokumen, profil). Bila `sudah` identik dengan versi terakhir
+    (setelah strip kunci/nilai), tidak ada versi baru: respons 200 berisi versi terakhir dengan `baru: false`.
+    Tidak memanggil layanan analisa. Audit `SIMPAN_VERSI_TANGGAPAN` tanpa isi teks.
+    """
+    _siapkan_tanggapan(db, document_id, current_user, payload.sudah, payload.profil)
+    actor_user_id = getattr(current_user, "id", None) if current_user else None
+
+    versi, baru = simpan_versi(db, document_id, payload.profil, payload.sudah, payload.catatan_versi, actor_user_id)
+    hasil = detail_versi(versi)
+
+    client_ip = request.client.host if request and request.client else None
+    try:
+        record_audit(
+            db,
+            action=SIMPAN_VERSI_TANGGAPAN,
+            user_id=actor_user_id,
+            target_resource=f"document:{document_id}",
+            detail={
+                "document_id": document_id,
+                "profil": payload.profil,
+                "nomor_versi": hasil["nomor_versi"],
+                "jumlah_pasal": hasil["jumlah_pasal"],
+                "baru": baru,
+            },
+            ip_address=client_ip,
+            commit=True,
+        )
+    except Exception as exc:
+        logger.warning("Gagal mencatat audit SIMPAN_VERSI_TANGGAPAN: %s", exc)
+
+    if not baru:
+        response.status_code = status.HTTP_200_OK
+    return {**hasil, "baru": baru}
+
+
+@router.get(
+    "/tanggapan/{document_id}/versi",
+    summary="Riwayat Versi Draft Tanggapan PoV",
+    response_model=list[TanggapanVersiRingkas],
+    responses=_RESPONSES_VERSI_TANGGAPAN,
+)
+def get_ml_tanggapan_versi(
+    document_id: int,
+    profil: str = Query(..., max_length=PROFIL_VERSI_MAKS, description="ID profil PoV (wajib)"),
+    db: Session = Depends(get_db),
+    current_user=Depends(perlu_izin(Izin.ANALISA_JALANKAN)),
+):
+    """Riwayat versi draft tanggapan untuk satu profil, terbaru dulu, tanpa isi `sudah`."""
+    profil_bersih = _profil_versi_wajib(profil)
+    _siapkan_tanggapan(db, document_id, current_user, None, profil_bersih)
+    return daftar_versi(db, document_id, profil_bersih)
+
+
+@router.get(
+    "/tanggapan/{document_id}/versi/{nomor_versi}",
+    summary="Detail Versi Draft Tanggapan PoV",
+    response_model=TanggapanVersiDetail,
+    responses={
+        **_RESPONSES_VERSI_TANGGAPAN,
+        404: {"description": "Dokumen tidak ditemukan / nonaktif, atau versi tidak ditemukan (`versi_tidak_ditemukan`)"},
+    },
+)
+def get_ml_tanggapan_versi_detail(
+    document_id: int,
+    nomor_versi: int,
+    profil: str = Query(..., max_length=PROFIL_VERSI_MAKS, description="ID profil PoV (wajib)"),
+    db: Session = Depends(get_db),
+    current_user=Depends(perlu_izin(Izin.ANALISA_JALANKAN)),
+):
+    """Satu versi lengkap beserta `sudah`, untuk mengisi kembali editor tanggapan per pasal."""
+    profil_bersih = _profil_versi_wajib(profil)
+    _siapkan_tanggapan(db, document_id, current_user, None, profil_bersih)
+    return detail_versi(_ambil_versi_atau_404(db, document_id, profil_bersih, nomor_versi))
 
 
 @router.get("/cari", summary="Pencarian Semantik Regulasi")
