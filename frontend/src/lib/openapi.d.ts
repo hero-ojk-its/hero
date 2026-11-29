@@ -1534,8 +1534,57 @@ export interface paths {
          *
          *     Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final
          *     divalidasi pilot user (#29).
+         *
+         *     Dengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).
          */
         post: operations["post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ml/tanggapan/{document_id}/versi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Riwayat Versi Draft Tanggapan PoV
+         * @description Riwayat versi draft tanggapan untuk satu profil, terbaru dulu, tanpa isi `sudah`.
+         */
+        get: operations["get_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_get"];
+        put?: never;
+        /**
+         * Simpan Versi Draft Tanggapan PoV
+         * @description Simpan tanggapan analis per pasal (`sudah`) sebagai versi baru draft tanggapan (riwayat tambah-saja).
+         *     Nomor versi berurutan mulai 1 per (dokumen, profil). Bila `sudah` identik dengan versi terakhir
+         *     (setelah strip kunci/nilai), tidak ada versi baru: respons 200 berisi versi terakhir dengan `baru: false`.
+         *     Tidak memanggil layanan analisa. Audit `SIMPAN_VERSI_TANGGAPAN` tanpa isi teks.
+         */
+        post: operations["post_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ml/tanggapan/{document_id}/versi/{nomor_versi}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detail Versi Draft Tanggapan PoV
+         * @description Satu versi lengkap beserta `sudah`, untuk mengisi kembali editor tanggapan per pasal.
+         */
+        get: operations["get_ml_tanggapan_versi_detail_api_v1_ml_tanggapan__document_id__versi__nomor_versi__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4297,6 +4346,125 @@ export interface components {
              * Format: date-time
              */
             diperbarui: string;
+        };
+        /**
+         * TanggapanVersiDetail
+         * @description Satu versi lengkap beserta `sudah` (untuk mengisi editor tanggapan per pasal).
+         */
+        TanggapanVersiDetail: {
+            /** Nomor Versi */
+            nomor_versi: number;
+            /** Profil */
+            profil: string;
+            /** Catatan Versi */
+            catatan_versi?: string | null;
+            /**
+             * Jumlah Pasal
+             * @description Jumlah pasal pada `sudah` versi ini
+             */
+            jumlah_pasal: number;
+            /** @description Penyimpan versi; null bila auth mati */
+            dibuat_oleh?: components["schemas"]["TanggapanVersiPembuat"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Sudah */
+            sudah: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * TanggapanVersiIn
+         * @description Body simpan versi. Batas `sudah` (jumlah pasal, panjang kunci/teks) diperiksa di gerbang dengan aturan
+         *     yang sama dengan POST /api/v1/ml/tanggapan/{document_id}; dict kosong diperbolehkan.
+         */
+        TanggapanVersiIn: {
+            /**
+             * Profil
+             * @description ID profil PoV (wajib, maks 64 karakter), mis. unit_bisnis_it
+             */
+            profil: string;
+            /**
+             * Sudah
+             * @description Tanggapan analis per pasal, mis. {"Pasal 5": "..."} (maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Boleh kosong.
+             */
+            sudah: {
+                [key: string]: string;
+            };
+            /**
+             * Catatan Versi
+             * @description Keterangan singkat versi (maks 500 karakter); karakter kontrol dibuang
+             */
+            catatan_versi?: string | null;
+        };
+        /** TanggapanVersiPembuat */
+        TanggapanVersiPembuat: {
+            /** Id */
+            id: number;
+            /**
+             * Nama
+             * @description Nama lengkap pengguna, atau username bila nama kosong
+             */
+            nama?: string | null;
+        };
+        /**
+         * TanggapanVersiRingkas
+         * @description Satu baris riwayat versi (tanpa isi `sudah`).
+         */
+        TanggapanVersiRingkas: {
+            /** Nomor Versi */
+            nomor_versi: number;
+            /** Profil */
+            profil: string;
+            /** Catatan Versi */
+            catatan_versi?: string | null;
+            /**
+             * Jumlah Pasal
+             * @description Jumlah pasal pada `sudah` versi ini
+             */
+            jumlah_pasal: number;
+            /** @description Penyimpan versi; null bila auth mati */
+            dibuat_oleh?: components["schemas"]["TanggapanVersiPembuat"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * TanggapanVersiSimpan
+         * @description Respons simpan versi.
+         */
+        TanggapanVersiSimpan: {
+            /** Nomor Versi */
+            nomor_versi: number;
+            /** Profil */
+            profil: string;
+            /** Catatan Versi */
+            catatan_versi?: string | null;
+            /**
+             * Jumlah Pasal
+             * @description Jumlah pasal pada `sudah` versi ini
+             */
+            jumlah_pasal: number;
+            /** @description Penyimpan versi; null bila auth mati */
+            dibuat_oleh?: components["schemas"]["TanggapanVersiPembuat"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Sudah */
+            sudah: {
+                [key: string]: string;
+            };
+            /**
+             * Baru
+             * @description true = versi baru dibuat (201); false = `sudah` identik dengan versi terakhir, tidak ada versi baru (200, mengembalikan versi terakhir)
+             */
+            baru: boolean;
         };
         /**
          * TujuanTarik
@@ -7519,6 +7687,8 @@ export interface operations {
                 profil?: string | null;
                 /** @description Sertakan temuan harmonisasi dalam draft tanggapan */
                 dengan_harmonisasi?: boolean;
+                /** @description Nomor versi tersimpan (#80) sebagai sumber `sudah`; wajib bersama `profil`, tidak boleh bersama body `sudah` */
+                versi?: number | null;
             };
             header?: never;
             path: {
@@ -7556,14 +7726,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa */
+            /** @description Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, dokumen belum tersedia di layanan analisa, atau versi tersimpan tidak ditemukan (`versi_tidak_ditemukan`) */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), atau isian kop tidak valid */
+            /** @description Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), isian kop tidak valid, `versi` tanpa `profil` (`profil_wajib`), atau `versi` bersama `sudah` (`versi_dan_sudah`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7586,6 +7756,176 @@ export interface operations {
             };
             /** @description Permintaan ke layanan analisa melebihi batas waktu */
             504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_get: {
+        parameters: {
+            query: {
+                /** @description ID profil PoV (wajib) */
+                profil: string;
+            };
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TanggapanVersiRingkas"][];
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dokumen tidak ditemukan / nonaktif */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bukan dokumen draft kajian (`bukan_draft`) atau profil kosong (`profil_wajib`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TanggapanVersiIn"];
+            };
+        };
+        responses: {
+            /** @description `sudah` identik dengan versi terakhir; tidak ada versi baru (`baru: false`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TanggapanVersiSimpan"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TanggapanVersiSimpan"];
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dokumen tidak ditemukan / nonaktif */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), profil kosong / lebih dari 64 karakter, atau `catatan_versi` lebih dari 500 karakter */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_ml_tanggapan_versi_detail_api_v1_ml_tanggapan__document_id__versi__nomor_versi__get: {
+        parameters: {
+            query: {
+                /** @description ID profil PoV (wajib) */
+                profil: string;
+            };
+            header?: never;
+            path: {
+                document_id: number;
+                nomor_versi: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TanggapanVersiDetail"];
+                };
+            };
+            /** @description Autentikasi diperlukan */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Izin `ANALISA_JALANKAN` tidak dimiliki / akses dokumen ditolak */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dokumen tidak ditemukan / nonaktif, atau versi tidak ditemukan (`versi_tidak_ditemukan`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bukan dokumen draft kajian (`bukan_draft`) atau profil kosong (`profil_wajib`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

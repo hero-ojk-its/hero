@@ -20,6 +20,9 @@ import type { components, operations } from './openapi';
 export type ProfilOperation = operations['get_ml_tanggapan_profil_api_v1_ml_tanggapan_profil_get'];
 export type TanggapanOperation = operations['post_ml_tanggapan_api_v1_ml_tanggapan__document_id__post'];
 export type TanggapanEksporOperation = operations['post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post'];
+export type SimpanVersiOperation = operations['post_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_post'];
+export type RiwayatVersiOperation = operations['get_ml_tanggapan_versi_api_v1_ml_tanggapan__document_id__versi_get'];
+export type DetailVersiOperation = operations['get_ml_tanggapan_versi_detail_api_v1_ml_tanggapan__document_id__versi__nomor_versi__get'];
 
 export type TanggapanQuery = NonNullable<TanggapanOperation['parameters']['query']>;
 export type TanggapanEksporQuery = NonNullable<TanggapanEksporOperation['parameters']['query']>;
@@ -28,6 +31,15 @@ export type TanggapanEksporQuery = NonNullable<TanggapanEksporOperation['paramet
  * Payload isian ekspor Catatan Dinas draft tanggapan PoV (diambil langsung dari generated OpenAPI).
  */
 export type TanggapanPovExportPayload = components['schemas']['TanggapanPovEksporIn'];
+
+/**
+ * Tipe data versioning tanggapan PoV (Issue #80, KONTRAK-API-FASE1.md 11.12).
+ */
+export type TanggapanVersiIn = components['schemas']['TanggapanVersiIn'];
+export type TanggapanVersiSimpan = components['schemas']['TanggapanVersiSimpan'];
+export type TanggapanVersiRingkas = components['schemas']['TanggapanVersiRingkas'];
+export type TanggapanVersiDetail = components['schemas']['TanggapanVersiDetail'];
+export type TanggapanVersiPembuat = components['schemas']['TanggapanVersiPembuat'];
 
 // ============================================================================
 // Tipe Data Kontrak Respons Tanggapan PoV
@@ -200,6 +212,32 @@ export interface ExportDraftTanggapanOptions {
   profil?: string;
   /** Sertakan temuan harmonisasi dalam dokumen ekspor (default: true) */
   dengan_harmonisasi?: boolean;
+  /**
+   * Nomor versi historis tersimpan (#80, integer >= 1) sebagai sumber tanggapan (Mode 2).
+   * Bila disertakan, field `sudah` pada body otomatis di-set ke null agar tidak memicu 422 `versi_dan_sudah`.
+   */
+  versi?: number | null;
+  signal?: AbortSignal;
+  timeout?: number;
+}
+
+export interface SimpanVersiPayload {
+  profil: string;
+  sudah: Record<string, string>;
+  catatan_versi?: string | null;
+}
+
+export interface SimpanVersiOptions {
+  signal?: AbortSignal;
+  timeout?: number;
+}
+
+export interface FetchRiwayatVersiOptions {
+  signal?: AbortSignal;
+  timeout?: number;
+}
+
+export interface FetchDetailVersiOptions {
   signal?: AbortSignal;
   timeout?: number;
 }
@@ -268,8 +306,9 @@ export async function generateDraftTanggapan(
 /**
  * Mengekspor naskah resmi Catatan Dinas Draft Tanggapan PoV ke DOCX atau PDF.
  *
- * Mengirimkan query parameter `profil` dan `dengan_harmonisasi`, serta body
- * bertipe `TanggapanPovEksporIn` yang memuat isian kop Catatan Dinas dan dictionary `sudah`.
+ * Mendukung dua mode ekspor (Issue #80, KONTRAK-API-FASE1.md 11.11 & 11.12):
+ * - Mode 1 (Editor saat ini): Mengirim dictionary `sudah` pada payload, tanpa query `versi`.
+ * - Mode 2 (Versi historis): Mengirim query `versi=n`, field `sudah` pada payload otomatis di-set ke null.
  *
  * Membaca header respons:
  * - `Content-Disposition`: untuk nama berkas unduhan
@@ -282,13 +321,24 @@ export async function exportDraftTanggapan(
   payload: Partial<TanggapanPovExportPayload> = {},
   options?: ExportDraftTanggapanOptions
 ): Promise<TanggapanPovExportResult> {
-  const normalizedPayload: TanggapanPovExportPayload = {
+  const hasVersi = typeof options?.versi === 'number' && options.versi >= 1;
+  const normalizedPayload: Record<string, unknown> = {
     format: payload.format ?? 'docx',
     ...payload,
   };
+
+  if (hasVersi) {
+    // PENTING: Backend mensyaratkan properti `sudah` benar-benar dihilangkan dari body
+    // (bukan dikirim sebagai `sudah: null`) saat query parameter `versi` digunakan,
+    // agar serialisasi JSON tidak menyertakan key "sudah" dan tidak memicu 422 `versi_dan_sudah`.
+    delete normalizedPayload.sudah;
+  } else if (!('sudah' in normalizedPayload)) {
+    normalizedPayload.sudah = null;
+  }
   const query = buildQueryString({
     profil: options?.profil ?? 'unit_bisnis_it',
     dengan_harmonisasi: options?.dengan_harmonisasi !== false ? 'true' : 'false',
+    ...(hasVersi ? { versi: String(options!.versi) } : {}),
   });
   const endpoint = `/api/v1/ml/tanggapan/${documentId}/ekspor${query}`;
   const url = `${API_BASE_URL}${endpoint}`;
@@ -375,12 +425,81 @@ export async function exportDraftTanggapan(
   const contentDisp = response.headers.get('content-disposition');
   const fallbackExt = normalizedPayload.format === 'pdf' ? 'pdf' : 'docx';
   const profilName = options?.profil || 'unit_bisnis_it';
-  const filename = parseContentDispositionFilename(contentDisp) || `Draft_Tanggapan_${profilName}_dokumen_${documentId}.${fallbackExt}`;
+  const versiSuffix = hasVersi ? `_v${options!.versi}` : '';
+  const filename = parseContentDispositionFilename(contentDisp) || `Draft_Tanggapan_${profilName}_dokumen_${documentId}${versiSuffix}.${fallbackExt}`;
   const harmonisasiDisaringHeader = response.headers.get('x-tanggapan-harmonisasi-disaring');
   const harmonisasiDisaring = harmonisasiDisaringHeader?.toLowerCase() === 'true';
   const blob = await response.blob();
 
   return { blob, filename, harmonisasiDisaring };
+}
+
+/**
+ * Menyimpan tanggapan analis per pasal (`sudah`) sebagai versi baru draft tanggapan (riwayat tambah-saja).
+ *
+ * Nomor versi berurutan mulai 1 per (dokumen, profil).
+ * - Menghasilkan HTTP 201 (`baru: true`) bila berbeda dari versi terakhir.
+ * - Menghasilkan HTTP 200 (`baru: false`) bila identik dengan versi terakhir.
+ *
+ * Membutuhkan izin `ANALISA_JALANKAN`.
+ */
+export async function simpanVersiTanggapan(
+  documentId: number,
+  payload: SimpanVersiPayload,
+  options?: SimpanVersiOptions
+): Promise<TanggapanVersiSimpan> {
+  const endpoint = `/api/v1/ml/tanggapan/${documentId}/versi`;
+  return apiJson<TanggapanVersiSimpan>(
+    'POST',
+    endpoint,
+    {
+      profil: payload.profil.trim(),
+      sudah: payload.sudah,
+      catatan_versi: payload.catatan_versi?.trim() || null,
+    },
+    {
+      signal: options?.signal,
+      timeout: options?.timeout ?? 15000,
+    }
+  );
+}
+
+/**
+ * Mengambil daftar riwayat versi draft tanggapan untuk satu profil PoV (terbaru di atas, tanpa isi `sudah`).
+ *
+ * Membutuhkan izin `ANALISA_JALANKAN`.
+ */
+export async function fetchRiwayatVersiTanggapan(
+  documentId: number,
+  profil: string,
+  options?: FetchRiwayatVersiOptions
+): Promise<TanggapanVersiRingkas[]> {
+  const query = buildQueryString({ profil: profil.trim() });
+  const endpoint = `/api/v1/ml/tanggapan/${documentId}/versi${query}`;
+  return apiFetch<TanggapanVersiRingkas[]>(endpoint, {
+    signal: options?.signal,
+    timeout: options?.timeout ?? 15000,
+  });
+}
+
+/**
+ * Mengambil detail snapshot satu versi lengkap beserta dictionary `sudah`
+ * untuk mengisi kembali editor tanggapan per pasal.
+ *
+ * Membutuhkan izin `ANALISA_JALANKAN`.
+ */
+export async function fetchDetailVersiTanggapan(
+  documentId: number,
+  nomorVersi: number,
+  profil: string,
+  options?: FetchDetailVersiOptions
+): Promise<TanggapanVersiDetail> {
+  const query = buildQueryString({ profil: profil.trim() });
+  const endpoint = `/api/v1/ml/tanggapan/${documentId}/versi/${nomorVersi}${query}`;
+  return apiFetch<TanggapanVersiDetail>(endpoint, {
+    signal: options?.signal,
+    timeout: options?.timeout ?? 15000,
+  });
 }
 
 // ============================================================================
@@ -434,6 +553,12 @@ export function pesanGalatTanggapan(err: unknown): PesanGalat {
         pesan: 'Anda tidak memiliki hak akses yang memadai untuk dokumen ini.',
       };
     case 404:
+      if (kode === 'versi_tidak_ditemukan' || teks.includes('versi_tidak_ditemukan')) {
+        return {
+          judul: 'Versi tidak ditemukan',
+          pesan: 'Versi tanggapan yang diminta tidak ditemukan untuk profil ini.',
+        };
+      }
       if (kode === 'profil_tidak_dikenal' || teks.includes('profil')) {
         return {
           judul: 'Profil PoV tidak dikenal',
@@ -461,6 +586,24 @@ export function pesanGalatTanggapan(err: unknown): PesanGalat {
         return {
           judul: 'Bukan dokumen draft',
           pesan: 'Penyusunan draft tanggapan hanya dapat dilakukan untuk dokumen draft kajian.',
+        };
+      }
+      if (kode === 'versi_dan_sudah' || teks.includes('versi_dan_sudah')) {
+        return {
+          judul: 'Konflik sumber tanggapan',
+          pesan: 'Pilih salah satu: ekspor versi tersimpan atau tanggapan editor saat ini.',
+        };
+      }
+      if (kode === 'profil_wajib' || teks.includes('profil_wajib')) {
+        return {
+          judul: 'Profil PoV wajib',
+          pesan: 'Profil sudut pandang (PoV) wajib ditentukan untuk mengelola versi tanggapan.',
+        };
+      }
+      if (teks.includes('catatan_versi') || teks.includes('500')) {
+        return {
+          judul: 'Catatan versi terlalu panjang',
+          pesan: 'Catatan versi melebihi batas maksimum 500 karakter.',
         };
       }
       if (kode === 'sudah_tidak_valid' || teks.includes('sudah_tidak_valid')) {
