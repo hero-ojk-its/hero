@@ -7,18 +7,19 @@ Tanggung jawab gerbang:
 2. Menyaring secara rekursif hasil analisa, temuan, referensi, dan korpus harmonisasi agar data dokumen yang tidak diizinkan tidak bocor.
 3. Menyeragamkan kode dan format galat (503 bila belum dikonfigurasi / tidak tersedia, 504 saat timeout, 422 bila pembanding kosong).
 4. Mencatat jejak audit ringkas RUN_HARMONIZATION saat harmonisasi dijalankan
-   dan RUN_TANGGAPAN_POV saat draft tanggapan PoV disusun.
+   dan RUN_TANGGAPAN_POV saat draft tanggapan PoV disusun (EXPORT_TANGGAPAN_POV saat diekspor ke DOCX/PDF).
 """
 import asyncio
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from app.responses import Utf8JSONResponse as JSONResponse
 from sqlalchemy.orm import Session
 
@@ -33,13 +34,21 @@ from app.services.analysis_result_service import (
     get_document_fingerprint,
     save_analysis_result,
 )
-from app.services.audit_service import RUN_ANALYSIS, RUN_HARMONIZATION, RUN_TANGGAPAN_POV, record_audit
+from app.services.audit_service import (
+    EXPORT_TANGGAPAN_POV,
+    RUN_ANALYSIS,
+    RUN_HARMONIZATION,
+    RUN_TANGGAPAN_POV,
+    record_audit,
+)
 from app.services.analysis_run_service import record_run
 from app.services.tanggapan_service import (
     gabungkan_tanggapan_ke_harmonisasi,
     tandai_kunci_temuan,
 )
+from app.services.tanggapan_pov_export_service import MEDIA_TYPE_DOCX, MEDIA_TYPE_PDF, export_tanggapan_pov
 from app.schemas.harmonisasi import HarmonisasiResponse
+from app.schemas.tanggapan import TanggapanPovEksporIn
 
 logger = logging.getLogger("hero")
 
@@ -1464,6 +1473,77 @@ def _galat_tanggapan_ml(status_code: int, data: Any, profil: Optional[str]) -> J
     return JSONResponse(status_code=status_code, content=data)
 
 
+def _siapkan_tanggapan(
+    db: Session,
+    document_id: int,
+    current_user: Any,
+    sudah: Optional[dict[str, str]],
+    profil: Optional[str],
+) -> tuple[Document, Optional[str]]:
+    """Pemeriksaan bersama sebelum ML dipanggil: akses dokumen, hanya draft kajian, batas `sudah`, profil bersih."""
+    doc = check_document_access(db, document_id, user=current_user)
+    if doc.document_role != PeranDokumen.draft_kajian:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "bukan_draft", "message": "Hanya dokumen draft kajian yang dapat disusun draft tanggapannya."},
+        )
+    _validasi_sudah_tanggapan(sudah)
+    return doc, (profil or "").strip() or None
+
+
+@dataclass
+class HasilTanggapanTersaring:
+    """
+    Hasil `_ambil_tanggapan_tersaring`:
+    - galat: HTTPException dari gerbang ML (timeout/tidak terjangkau/bukan JSON), belum dilempar
+      agar pemanggil dapat mencatat audit lebih dulu.
+    - status_code >= 400: galat dari layanan analisa (`data` = isi galat mentah, belum disamarkan).
+    - selain itu: `data` = laporan tersaring (disaring_backend, harmonisasi_disaring, catatan_akses).
+    """
+    status_code: int
+    data: Any
+    harmonisasi_disaring: bool
+    galat: Optional[HTTPException] = None
+
+
+async def _ambil_tanggapan_tersaring(
+    client: httpx.AsyncClient,
+    document_id: int,
+    profil: Optional[str],
+    dengan_harmonisasi: bool,
+    sudah: Optional[dict[str, str]],
+    allowed_ids: set[int],
+) -> HasilTanggapanTersaring:
+    """
+    Ambil laporan tanggapan dari ML lalu saring sesuai hak akses pengguna. Dipakai oleh
+    POST /tanggapan/{document_id} dan POST /tanggapan/{document_id}/ekspor.
+
+    Bila temuan harmonisasi menyebut pembanding di luar hak akses, laporan diminta ulang tanpa
+    harmonisasi (teks bebas narasi/usulan/surat memuat nama pembanding dan tidak dapat disensor per kunci),
+    lalu disaring lapis kedua berbasis kunci (sama dengan harmonisasi).
+    """
+    harmonisasi_disaring = False
+    try:
+        status_code, data = await _minta_tanggapan_ml(client, document_id, profil, dengan_harmonisasi, sudah)
+        if status_code < 400 and dengan_harmonisasi and not _semua_pembanding_diizinkan(data, allowed_ids):
+            harmonisasi_disaring = True
+            status_code, data = await _minta_tanggapan_ml(client, document_id, profil, False, sudah)
+    except HTTPException as exc:
+        return HasilTanggapanTersaring(exc.status_code, None, harmonisasi_disaring, galat=exc)
+
+    if status_code >= 400:
+        return HasilTanggapanTersaring(status_code, data, harmonisasi_disaring)
+
+    # Lapisan kedua: penyaringan berbasis kunci (sama dengan harmonisasi).
+    filtered_data, discarded, _rincian = saring_rujukan_lengkap(data, allowed_ids)
+    if isinstance(filtered_data, dict):
+        filtered_data["disaring_backend"] = discarded
+        filtered_data["harmonisasi_disaring"] = harmonisasi_disaring
+        if harmonisasi_disaring:
+            filtered_data["catatan_akses"] = CATATAN_AKSES_TANGGAPAN
+    return HasilTanggapanTersaring(status_code, filtered_data, harmonisasi_disaring)
+
+
 @router.get(
     "/tanggapan/profil",
     summary="Daftar Profil PoV Tanggapan",
@@ -1509,21 +1589,13 @@ async def post_ml_tanggapan(
     Bila temuan harmonisasi menyebut dokumen di luar hak akses pengguna, draft disusun ulang tanpa
     harmonisasi (`harmonisasi_disaring: true`) karena nama dokumen pembanding ikut tertulis di teks narasi.
     """
-    doc = check_document_access(db, document_id, user=current_user)
-    if doc.document_role != PeranDokumen.draft_kajian:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "bukan_draft", "message": "Hanya dokumen draft kajian yang dapat disusun draft tanggapannya."},
-        )
-    _validasi_sudah_tanggapan(sudah)
-    profil_bersih = (profil or "").strip() or None
+    _doc, profil_bersih = _siapkan_tanggapan(db, document_id, current_user, sudah, profil)
 
     allowed_ids = allowed_document_ids(db, user=current_user)
     actor_user_id = getattr(current_user, "id", None) if current_user else None
     client_ip = request.client.host if request and request.client else None
-    harmonisasi_disaring = False
 
-    def _audit(http_status: int, sumber: str, data: Any = None) -> None:
+    def _audit(http_status: int, sumber: str, harmonisasi_disaring: bool, data: Any = None) -> None:
         pasal_berdampak = data.get("pasal_berdampak") if isinstance(data, dict) else None
         try:
             record_audit(
@@ -1546,31 +1618,109 @@ async def post_ml_tanggapan(
         except Exception as exc:
             logger.warning("Gagal mencatat audit RUN_TANGGAPAN_POV: %s", exc)
 
+    hasil = await _ambil_tanggapan_tersaring(
+        client, document_id, profil_bersih, dengan_harmonisasi, sudah, allowed_ids
+    )
+    if hasil.galat is not None:
+        _audit(hasil.galat.status_code, "gagal", hasil.harmonisasi_disaring)
+        raise hasil.galat
+    if hasil.status_code >= 400:
+        _audit(hasil.status_code, "gagal", hasil.harmonisasi_disaring)
+        return _galat_tanggapan_ml(hasil.status_code, hasil.data, profil_bersih)
+
+    _audit(200, "ml", hasil.harmonisasi_disaring, hasil.data)
+    return hasil.data
+
+
+@router.post(
+    "/tanggapan/{document_id}/ekspor",
+    summary="Ekspor Draft Tanggapan PoV (DOCX, PDF)",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {MEDIA_TYPE_DOCX: {}, MEDIA_TYPE_PDF: {}},
+            "description": (
+                "Berkas draft tanggapan berkop Catatan Dinas (DOCX atau PDF). Header `Content-Disposition` memuat "
+                "nama berkas; `X-Tanggapan-Harmonisasi-Disaring: true|false` menandai temuan harmonisasi yang "
+                "tidak disertakan karena memuat dokumen di luar hak akses pengguna."
+            ),
+        },
+        **_RESPONSES_GERBANG_ML,
+        403: {"description": "Izin `ANALISA_EKSPOR` tidak dimiliki / akses dokumen ditolak"},
+        404: {"description": "Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa"},
+        422: {"description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), atau isian kop tidak valid"},
+        502: {"description": "Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`)"},
+    },
+)
+async def post_ml_tanggapan_ekspor(
+    document_id: int,
+    request: Request,
+    profil: Optional[str] = Query(None, max_length=64, description="ID profil PoV; kosong = profil bawaan layanan analisa"),
+    dengan_harmonisasi: bool = Query(True, description="Sertakan temuan harmonisasi dalam draft tanggapan"),
+    payload: Optional[TanggapanPovEksporIn] = Body(default_factory=TanggapanPovEksporIn),
+    db: Session = Depends(get_db),
+    client: httpx.AsyncClient = Depends(get_ml_client),
+    current_user=Depends(perlu_izin(Izin.ANALISA_EKSPOR)),
+):
+    """
+    Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa
+    dan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan
+    selain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).
+
+    Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final
+    divalidasi pilot user (#29).
+    """
+    if payload is None:
+        payload = TanggapanPovEksporIn()
+    doc, profil_bersih = _siapkan_tanggapan(db, document_id, current_user, payload.sudah, profil)
+    allowed_ids = allowed_document_ids(db, user=current_user)
+
+    hasil = await _ambil_tanggapan_tersaring(
+        client, document_id, profil_bersih, dengan_harmonisasi, payload.sudah, allowed_ids
+    )
+    if hasil.galat is not None:
+        raise hasil.galat
+    if hasil.status_code >= 400:
+        return _galat_tanggapan_ml(hasil.status_code, hasil.data, profil_bersih)
+
+    laporan = hasil.data
+    if not isinstance(laporan, dict) or not isinstance(laporan.get("surat"), dict):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "surat_tidak_tersedia",
+                "message": "Laporan tanggapan dari layanan analisa tidak memuat susunan surat.",
+            },
+        )
+
+    profil_laporan = laporan.get("profil") if isinstance(laporan.get("profil"), dict) else {}
+    id_profil_laporan = profil_laporan.get("id") if isinstance(profil_laporan.get("id"), str) else None
+    content_bytes, media_type, headers, jumlah_pasal = export_tanggapan_pov(
+        doc, payload, laporan, profil_bersih or id_profil_laporan
+    )
+
+    actor_user_id = getattr(current_user, "id", None) if current_user else None
+    client_ip = request.client.host if request and request.client else None
     try:
-        status_code, data = await _minta_tanggapan_ml(client, document_id, profil_bersih, dengan_harmonisasi, sudah)
-        if status_code < 400 and dengan_harmonisasi and not _semua_pembanding_diizinkan(data, allowed_ids):
-            # Teks bebas (narasi/usulan/surat) memuat nama pembanding: tidak dapat disensor per kunci,
-            # maka draft disusun ulang tanpa harmonisasi.
-            harmonisasi_disaring = True
-            status_code, data = await _minta_tanggapan_ml(client, document_id, profil_bersih, False, sudah)
-    except HTTPException as exc:
-        _audit(exc.status_code, "gagal")
-        raise
+        record_audit(
+            db,
+            action=EXPORT_TANGGAPAN_POV,
+            user_id=actor_user_id,
+            target_resource=f"document:{document_id}",
+            detail={
+                "document_id": document_id,
+                "profil": profil_bersih,
+                "format": payload.format,
+                "harmonisasi_disaring": hasil.harmonisasi_disaring,
+                "jumlah_pasal": jumlah_pasal,
+            },
+            ip_address=client_ip,
+            commit=True,
+        )
+    except Exception as exc:
+        logger.warning("Gagal mencatat audit EXPORT_TANGGAPAN_POV: %s", exc)
 
-    if status_code >= 400:
-        _audit(status_code, "gagal")
-        return _galat_tanggapan_ml(status_code, data, profil_bersih)
-
-    # Lapisan kedua: penyaringan berbasis kunci (sama dengan harmonisasi).
-    filtered_data, discarded, _rincian = saring_rujukan_lengkap(data, allowed_ids)
-    if isinstance(filtered_data, dict):
-        filtered_data["disaring_backend"] = discarded
-        filtered_data["harmonisasi_disaring"] = harmonisasi_disaring
-        if harmonisasi_disaring:
-            filtered_data["catatan_akses"] = CATATAN_AKSES_TANGGAPAN
-
-    _audit(200, "ml", filtered_data)
-    return filtered_data
+    return Response(content=content_bytes, media_type=media_type, headers=headers)
 
 
 @router.get("/cari", summary="Pencarian Semantik Regulasi")

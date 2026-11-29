@@ -5430,6 +5430,111 @@
         }
       }
     },
+    "/api/v1/ml/tanggapan/{document_id}/ekspor": {
+      "post": {
+        "tags": [
+          "Analisa (ML)",
+          "Analisa (ML)"
+        ],
+        "summary": "Ekspor Draft Tanggapan PoV (DOCX, PDF)",
+        "description": "Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa\ndan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan\nselain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).\n\nFormat awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final\ndivalidasi pilot user (#29).",
+        "operationId": "post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "profil",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ID profil PoV; kosong = profil bawaan layanan analisa",
+              "title": "Profil"
+            },
+            "description": "ID profil PoV; kosong = profil bawaan layanan analisa"
+          },
+          {
+            "name": "dengan_harmonisasi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Sertakan temuan harmonisasi dalam draft tanggapan",
+              "default": true,
+              "title": "Dengan Harmonisasi"
+            },
+            "description": "Sertakan temuan harmonisasi dalam draft tanggapan"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TanggapanPovEksporIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berkas draft tanggapan berkop Catatan Dinas (DOCX atau PDF). Header `Content-Disposition` memuat nama berkas; `X-Tanggapan-Harmonisasi-Disaring: true|false` menandai temuan harmonisasi yang tidak disertakan karena memuat dokumen di luar hak akses pengguna.",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {},
+              "application/pdf": {}
+            }
+          },
+          "401": {
+            "description": "Autentikasi diperlukan"
+          },
+          "403": {
+            "description": "Izin `ANALISA_EKSPOR` tidak dimiliki / akses dokumen ditolak"
+          },
+          "502": {
+            "description": "Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`)"
+          },
+          "503": {
+            "description": "Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi"
+          },
+          "504": {
+            "description": "Permintaan ke layanan analisa melebihi batas waktu"
+          },
+          "404": {
+            "description": "Dokumen tidak ditemukan / nonaktif, profil PoV tidak dikenal, atau dokumen belum tersedia di layanan analisa"
+          },
+          "422": {
+            "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), atau isian kop tidak valid"
+          }
+        }
+      }
+    },
     "/api/v1/ml/cari": {
       "get": {
         "tags": [
@@ -13199,6 +13304,162 @@
         },
         "type": "object",
         "title": "SyncRelationsIn"
+      },
+      "TanggapanPovEksporIn": {
+        "properties": {
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format",
+            "description": "Format berkas: docx (bawaan) atau pdf",
+            "default": "docx"
+          },
+          "nomor_cd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nomor Cd",
+            "description": "Nomor Catatan Dinas (maks 60); kosong = placeholder"
+          },
+          "tanggal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tanggal",
+            "description": "Tanggal (YYYY-MM-DD); kosong = placeholder"
+          },
+          "yth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yth",
+            "description": "Yth. (maks 200); kosong = `surat.kepada` dari layanan analisa"
+          },
+          "dari": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dari",
+            "description": "Dari (maks 200); kosong = `surat.dari` dari layanan analisa"
+          },
+          "sifat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sifat",
+            "description": "Sifat (maks 60); kosong = bawaan Catatan Dinas"
+          },
+          "lampiran": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lampiran",
+            "description": "Lampiran (maks 120); kosong = bawaan Catatan Dinas"
+          },
+          "hal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hal",
+            "description": "Hal (maks 300), dipakai apa adanya; kosong = `surat.hal` dengan judul dirapikan"
+          },
+          "penandatangan_jabatan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penandatangan Jabatan",
+            "description": "Jabatan penandatangan (maks 200)"
+          },
+          "penandatangan_nama": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penandatangan Nama",
+            "description": "Nama penandatangan (maks 200)"
+          },
+          "penandatangan_nip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penandatangan Nip",
+            "description": "NIP penandatangan (maks 30)"
+          },
+          "sudah": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sudah",
+            "description": "Tanggapan yang sudah ditulis analis per pasal, mis. {\"Pasal 5\": \"...\"} (maks 300 pasal, kunci maks 40 karakter, teks maks 4000 karakter). Diteruskan ke layanan analisa."
+          }
+        },
+        "type": "object",
+        "title": "TanggapanPovEksporIn",
+        "description": "Isian ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas.\nAturan validasi kop (panjang maksimum, karakter kontrol, format, tanggal) sama dengan\nCatatanDinasExportIn karena diwarisi dari IsianKopNaskahDinas. Batas `sudah` diperiksa di gerbang\n(sama dengan POST /api/v1/ml/tanggapan/{document_id})."
       },
       "TanggapanTemuanIn": {
         "properties": {

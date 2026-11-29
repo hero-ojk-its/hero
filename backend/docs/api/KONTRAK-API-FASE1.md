@@ -2053,6 +2053,30 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
 - **Kode Galat:** 404 (dokumen tidak ditemukan / `dokumen_nonaktif` / `profil_tidak_dikenal` / `dokumen_belum_siap_analisa`), 422 `bukan_draft`, 422 `sudah_tidak_valid`, 502/503/504 seperti harmonisasi.
 - **Audit:** Mencatat jejak audit `RUN_TANGGAPAN_POV` (satu entri per permintaan).
 
+### 11.11 Ekspor Draft Tanggapan PoV ke Word/PDF (#82, US-58)
+- **Method & Path:** `POST /api/v1/ml/tanggapan/{document_id}/ekspor`
+- **Izin:** `ANALISA_EKSPOR` (sama dengan ekspor Catatan Dinas).
+- **Parameter Query:** sama dengan 11.10 — `profil` (opsional, maks 64 karakter), `dengan_harmonisasi` (opsional, boolean, bawaan `true`).
+- **Content-Type:** `application/json` (body opsional; tanpa body = semua bawaan).
+- **Body JSON (TanggapanPovEksporIn):**
+  - `format` (opsional): `"docx"` (default) | `"pdf"`
+  - Isian kop dengan aturan validasi yang sama dengan `CatatanDinasExportIn` (11.9; panjang maks, karakter kontrol dibuang):
+    `nomor_cd` (maks 60), `tanggal` (YYYY-MM-DD), `yth` (maks 200), `dari` (maks 200), `sifat` (maks 60), `lampiran` (maks 120), `hal` (maks 300), `penandatangan_jabatan` (maks 200), `penandatangan_nama` (maks 200), `penandatangan_nip` (maks 30).
+  - `sudah` (opsional): tanggapan yang sudah ditulis analis per pasal, mis. `{"Pasal 5": "..."}` — batas sama dengan 11.10 (maks 300 kunci, kunci maks 40 karakter, nilai maks 4000 karakter); diteruskan ke layanan analisa.
+  - Field khusus Catatan Dinas harmonisasi (`run_id`, `pakai_ai`, `unit_peminta`, `nomor_nd`, `tanggal_nd`, `hal_nd`, `catatan_tambahan`) **tidak** tersedia.
+- **Perilaku:** Laporan tanggapan disusun ulang oleh layanan analisa dan disaring dengan alur yang sama dengan 11.10 (termasuk penyusunan ulang tanpa harmonisasi bila pembanding di luar hak akses). Isi berkas diambil dari `surat` laporan:
+  - Kop: isian form bila diisi; bila kosong `yth`/`dari` = `surat.kepada`/`surat.dari`, `hal` = `surat.hal` dengan bagian judul dirapikan gaya OJK (Hal dari pengguna dipakai apa adanya), `sifat`/`lampiran`/`tanggal`/`nomor_cd`/penandatangan = bawaan/placeholder Catatan Dinas.
+  - Kalimat pembuka/penutup = `surat.pembuka`/`surat.penutup`; setiap `surat.butir[]` menjadi butir bernomor dengan judul tebal; setiap pasal pada butir menjadi sub-butir `a.`, `b.`, … berisi narasi + usulan (+ `(temuan harmonisasi: …)` bila ada).
+  - Bila `harmonisasi_disaring`, `catatan_akses` ditambahkan sebagai paragraf penutup butir "Pokok Tanggapan".
+  - Tidak ada yang disimpan selain jejak audit.
+- **Headers Respons:**
+  - `Content-Type`: `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (DOCX) atau `application/pdf` (PDF)
+  - `Content-Disposition`: `attachment; filename="Draft_Tanggapan_<profil>_<slug-judul>.<ext>"; filename*=UTF-8''...` (`<profil>` = query `profil`, atau id profil laporan bila kosong)
+  - `X-Tanggapan-Harmonisasi-Disaring`: `"true"` | `"false"` — sama dengan `harmonisasi_disaring` pada 11.10 (terdaftar di `Access-Control-Expose-Headers`).
+- **Kode Galat:** 404 (dokumen tidak ditemukan / `dokumen_nonaktif` / `profil_tidak_dikenal` / `dokumen_belum_siap_analisa`), 422 `bukan_draft`, 422 `sudah_tidak_valid`, 422 isian kop tidak valid, 502 `surat_tidak_tersedia` bila laporan tidak memuat `surat`, 5xx/502/503/504 lain seperti 11.10.
+- **Audit:** `EXPORT_TANGGAPAN_POV` (document_id, profil, format, harmonisasi_disaring, jumlah_pasal) untuk ekspor yang berhasil; nilai isian form tidak dicatat.
+- **Catatan format:** Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10). Format final menyusul setelah divalidasi pilot user (#29, belum ditunjuk).
+
 ---
 
 ## 12. TABEL REFERENSI ENUM & LABEL BAHASA INDONESIA

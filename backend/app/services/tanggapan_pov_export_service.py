@@ -1,0 +1,214 @@
+"""
+app/services/tanggapan_pov_export_service.py
+Ekspor draft tanggapan berbasis PoV unit (#82, US-58) ke DOCX/PDF.
+
+Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) dan memakai ulang perender
+Catatan Dinas; format final menyusul setelah divalidasi pilot user (#29).
+Sumber isi: `surat` pada laporan tanggapan layanan analisa (pipeline/hero/tanggapan/pov.py, `_surat`) yang
+SUDAH disaring gerbang. Teks bebas dari pipeline (pembuka, isi, narasi, usulan) tidak diubah isinya.
+"""
+import re
+import urllib.parse
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.config import settings
+from app.models.document import Document
+from app.schemas.tanggapan import TanggapanPovEksporIn
+from app.services.catatan_dinas_export_service import (
+    ButirItem,
+    CatatanDinasData,
+    PasalGroupItem,
+    bersihkan_nama_berkas,
+    format_tanggal_indonesia,
+    get_letter_label,
+    rapikan_judul_ojk,
+    render_catatan_dinas_docx,
+    render_catatan_dinas_pdf,
+    slug_judul_berkas,
+)
+from app.services.harmonisasi_export_service import FOOTER_URD
+
+MEDIA_TYPE_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+MEDIA_TYPE_PDF = "application/pdf"
+
+AWALAN_HAL = "tanggapan atas "
+JUDUL_BUTIR_POKOK = "pokok tanggapan"
+PEMBUKA_CADANGAN = "Bersama ini kami sampaikan tanggapan sebagai berikut:"
+PENUTUP_CADANGAN = "Demikian kami sampaikan, atas perhatian Bapak/Ibu kami ucapkan terima kasih."
+
+
+def _teks(val: Any) -> str:
+    """Nilai teks dari laporan ML apa adanya; None/bukan teks menjadi string (tanpa mengubah isi)."""
+    if val is None:
+        return ""
+    return val if isinstance(val, str) else str(val)
+
+
+def hal_bawaan_tanggapan(hal_surat: Any, judul_dokumen: str) -> str:
+    """
+    Hal bawaan bila pengguna tidak mengisi: `surat.hal` dengan bagian judulnya dirapikan gaya OJK
+    (pola sama dengan resolve_default_hal); awalan "Tanggapan atas" dipertahankan.
+    Tanpa `surat.hal`: "Tanggapan atas <judul dokumen dirapikan>".
+    """
+    hal = _teks(hal_surat).strip()
+    if not hal:
+        judul = rapikan_judul_ojk(judul_dokumen.strip()) or judul_dokumen.strip()
+        return f"Tanggapan atas {judul}".strip()
+    if hal.lower().startswith(AWALAN_HAL):
+        awalan, judul = hal[: len(AWALAN_HAL)], hal[len(AWALAN_HAL):].strip()
+        return f"{awalan}{rapikan_judul_ojk(judul) or judul}"
+    return rapikan_judul_ojk(hal) or hal
+
+
+def _nama_pasal(val: Any, idx: int) -> str:
+    nama = _teks(val).strip()
+    if not nama:
+        return f"Pasal ke-{idx + 1}"
+    if re.match(r"^\d", nama):
+        return f"Pasal {nama}"
+    return nama
+
+
+def _kelompok_pasal(daftar: List[Any]) -> List[PasalGroupItem]:
+    """
+    Satu PasalGroupItem per pasal: "a. Pasal N" + narasi + usulan (+ "(temuan harmonisasi: …)").
+    Narasi pipeline umumnya diawali nama pasal ("Pasal 5 mengatur …"), maka label huruf cukup
+    diletakkan di depannya agar nama pasal tidak tertulis dua kali.
+    """
+    hasil: List[PasalGroupItem] = []
+    pasal_valid = [ps for ps in daftar if isinstance(ps, dict)]
+    for idx, ps in enumerate(pasal_valid):
+        huruf = get_letter_label(idx)
+        nama = _nama_pasal(ps.get("pasal"), idx)
+        label = f"{huruf} {nama}"
+
+        narasi = _teks(ps.get("narasi"))
+        bagian = [t for t in (narasi, _teks(ps.get("usulan"))) if t.strip()]
+        temuan = _teks(ps.get("temuan")).strip()
+        if temuan:
+            bagian.append(f"(temuan harmonisasi: {temuan})")
+        isi = " ".join(bagian)
+
+        if not isi:
+            paragraf = label
+        elif narasi.startswith(nama):
+            paragraf = f"{huruf} {isi}"
+        else:
+            paragraf = f"{label}: {isi}"
+        hasil.append(PasalGroupItem(pasal_label=label, kutipan_paragraf=paragraf, temuan_items=[]))
+    return hasil
+
+
+def jumlah_pasal_surat(surat: Dict[str, Any]) -> int:
+    total = 0
+    for butir in surat.get("butir") or []:
+        if isinstance(butir, dict) and isinstance(butir.get("pasal"), list):
+            total += sum(1 for ps in butir["pasal"] if isinstance(ps, dict))
+    return total
+
+
+def build_tanggapan_pov_data(
+    doc: Document,
+    payload: TanggapanPovEksporIn,
+    laporan: Dict[str, Any],
+) -> CatatanDinasData:
+    """Menyusun struktur antara Catatan Dinas dari `surat` laporan tanggapan (tersaring) dan isian form."""
+    surat = laporan.get("surat") if isinstance(laporan.get("surat"), dict) else {}
+    judul_dokumen = doc.title or f"Dokumen #{doc.id}"
+
+    yth = payload.yth or _teks(surat.get("kepada")).strip() or settings.cd_default_yth
+    dari = payload.dari or _teks(surat.get("dari")).strip() or settings.cd_default_dari
+    sifat = payload.sifat or settings.cd_default_sifat
+    lampiran = payload.lampiran or settings.cd_default_lampiran
+    hal = payload.hal or hal_bawaan_tanggapan(surat.get("hal"), judul_dokumen)
+    tanggal_str = format_tanggal_indonesia(payload.tanggal) if payload.tanggal else settings.cd_placeholder_tanggal
+
+    identitas_rows = [
+        ("Yth.", yth),
+        ("Dari", dari),
+        ("Sifat", sifat),
+        ("Lampiran", lampiran),
+        ("Hal", hal),
+        ("Tanggal", tanggal_str),
+    ]
+
+    catatan_akses = _teks(laporan.get("catatan_akses")).strip() if laporan.get("harmonisasi_disaring") is True else ""
+
+    butir_list: List[ButirItem] = []
+    butir_valid = [b for b in (surat.get("butir") or []) if isinstance(b, dict)]
+    for idx, b in enumerate(butir_valid):
+        nomor = b.get("nomor") if isinstance(b.get("nomor"), int) and not isinstance(b.get("nomor"), bool) else idx + 1
+        daftar_pasal = b.get("pasal") if isinstance(b.get("pasal"), list) else None
+        butir_list.append(
+            ButirItem(
+                nomor=nomor,
+                judul_butir=_teks(b.get("judul")),
+                paragraf_utama=_teks(b.get("isi")),
+                pasal_groups=_kelompok_pasal(daftar_pasal) if daftar_pasal is not None else None,
+            )
+        )
+
+    if catatan_akses and butir_list:
+        sasaran = next(
+            (bi for bi in butir_list if bi.judul_butir.strip().lower() == JUDUL_BUTIR_POKOK),
+            next((bi for bi in butir_list if bi.pasal_groups is not None), butir_list[-1]),
+        )
+        sasaran.paragraf_penutup = catatan_akses
+
+    return CatatanDinasData(
+        nomor_cd=payload.nomor_cd or settings.cd_placeholder_nomor_cd,
+        is_konsep=False,
+        identitas_rows=identitas_rows,
+        kalimat_pembuka=_teks(surat.get("pembuka")) or PEMBUKA_CADANGAN,
+        butir_items=butir_list,
+        kalimat_penutup=_teks(surat.get("penutup")) or PENUTUP_CADANGAN,
+        penandatangan_jabatan=payload.penandatangan_jabatan or "…",
+        penandatangan_nama=payload.penandatangan_nama or "…",
+        penandatangan_nip=payload.penandatangan_nip or "…",
+        footer_urd=FOOTER_URD,
+        ai_footnote=None,
+        tampilkan_judul_butir=True,
+    )
+
+
+def generate_tanggapan_pov_filename(doc: Document, profil: Optional[str], ext: str) -> Tuple[str, str]:
+    """
+    Format nama berkas: Draft_Tanggapan_<profil>_<slug judul>.<ext> (pola generate_catatan_dinas_filename).
+    Mengembalikan (filename_ascii, filename_utf8).
+    """
+    bagian_profil = slug_judul_berkas(profil or "") or "bawaan"
+    slug = slug_judul_berkas(doc.title or f"dokumen_{doc.id}")
+    raw_name = f"Draft_Tanggapan_{bagian_profil}_{slug}.{ext}"
+    return bersihkan_nama_berkas(raw_name, ext, f"Draft_Tanggapan_dokumen_{doc.id}.{ext}")
+
+
+def export_tanggapan_pov(
+    doc: Document,
+    payload: TanggapanPovEksporIn,
+    laporan: Dict[str, Any],
+    profil: Optional[str],
+) -> Tuple[bytes, str, Dict[str, str], int]:
+    """
+    Merender laporan tanggapan tersaring ke DOCX/PDF.
+    Returns: (content_bytes, media_type, headers, jumlah_pasal)
+    """
+    data = build_tanggapan_pov_data(doc, payload, laporan)
+
+    fmt = (payload.format or "docx").lower().strip()
+    if fmt == "docx":
+        content_bytes = render_catatan_dinas_docx(data)
+        media_type = MEDIA_TYPE_DOCX
+    elif fmt == "pdf":
+        content_bytes = render_catatan_dinas_pdf(data)
+        media_type = MEDIA_TYPE_PDF
+    else:
+        raise ValueError(f"Format '{fmt}' tidak didukung. Pilihan format: docx, pdf.")
+
+    ascii_name, utf8_name = generate_tanggapan_pov_filename(doc, profil, fmt)
+    content_disp = f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{urllib.parse.quote(utf8_name)}'
+    headers = {
+        "Content-Disposition": content_disp,
+        "X-Tanggapan-Harmonisasi-Disaring": "true" if laporan.get("harmonisasi_disaring") is True else "false",
+    }
+    surat = laporan.get("surat") if isinstance(laporan.get("surat"), dict) else {}
+    return content_bytes, media_type, headers, jumlah_pasal_surat(surat)
