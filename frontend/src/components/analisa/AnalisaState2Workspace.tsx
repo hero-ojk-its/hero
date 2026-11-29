@@ -9,6 +9,7 @@ import {
   Lock,
   Check,
   RefreshCw,
+  Scale,
 } from 'lucide-react';
 import {
   getMlAnalisa,
@@ -28,6 +29,7 @@ import { ApiError } from '../../lib/api';
 import { PanelErrorBoundary } from '../PanelErrorBoundary';
 import AnalisaBreadcrumb from './AnalisaBreadcrumb';
 import HarmonisasiPanel from './HarmonisasiPanel';
+import TanggapanPovPanel from './TanggapanPovPanel';
 import KemiripanDraftBanner from './KemiripanDraftBanner';
 import type { HarmonisasiPanelState } from './HarmonisasiPanel';
 import {
@@ -49,6 +51,8 @@ const PIPELINE_STEPS = [
   { id: 3, title: 'Analisis Regulasi', desc: 'Menjalankan penelaahan norma, kewajiban, dan sanksi...' },
   { id: 4, title: 'Kompilasi Intisari', desc: 'Menyusun ringkasan eksekutif dan indikator kepatuhan regulasi...' },
 ];
+
+export type WorkspaceSubTab = 'harmonisasi' | 'tanggapan_pov';
 
 interface AnalisaState2WorkspaceProps {
   documentId: number;
@@ -78,6 +82,9 @@ export default function AnalisaState2Workspace({
   const [loadingStatusText, setLoadingStatusText] = useState<string>('Memulai penyiapan analisis...');
   const [aiStartTime, setAiStartTime] = useState<number | null>(null);
   const [aiMelebihiLimaMenit, setAiMelebihiLimaMenit] = useState<boolean>(false);
+
+  // State Sub-tab Navigasi (Harmonisasi vs Tanggapan PoV)
+  const [activeSubTab, setActiveSubTab] = useState<WorkspaceSubTab>('harmonisasi');
 
   // State Harmonisasi
   const cachedHarmonisasi = getStoredHarmonisasiResult(documentId);
@@ -653,7 +660,7 @@ export default function AnalisaState2Workspace({
         </div>
       )}
 
-      {/* 6. PANEL UTAMA: HASIL ANALISA (SATU KOLOM LENGKAP) */}
+      {/* 6. PANEL UTAMA: HASIL ANALISA (DENGAN NAVIGASI SUB-TAB) */}
       {data && !loading && (
         <div className="w-full bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden flex flex-col">
           {/* Header Panel Hasil Analisa */}
@@ -663,31 +670,89 @@ export default function AnalisaState2Workspace({
                 Hasil Analisa
               </h3>
               <p className="text-xs text-gray-500 mt-0.5">
-                Hasil analisa pembandingan pasal dengan Knowledge Base.
+                {activeSubTab === 'harmonisasi'
+                  ? 'Hasil analisa pembandingan pasal dengan Knowledge Base.'
+                  : 'Penyusunan draft tanggapan resmi dari sudut pandang (PoV) Unit Bisnis IT.'}
               </p>
             </div>
-            {Array.isArray(harmonisasi?.data?.temuan) && harmonisasi.data.temuan.length > 0 && (
+            {activeSubTab === 'harmonisasi' && Array.isArray(harmonisasi?.data?.temuan) && harmonisasi.data.temuan.length > 0 && (
               <span className="px-2.5 py-0.5 rounded-full text-xs bg-red-50 text-red-700 font-semibold border border-red-200">
                 {harmonisasi.data.temuan.length} Temuan
               </span>
             )}
+            {activeSubTab === 'tanggapan_pov' && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 font-semibold border border-blue-200">
+                Fase 4 (PoV)
+              </span>
+            )}
           </div>
 
-          {/* Konten Harmonisasi Utama */}
+          {/* Sub-tab Navigation */}
+          <div className="flex border-b border-gray-200 bg-gray-50/60 px-4">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('harmonisasi')}
+              className={`flex items-center gap-2 py-3 px-3 border-b-2 text-xs sm:text-sm transition-colors cursor-pointer ${
+                activeSubTab === 'harmonisasi'
+                  ? 'border-red-700 text-red-700 font-semibold'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 font-medium'
+              }`}
+            >
+              <Scale size={16} />
+              <span>Harmonisasi Regulasi</span>
+              {Array.isArray(harmonisasi?.data?.temuan) && harmonisasi.data.temuan.length > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                    activeSubTab === 'harmonisasi' ? 'bg-red-100 text-red-700' : 'bg-gray-200 text-gray-600'
+                  }`}
+                >
+                  {harmonisasi.data.temuan.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('tanggapan_pov')}
+              className={`flex items-center gap-2 py-3 px-3 border-b-2 text-xs sm:text-sm transition-colors cursor-pointer ${
+                activeSubTab === 'tanggapan_pov'
+                  ? 'border-red-700 text-red-700 font-semibold'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 font-medium'
+              }`}
+            >
+              <FileText size={16} />
+              <span>Draft Tanggapan PoV</span>
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
+                Pilot IT
+              </span>
+            </button>
+          </div>
+
+          {/* Konten Tab Aktif */}
           <div className="p-4 flex-1 min-h-[500px]">
-            <PanelErrorBoundary nama="Harmonisasi" onCobaLagi={() => void muatHarmonisasi(true)}>
-              <HarmonisasiPanel
-                state={harmonisasi}
-                onMuat={(segar) => void muatHarmonisasi(segar)}
-                onJumpToPasal={handleJumpToPasal}
-                documentId={documentId}
-                documentRole={docStatus?.document_role}
-                onUpdateHarmonisasiData={(updatedData) => {
-                  setHarmonisasiState((prev) => prev ? { ...prev, data: updatedData } : null);
-                  saveStoredHarmonisasiResult(documentId, updatedData);
-                }}
-              />
-            </PanelErrorBoundary>
+            {activeSubTab === 'harmonisasi' ? (
+              <PanelErrorBoundary nama="Harmonisasi" onCobaLagi={() => void muatHarmonisasi(true)}>
+                <HarmonisasiPanel
+                  state={harmonisasi}
+                  onMuat={(segar) => void muatHarmonisasi(segar)}
+                  onJumpToPasal={handleJumpToPasal}
+                  documentId={documentId}
+                  documentRole={docStatus?.document_role}
+                  onUpdateHarmonisasiData={(updatedData) => {
+                    setHarmonisasiState((prev) => prev ? { ...prev, data: updatedData } : null);
+                    saveStoredHarmonisasiResult(documentId, updatedData);
+                  }}
+                />
+              </PanelErrorBoundary>
+            ) : (
+              <PanelErrorBoundary nama="Draft Tanggapan PoV" onCobaLagi={() => {}}>
+                <TanggapanPovPanel
+                  key={documentId}
+                  documentId={documentId}
+                  documentRole={docStatus?.document_role}
+                />
+              </PanelErrorBoundary>
+            )}
           </div>
 
           {/* Catatan Disclaimer */}
