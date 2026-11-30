@@ -6585,6 +6585,28 @@
         }
       }
     },
+    "/api/v1/konfigurasi": {
+      "get": {
+        "tags": [
+          "Konfigurasi"
+        ],
+        "summary": "Konfigurasi Publik Aplikasi",
+        "description": "Batas unggah, status login, dan versi backend untuk frontend. Publik tanpa token (juga saat AUTH_ENABLED=true); dipanggil sekali per sesi. Nilai dibaca dari konfigurasi yang sama dengan validasi unggah sebenarnya.",
+        "operationId": "get_konfigurasi_api_v1_konfigurasi_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KonfigurasiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "tags": [
@@ -11776,6 +11798,60 @@
         ],
         "title": "KlasifikasiAkses",
         "description": "Klasifikasi akses dokumen:\n- publik: dokumen regulasi terbuka / umum\n- non_publik: dokumen internal / draft yang tunduk pada NDA"
+      },
+      "KonfigurasiResponse": {
+        "properties": {
+          "unggah": {
+            "$ref": "#/components/schemas/KonfigurasiUnggah"
+          },
+          "auth_enabled": {
+            "type": "boolean",
+            "title": "Auth Enabled",
+            "description": "true = login wajib (JWT Bearer); false = endpoint terbuka tanpa login"
+          },
+          "versi_api": {
+            "type": "string",
+            "title": "Versi Api",
+            "description": "Versi backend HERO"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unggah",
+          "auth_enabled",
+          "versi_api"
+        ],
+        "title": "KonfigurasiResponse"
+      },
+      "KonfigurasiUnggah": {
+        "properties": {
+          "max_upload_mb": {
+            "type": "integer",
+            "title": "Max Upload Mb",
+            "description": "Batas ukuran per berkas unggah manual (MB), sama dengan validasi unggah"
+          },
+          "max_fetch_mb": {
+            "type": "integer",
+            "title": "Max Fetch Mb",
+            "description": "Batas ukuran per berkas tarikan pindai/sumber (MB)"
+          },
+          "format_diterima": {
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "type": "array",
+            "title": "Format Diterima",
+            "description": "Ekstensi berkas (tanpa titik, huruf kecil) yang diterima unggah manual, mis. [\"pdf\"]"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_upload_mb",
+          "max_fetch_mb",
+          "format_diterima"
+        ],
+        "title": "KonfigurasiUnggah"
       },
       "ModeAnalysisDetail": {
         "properties": {
