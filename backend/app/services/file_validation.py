@@ -15,6 +15,10 @@ from pypdf import PdfReader
 
 logger = logging.getLogger("hero")
 
+# Format (ekstensi tanpa titik, huruf kecil) yang diterima validate_pdf; dibuka ke frontend lewat
+# GET /api/v1/konfigurasi (`unggah.format_diterima`).
+FORMAT_UNGGAH_DITERIMA: tuple[str, ...] = ("pdf",)
+
 
 class FileRejectCode(str, enum.Enum):
     format_tidak_didukung = "format_tidak_didukung"  # ekstensi bukan .pdf ATAU header bukan %PDF-
@@ -106,7 +110,7 @@ def validate_pdf(filename: str, content: bytes, max_bytes: int) -> PdfInfo:
     Mengembalikan PdfInfo(terproteksi, jumlah_halaman).
     """
     ext = Path(filename).suffix if filename else ""
-    if not ext or ext.lower() != ".pdf":
+    if not ext or ext.lower().lstrip(".") not in FORMAT_UNGGAH_DITERIMA:
         raise FileValidationError(
             code=FileRejectCode.format_tidak_didukung,
             message=f"Hanya berkas PDF yang diterima. Berkas '{filename}' berekstensi '{ext}'.",

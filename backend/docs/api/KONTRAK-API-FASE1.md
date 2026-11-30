@@ -135,6 +135,26 @@ Operasi penarikan berkas (`/pull`) dan pemindaian situs (`/scans/`) menggunakan 
 2. Backend merespons langsung dengan status `202 Accepted` (atau `200 OK`) berisi `job_id` atau `scan_id`.
 3. Frontend melakukan polling `GET /api/v1/scans/{id}` atau `GET /api/v1/ingest/jobs/{job_id}` setiap 2 detik hingga mencapai **status final**: `selesai`, `gagal`, atau `dibatalkan`.
 
+### 1.6 Konfigurasi Publik Aplikasi
+- **Method & Path:** `GET /api/v1/konfigurasi`
+- **Akses:** publik **tanpa token**, juga saat `AUTH_ENABLED=true` (frontend membutuhkannya sebelum login). Isinya hanya nilai yang aman dibuka; tidak ada URL internal, path, kunci, atau nama basis data.
+- **Pemakaian:** dipanggil **sekali per sesi** lalu disimpan di memori frontend (`frontend/src/lib/configApi.ts`). Tanpa header cache khusus dan tanpa jejak audit.
+- **Field Respons (`KonfigurasiResponse`):**
+  - `unggah.max_upload_mb` (integer): batas ukuran per berkas unggah manual (MB) = `MAX_UPLOAD_MB`, nilai yang sama dengan validasi `POST /api/v1/ingest/upload-pdf` (berkas lebih besar ditolak `ukuran_melebihi_batas`).
+  - `unggah.max_fetch_mb` (integer): batas ukuran per berkas yang ditarik dari sumber/pindai (MB) = `MAX_FETCH_MB`.
+  - `unggah.format_diterima` (array string): ekstensi berkas tanpa titik yang diterima unggah manual, sama dengan validasi unggah (saat ini `["pdf"]`).
+  - `auth_enabled` (boolean): `true` = login wajib (JWT Bearer); `false` = endpoint operasional terbuka tanpa login (lihat 1.4 dan catatan di 16).
+  - `versi_api` (string): versi backend HERO (sama dengan `version` pada `GET /health`).
+  - Batas jumlah berkas per unggah **tidak** disertakan karena backend tidak membatasinya.
+- **Contoh Respons (200 OK, nilai bawaan):**
+  ```json
+  {
+    "unggah": {"max_upload_mb": 25, "max_fetch_mb": 100, "format_diterima": ["pdf"]},
+    "auth_enabled": false,
+    "versi_api": "0.10.0"
+  }
+  ```
+
 ---
 
 ## 2. ALUR 1: TAMBAH & KELOLA SUMBER DOKUMEN
@@ -2502,7 +2522,9 @@ curl -X POST "http://localhost:8000/api/v1/internal/documents/status/recompute" 
 Sistem otorisasi HERO Backend menggunakan kontrol akses berbasis peran (RBAC) yang terpusat pada matriks hak akses `HAK_AKSES_PERAN`.
 
 > **Catatan Mode Autentikasi:**
-> Selama konfigurasi lingkungan `AUTH_ENABLED=false` (default pengujian dan staging), seluruh endpoint terbuka tanpa pengecekan peran (kompatibel penuh dengan perilaku awal).
+> Selama konfigurasi lingkungan `AUTH_ENABLED=false` (default pengujian dan staging), endpoint operasional terbuka tanpa token dan tanpa pengecekan peran, **dengan dua pengecualian**:
+> - **Endpoint administratif** (`/api/v1/users`, `/api/v1/audit-logs`, memakai `perlu_izin_admin`): bila `ADMIN_BUTUH_KUNCI_SAAT_AUTH_MATI=true` (bawaan), wajib header `X-Internal-API-Key` yang cocok dengan `INTERNAL_API_KEY`; tanpa/keliru → `403 {"detail": {"code": "butuh_login", "message": "Endpoint ini hanya tersedia saat login aktif (AUTH_ENABLED=true) atau dengan kunci internal."}}`. Hanya bila variabel itu `false` endpoint ini terbuka tanpa kunci. Inilah penyebab 403 pada `/audit-logs` di staging saat login nonaktif.
+> - **Dokumen korpus non-publik**: bila `PROTECT_NON_PUBLIC_WHEN_AUTH_DISABLED=true` (bawaan), tetap ditolak 403 (lihat 16.2).
 > Ketika `AUTH_ENABLED=true` diaktifkan, seluruh endpoint yang dilindungi mewajibkan header `Authorization: Bearer <token_jwt>` dan memvalidasi izin pengguna.
 
 ### 16.1 Matriks Hak Akses Peran

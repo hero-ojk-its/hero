@@ -25,6 +25,7 @@ from app.routers.naming import router as naming_router
 from app.routers.ml_gateway import router as ml_gateway_router
 from app.routers.harmonisasi import router as harmonisasi_router
 from app.routers.users import router as users_router
+from app.routers.konfigurasi import router as konfigurasi_router
 
 logger = logging.getLogger("hero")
 
@@ -236,6 +237,7 @@ app.include_router(naming_router)
 app.include_router(ml_gateway_router, prefix="/api/v1/ml", tags=["Analisa (ML)"])
 app.include_router(harmonisasi_router)
 app.include_router(users_router)
+app.include_router(konfigurasi_router, prefix="/api/v1/konfigurasi", tags=["Konfigurasi"])
 
 
 @app.get("/", tags=["Health"])
