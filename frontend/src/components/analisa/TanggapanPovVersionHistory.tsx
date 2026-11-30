@@ -119,12 +119,12 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
       {/* Header Riwayat */}
       <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
         <div className="flex items-center gap-2">
-          <History size={16} className="text-red-700 shrink-0" />
-          <h4 className="text-xs font-bold text-gray-900 tracking-tight">
+          <History size={15} className="text-gray-600 shrink-0" />
+          <h4 className="text-xs font-semibold text-gray-900 tracking-tight">
             Daftar Riwayat Versi Tersimpan
           </h4>
           {!loading && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-gray-100 text-gray-700">
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-gray-100 text-gray-700 border border-gray-200">
               {riwayat.length} versi
             </span>
           )}
@@ -133,7 +133,7 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
           type="button"
           onClick={() => void muatRiwayat()}
           disabled={loading}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 hover:text-red-700 disabled:opacity-50 transition cursor-pointer p-1 rounded hover:bg-gray-100"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 hover:text-gray-900 disabled:opacity-50 transition cursor-pointer p-1 rounded hover:bg-gray-100"
           title="Segarkan riwayat versi"
         >
           <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
@@ -143,15 +143,15 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
 
       {/* State Loading */}
       {loading && (
-        <div className="p-6 text-center space-y-2 bg-gray-50/70 rounded-xl border border-gray-200">
-          <Loader2 size={18} className="animate-spin text-red-700 mx-auto" />
+        <div className="p-6 text-center space-y-2 bg-gray-50/70 rounded-lg border border-gray-200">
+          <Loader2 size={16} className="animate-spin text-red-700 mx-auto" />
           <p className="text-xs text-gray-500 font-medium">Memuat riwayat versi tanggapan...</p>
         </div>
       )}
 
       {/* State Error */}
       {!loading && error && (
-        <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg space-y-2 text-xs">
           <div className="flex items-center gap-2 font-semibold text-red-800">
             <AlertCircle size={15} className="text-red-600 shrink-0" />
             <span>{error.judul}</span>
@@ -170,9 +170,9 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
 
       {/* State Kosong */}
       {!loading && !error && riwayat.length === 0 && (
-        <div className="p-6 text-center space-y-1.5 bg-gray-50/50 rounded-xl border border-dashed border-gray-300 text-xs">
-          <History size={20} className="text-gray-400 mx-auto" />
-          <p className="font-semibold text-gray-700">Belum ada versi tersimpan</p>
+        <div className="p-6 text-center space-y-1.5 bg-gray-50/40 rounded-lg border border-dashed border-gray-300 text-xs">
+          <History size={18} className="text-gray-400 mx-auto" />
+          <p className="font-medium text-gray-700">Belum ada versi tersimpan</p>
           <p className="text-gray-500 max-w-sm mx-auto text-[11px] leading-relaxed">
             Tanggapan yang sudah Anda tulis per pasal dapat disimpan sebagai arsip versi melalui tombol <strong>"Simpan Versi"</strong> di atas.
           </p>
@@ -181,7 +181,7 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
 
       {/* Daftar Item Versi */}
       {!loading && !error && riwayat.length > 0 && (
-        <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
           {riwayat.map((v) => {
             const isLoaded = activeVersi === v.nomor_versi;
             const isLoadingThis = loadingDetailNomor === v.nomor_versi;
@@ -189,9 +189,9 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
             return (
               <div
                 key={v.nomor_versi}
-                className={`p-3.5 rounded-xl border transition-all ${
+                className={`p-3 rounded-lg border transition-all ${
                   isLoaded
-                    ? 'bg-red-50/40 border-red-300 shadow-xs'
+                    ? 'bg-red-50/30 border-red-200 shadow-2xs'
                     : 'bg-white border-gray-200 hover:border-gray-300 shadow-2xs'
                 }`}
               >
@@ -199,11 +199,11 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
                   {/* Kolom Kiri: Informasi Versi */}
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-xs text-gray-900 flex items-center gap-1">
+                      <span className="font-semibold text-xs text-gray-900 flex items-center gap-1">
                         <span>Versi {v.nomor_versi}</span>
                       </span>
                       {isLoaded && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800 border border-red-200">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-red-50 text-red-700 border border-red-200">
                           <CheckCircle2 size={10} />
                           <span>Aktif di Editor</span>
                         </span>
@@ -216,17 +216,17 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
 
                     {/* Catatan Versi */}
                     {v.catatan_versi ? (
-                      <p className="text-xs text-gray-700 italic bg-gray-50/80 px-2.5 py-1 rounded border border-gray-100">
+                      <p className="text-xs text-gray-700 bg-gray-50/80 px-2.5 py-1 rounded border border-gray-100">
                         "{v.catatan_versi}"
                       </p>
                     ) : (
-                      <p className="text-[11px] text-gray-400 italic">
+                      <p className="text-[11px] text-gray-400">
                         Tanpa catatan versi
                       </p>
                     )}
 
                     {/* Metadata Pembuat & Tanggal */}
-                    <div className="flex items-center gap-3 text-[11px] text-gray-500 pt-0.5 flex-wrap">
+                    <div className="flex items-center gap-3 text-[11px] text-gray-400 pt-0.5 flex-wrap">
                       <span className="inline-flex items-center gap-1">
                         <Calendar size={11} className="text-gray-400" />
                         <span>{formatWaktu(v.created_at)}</span>
@@ -246,7 +246,7 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
                       type="button"
                       onClick={() => void handlePilihDetail(v.nomor_versi)}
                       disabled={isLoadingThis || isLoaded}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
+                      className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-md text-xs font-medium transition cursor-pointer disabled:opacity-50 ${
                         isLoaded
                           ? 'bg-gray-100 text-gray-400 cursor-default'
                           : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:text-red-700 shadow-2xs'
@@ -270,10 +270,10 @@ export const TanggapanPovVersionHistory: React.FC<TanggapanPovVersionHistoryProp
                       <button
                         type="button"
                         onClick={() => onEksporVersi(v)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-50 hover:bg-red-100 border border-red-200 text-red-800 shadow-2xs transition cursor-pointer"
+                        className="h-8 inline-flex items-center gap-1 px-2.5 rounded-md text-xs font-medium bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 shadow-2xs transition cursor-pointer"
                         title="Ekspor naskah Catatan Dinas dari versi historis ini"
                       >
-                        <Download size={12} />
+                        <Download size={12} className="text-gray-500" />
                         <span>Ekspor</span>
                       </button>
                     )}
