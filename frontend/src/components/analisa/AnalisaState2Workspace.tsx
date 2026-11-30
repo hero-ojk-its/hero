@@ -672,17 +672,12 @@ export default function AnalisaState2Workspace({
               <p className="text-xs text-gray-500 mt-0.5">
                 {activeSubTab === 'harmonisasi'
                   ? 'Hasil analisa pembandingan pasal dengan Knowledge Base.'
-                  : 'Penyusunan draft tanggapan resmi dari sudut pandang (PoV) Unit Bisnis IT.'}
+                  : 'Penyusunan draft tanggapan resmi dari sudut pandang (PoV) unit kerja operasional.'}
               </p>
             </div>
             {activeSubTab === 'harmonisasi' && Array.isArray(harmonisasi?.data?.temuan) && harmonisasi.data.temuan.length > 0 && (
               <span className="px-2.5 py-0.5 rounded-full text-xs bg-red-50 text-red-700 font-semibold border border-red-200">
                 {harmonisasi.data.temuan.length} Temuan
-              </span>
-            )}
-            {activeSubTab === 'tanggapan_pov' && (
-              <span className="px-2.5 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-                Fase 4 (PoV)
               </span>
             )}
           </div>
@@ -722,9 +717,6 @@ export default function AnalisaState2Workspace({
             >
               <FileText size={16} />
               <span>Draft Tanggapan PoV</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
-                Pilot IT
-              </span>
             </button>
           </div>
 

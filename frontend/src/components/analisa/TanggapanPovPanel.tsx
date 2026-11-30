@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Building2,
   Sparkles,
   RefreshCw,
   AlertCircle,
@@ -24,7 +23,6 @@ import {
   generateDraftTanggapan,
   simpanVersiTanggapan,
   pesanGalatTanggapan,
-  warnaTingkatDampak,
 } from '../../lib/tanggapanApi';
 import type {
   ProfilPov,
@@ -67,44 +65,21 @@ function labelHarmonisasi(jenis?: string | null): string {
 }
 
 /**
- * Styling tone warna badge kategori temuan harmonisasi.
+ * Styling tone warna badge kategori temuan harmonisasi (Clean Enterprise neutral badge).
  */
-function warnaBadgeHarmonisasi(jenis?: string | null): string {
-  const j = jenis?.toLowerCase().trim();
-  switch (j) {
-    case 'konflik':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    case 'sama':
-    case 'duplikasi':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
-    case 'menggantikan':
-      return 'bg-orange-50 text-orange-700 border-orange-200';
-    case 'melengkapi':
-    case 'memperjelas':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    case 'baru':
-    case 'pasal_baru':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    default:
-      return 'bg-gray-50 text-gray-700 border-gray-200';
-  }
+function warnaBadgeHarmonisasi(_jenis?: string | null): string {
+  return 'bg-gray-100 text-gray-700 border-gray-200 font-medium';
 }
 
 /**
- * Styling tone warna badge tingkat dampak pasal.
+ * Styling tone warna badge tingkat dampak pasal (Neutral gray dengan accent terbatas).
  */
 function kelasBadgeTingkatDampak(tingkat?: string | null): string {
-  const warna = warnaTingkatDampak(tingkat);
-  switch (warna) {
-    case 'merah':
-      return 'bg-red-50 text-red-700 border-red-200 font-semibold';
-    case 'amber':
-      return 'bg-amber-50 text-amber-700 border-amber-200 font-semibold';
-    case 'biru':
-      return 'bg-blue-50 text-blue-700 border-blue-200 font-semibold';
-    default:
-      return 'bg-gray-50 text-gray-700 border-gray-200 font-medium';
+  const t = tingkat?.toLowerCase().trim();
+  if (t === 'tinggi') {
+    return 'bg-amber-50 text-amber-800 border-amber-200 font-medium';
   }
+  return 'bg-gray-100 text-gray-700 border-gray-200 font-medium';
 }
 
 /**
@@ -528,36 +503,30 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
       {/* ==================================================================== */}
       {/* 1. HEADER & KONFIGURASI PROFIL POV                                   */}
       {/* ==================================================================== */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-gray-100">
+      <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-none space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 pb-4 border-b border-gray-100">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-gray-900 tracking-tight flex items-center gap-2">
-                <Building2 size={20} className="text-red-700 shrink-0" />
-                <span>Draft Tanggapan Berbasis Point of View (PoV)</span>
-              </h2>
-            </div>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <h2 className="text-base sm:text-lg font-bold text-gray-900 tracking-tight">
+              Draft Tanggapan Berbasis Point of View (PoV)
+            </h2>
+            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
               Penyusunan naskah dinas telaah atas draft regulasi berdasarkan sudut pandang tugas & fungsi unit operasional.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="text-xs text-gray-500 font-mono bg-gray-50 px-2.5 py-1 rounded border border-gray-200">
-              Dokumen #{documentId}
-              {documentRole ? ` (${documentRole})` : ''}
-            </span>
+          <div className="text-[11px] text-gray-400 font-normal shrink-0">
+            Dokumen #{documentId}{documentRole ? ` • ${documentRole}` : ''}
           </div>
         </div>
 
         {/* Pemilihan Profil & Toggle Generate */}
         {loadingProfil ? (
           <div className="p-6 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
-            <RefreshCw size={15} className="animate-spin text-red-700" />
+            <RefreshCw size={14} className="animate-spin text-red-700" />
             <span>Memuat daftar profil sudut pandang dari backend...</span>
           </div>
         ) : errorProfil ? (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-xl space-y-2">
+          <div className="p-4 bg-red-50 border border-red-200 rounded-lg space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-red-800">
               <AlertCircle size={15} className="text-red-600 shrink-0" />
               <span>{errorProfil.judul}</span>
@@ -566,18 +535,19 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
             <button
               type="button"
               onClick={() => void muatProfil()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-medium transition cursor-pointer"
             >
               <RefreshCw size={12} />
               <span>Coba Lagi</span>
             </button>
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div className="space-y-4">
+            {/* Baris 1: Konfigurasi Input PoV & Harmonisasi */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 items-end">
               {/* Dropdown Profil */}
               <div className="space-y-1 sm:col-span-1">
-                <label htmlFor="select-profil-pov" className="text-xs font-semibold text-gray-700">
+                <label htmlFor="select-profil-pov" className="text-xs font-medium text-gray-700">
                   Sudut Pandang (PoV) Unit:
                 </label>
                 <select
@@ -585,18 +555,18 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                   value={selectedProfilId}
                   onChange={(e) => setSelectedProfilId(e.target.value)}
                   disabled={generating}
-                  className="w-full text-xs bg-white border border-gray-300 rounded-lg px-3 py-2 text-gray-800 focus:outline-hidden focus:ring-2 focus:ring-red-600 focus:border-red-600 disabled:opacity-60 cursor-pointer"
+                  className="w-full h-9 text-xs bg-white border border-gray-300 rounded-lg px-3 text-gray-800 focus:outline-hidden focus:ring-1 focus:ring-red-600 focus:border-red-600 disabled:opacity-60 cursor-pointer"
                 >
                   {profilList.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.nama} {p.id === 'unit_bisnis_it' ? '(Pilot)' : ''}
+                      {p.nama}
                     </option>
                   ))}
                 </select>
               </div>
 
               {/* Toggle Sertakan Harmonisasi */}
-              <div className="flex items-center gap-2.5 pb-1 sm:col-span-1">
+              <div className="flex items-center h-9 sm:col-span-1">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -610,23 +580,26 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                   </span>
                 </label>
               </div>
+            </div>
 
-              {/* Tombol Aksi: Riwayat Versi, Simpan Versi, Ekspor Catatan Dinas & Generate */}
-              <div className="sm:col-span-2 lg:col-span-1 flex flex-wrap items-center justify-end gap-2">
+            {/* Baris 2: Tombol Aksi (Secondary Actions di kiri, Primary Action di kanan) */}
+            <div className="pt-2 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              {/* Secondary Actions: Riwayat Versi, Simpan Versi, Ekspor */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsHistoryExpanded((prev) => !prev)}
-                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                  className={`h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition cursor-pointer ${
                     isHistoryExpanded
-                      ? 'bg-red-50 border-red-300 text-red-800'
+                      ? 'bg-gray-100 border-gray-300 text-gray-900'
                       : 'bg-white hover:bg-gray-50 border-gray-300 text-gray-700 shadow-2xs'
                   }`}
                   title={isHistoryExpanded ? 'Tutup riwayat versi' : 'Lihat riwayat versi tersimpan'}
                 >
-                  <History size={14} className="text-red-700 shrink-0" />
+                  <History size={14} className="text-gray-500 shrink-0" />
                   <span>Riwayat Versi</span>
                   {riwayatVersiList.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-red-100 text-red-800 font-bold border border-red-200">
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-gray-100 text-gray-700 font-semibold border border-gray-200">
                       {riwayatVersiList.length}
                     </span>
                   )}
@@ -637,10 +610,10 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                     type="button"
                     onClick={handleOpenSaveModal}
                     disabled={generating || isSavingVersion}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    className="h-9 inline-flex items-center justify-center gap-1.5 px-3 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-medium shadow-2xs transition cursor-pointer disabled:opacity-50"
                     title="Simpan kumpulan tanggapan saat ini sebagai versi baru"
                   >
-                    <Save size={14} className="text-red-700 shrink-0" />
+                    <Save size={14} className="text-gray-500 shrink-0" />
                     <span>Simpan Versi</span>
                   </button>
                 )}
@@ -653,18 +626,22 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                       setIsExportModalOpen(true);
                     }}
                     disabled={generating}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-medium shadow-2xs transition cursor-pointer disabled:opacity-50"
                     title="Ekspor draft tanggapan ke naskah Catatan Dinas (DOCX/PDF)"
                   >
-                    <ScrollText size={14} className="text-red-700 shrink-0" />
+                    <ScrollText size={14} className="text-gray-500 shrink-0" />
                     <span>Ekspor Catatan Dinas</span>
                   </button>
                 )}
+              </div>
+
+              {/* Primary Action: Generate */}
+              <div className="flex items-center">
                 <button
                   type="button"
                   onClick={() => void handleGenerate()}
                   disabled={generating || !selectedProfilId}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-red-700 hover:bg-red-800 active:bg-red-900 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition cursor-pointer"
+                  className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 bg-red-700 hover:bg-red-800 active:bg-red-900 disabled:opacity-50 text-white rounded-lg text-xs font-medium shadow-2xs transition cursor-pointer"
                 >
                   {generating ? (
                     <>
@@ -672,10 +649,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                       <span>Menganalisis PoV...</span>
                     </>
                   ) : (
-                    <>
-                      <Sparkles size={14} className="shrink-0" />
-                      <span>{laporan ? 'Generate Ulang Telaah' : 'Generate Draft Tanggapan'}</span>
-                    </>
+                    <span>{laporan ? 'Generate Ulang' : 'Generate Draft Tanggapan'}</span>
                   )}
                 </button>
               </div>
@@ -912,100 +886,90 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
           )}
 
           {/* Kartu Statistik Ringkasan */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-2xs">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div className="bg-white border border-gray-200 rounded-lg p-3">
+              <span className="text-[11px] font-medium text-gray-500 block">
                 Total Pasal Draf
               </span>
-              <span className="text-xl font-bold text-gray-900 mt-1 block">
+              <span className="text-xl font-semibold text-gray-900 mt-0.5 block">
                 {laporan.ringkasan?.pasal_draft ?? laporan.draft?.pasal ?? 0}
               </span>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-2xs">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
+            <div className="bg-white border border-gray-200 rounded-lg p-3">
+              <span className="text-[11px] font-medium text-gray-500 block">
                 Pasal Berdampak
               </span>
-              <span className="text-xl font-bold text-gray-900 mt-1 block">
+              <span className="text-xl font-semibold text-gray-900 mt-0.5 block">
                 {laporan.ringkasan?.pasal_berdampak ?? daftarPasal.length}
               </span>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-2xs">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
+            <div className="bg-white border border-gray-200 rounded-lg p-3">
+              <span className="text-[11px] font-medium text-gray-500 block">
                 Wajib Ditanggapi
               </span>
-              <span className="text-xl font-bold text-amber-700 mt-1 block">
+              <span className="text-xl font-semibold text-gray-900 mt-0.5 block">
                 {wajibCount}
               </span>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-2xs">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
+            <div className="bg-white border border-gray-200 rounded-lg p-3">
+              <span className="text-[11px] font-medium text-gray-500 block">
                 Sudah Ditanggapi
               </span>
-              <span className="text-xl font-bold text-emerald-700 mt-1 block">
+              <span className="text-xl font-semibold text-gray-900 mt-0.5 block">
                 {sudahCount}
               </span>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-2xs col-span-2 sm:col-span-1">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
+            <div className="bg-white border border-gray-200 rounded-lg p-3 col-span-2 sm:col-span-1">
+              <span className="text-[11px] font-medium text-gray-500 block">
                 Belum Ditanggapi
               </span>
-              <span className="text-xl font-bold text-red-700 mt-1 block">
+              <span
+                className={`text-xl mt-0.5 block ${
+                  belumCount > 0 ? 'font-bold text-red-700' : 'font-semibold text-gray-900'
+                }`}
+              >
                 {belumCount}
               </span>
             </div>
           </div>
 
           {/* Indikator Kelengkapan Telaah Wajib */}
-          <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-2xs space-y-2">
+          <div className="bg-white border border-gray-200 rounded-lg p-3.5 space-y-2">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-gray-800">Status Kelengkapan Pasal Wajib:</span>
+                <span className="font-medium text-gray-700">Status Kelengkapan Pasal Wajib:</span>
                 {belumCount === 0 ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200">
-                    <CheckCircle2 size={13} />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">
+                    <CheckCircle2 size={12} />
                     <span>Lengkap ({wajibCount} pasal)</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold text-amber-700 bg-amber-50 border border-amber-200">
-                    <Clock size={13} />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200">
+                    <Clock size={12} />
                     <span>{belumCount} pasal wajib belum ditanggapi</span>
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <span className="text-gray-500 font-mono text-[11px]">
                   {wajibCount > 0 ? `${Math.round((sudahCount / wajibCount) * 100)}% selesai` : '100% selesai'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setIsExportModalOpen(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer"
-                  title="Ekspor Catatan Dinas"
-                >
-                  <ScrollText size={12} />
-                  <span>Ekspor Naskah</span>
-                </button>
               </div>
             </div>
 
             {/* Progress bar */}
-            <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+            <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
               <div
-                className={`h-2 transition-all duration-300 ${belumCount === 0 ? 'bg-emerald-600' : 'bg-red-700'}`}
+                className={`h-1.5 transition-all duration-300 ${belumCount === 0 ? 'bg-emerald-600' : 'bg-red-700'}`}
                 style={{
                   width: `${wajibCount > 0 ? Math.min(100, Math.round((sudahCount / wajibCount) * 100)) : 100}%`,
                 }}
               />
             </div>
-
-            {/* Disclaimer penyimpanan sementara */}
-            <p className="text-[11px] text-gray-500 italic pt-1">
-              * Tanggapan analis disimpan sementara di memori browser selama sesi halaman ini. Data tidak disimpan permanen ke server sampai proses ekspor atau versioning resmi backend tersedia.
-            </p>
           </div>
 
           {/* ================================================================ */}
@@ -1013,16 +977,16 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
           {/* ================================================================ */}
           <div className="space-y-4">
             {/* Toolbar Filter & Pencarian */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border border-gray-200 rounded-xl p-3 shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border border-gray-200 rounded-lg p-2.5">
               {/* Filter Chips */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setFilterKategori('semua')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                     filterKategori === 'semua'
-                      ? 'bg-red-700 text-white font-semibold'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-red-700 text-white font-medium'
+                      : 'bg-transparent text-gray-600 hover:bg-gray-100'
                   }`}
                 >
                   Semua ({daftarPasal.length})
@@ -1030,10 +994,10 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setFilterKategori('wajib')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                     filterKategori === 'wajib'
-                      ? 'bg-red-700 text-white font-semibold'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-red-700 text-white font-medium'
+                      : 'bg-transparent text-gray-600 hover:bg-gray-100'
                   }`}
                 >
                   Wajib Ditanggapi ({wajibCount})
@@ -1041,10 +1005,10 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setFilterKategori('belum')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                     filterKategori === 'belum'
-                      ? 'bg-red-700 text-white font-semibold'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-red-700 text-white font-medium'
+                      : 'bg-transparent text-gray-600 hover:bg-gray-100'
                   }`}
                 >
                   Belum Ditanggapi ({belumCount})
@@ -1052,10 +1016,10 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setFilterKategori('tinggi')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                     filterKategori === 'tinggi'
-                      ? 'bg-red-700 text-white font-semibold'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-red-700 text-white font-medium'
+                      : 'bg-transparent text-gray-600 hover:bg-gray-100'
                   }`}
                 >
                   Dampak Tinggi ({daftarPasal.filter((p) => p.tingkat === 'tinggi').length})
@@ -1063,14 +1027,14 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
               </div>
 
               {/* Input Pencarian */}
-              <div className="relative w-full sm:w-64">
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <div className="relative w-full sm:w-60">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari pasal / isi..."
-                  className="w-full text-xs pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-gray-800 focus:outline-hidden focus:ring-1 focus:ring-red-600 focus:border-red-600"
+                  placeholder="Cari pasal atau isi..."
+                  className="w-full text-xs pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md text-gray-800 placeholder:text-gray-400 focus:outline-hidden focus:bg-white focus:ring-1 focus:ring-red-600 focus:border-red-600"
                 />
               </div>
             </div>
@@ -1091,12 +1055,12 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                   return (
                     <div
                       key={p.pasal}
-                      className="bg-white border border-gray-200 rounded-xl shadow-2xs overflow-hidden transition"
+                      className="bg-white border border-gray-200 rounded-lg overflow-hidden transition"
                     >
                       {/* Header Kartu Pasal */}
                       <div
                         onClick={() => toggleCardExpand(p.pasal)}
-                        className="p-4 bg-gray-50/50 hover:bg-gray-50 flex items-center justify-between gap-3 cursor-pointer select-none transition border-b border-gray-100"
+                        className="p-3.5 sm:p-4 bg-gray-50/40 hover:bg-gray-50/70 flex items-center justify-between gap-3 cursor-pointer select-none transition border-b border-gray-100"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-bold text-gray-900 tracking-tight">
@@ -1104,36 +1068,36 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                           </span>
 
                           {p.halaman && (
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-200/80 text-gray-600">
+                            <span className="text-[11px] text-gray-400 font-normal">
                               Hal. {p.halaman}
                             </span>
                           )}
 
-                          <span className={`text-[10px] px-2 py-0.5 rounded border uppercase ${kelasBadgeTingkatDampak(p.tingkat)}`}>
+                          <span className={`text-[10px] px-2 py-0.5 rounded border ${kelasBadgeTingkatDampak(p.tingkat)}`}>
                             Dampak {p.tingkat}
                           </span>
 
                           {p.wajib && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-200">
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
                               Wajib Ditanggapi
                             </span>
                           )}
 
                           {p.harmonisasi && (
-                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${warnaBadgeHarmonisasi(p.harmonisasi.jenis)}`}>
+                            <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${warnaBadgeHarmonisasi(p.harmonisasi.jenis)}`}>
                               {labelHarmonisasi(p.harmonisasi.jenis)}
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-3 shrink-0">
+                        <div className="flex items-center gap-2.5 shrink-0">
                           {sudahDitanggapi ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                               <CheckCircle2 size={12} />
                               <span>Sudah Ditanggapi</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
                               <Clock size={12} />
                               <span>Belum Ditanggapi</span>
                             </span>
@@ -1141,10 +1105,10 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
 
                           <button
                             type="button"
-                            className="text-gray-400 hover:text-gray-600"
+                            className="text-gray-400 hover:text-gray-600 p-0.5"
                             aria-label={isExpanded ? 'Tutup rincian' : 'Buka rincian'}
                           >
-                            {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                            {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                           </button>
                         </div>
                       </div>
@@ -1152,26 +1116,26 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                       {/* Body Kartu Pasal */}
                       {isExpanded && (
                         <div className="p-4 sm:p-5 space-y-4">
-                          {/* 1. Kutipan Draft */}
+                          {/* 1. Kutipan Draft Regulasi */}
                           <div className="space-y-1">
-                            <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
+                            <span className="text-[11px] font-medium text-gray-500 uppercase tracking-wider block">
                               Kutipan Draft Regulasi:
                             </span>
-                            <div className="p-3 bg-gray-50/70 border border-gray-200 rounded-lg text-xs font-serif text-gray-800 leading-relaxed italic">
+                            <div className="p-3 bg-gray-50/60 border border-gray-200/80 rounded-lg text-xs font-sans text-gray-700 leading-relaxed">
                               "{p.kutipan}"
                             </div>
                           </div>
 
-                          {/* 2. Alasan Dampak, Norma, & Dasar */}
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                            <div className="p-3 bg-gray-50/50 border border-gray-200 rounded-lg space-y-1.5">
-                              <span className="font-semibold text-gray-800 block">Alasan Dampak bagi Unit:</span>
-                              <p className="text-gray-600 leading-normal">{p.alasan || '-'}</p>
+                          {/* 2. Alasan Dampak dan Dasar Penetapan (2 kolom desktop) */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+                            <div className="p-3 bg-white border border-gray-200 rounded-lg space-y-1.5">
+                              <span className="text-[11px] font-medium text-gray-500 block">Alasan Dampak bagi Unit:</span>
+                              <p className="text-gray-700 leading-normal">{p.alasan || '-'}</p>
                               {Array.isArray(p.norma) && p.norma.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1 pt-1">
-                                  <span className="font-semibold text-gray-700 text-[11px]">Norma:</span>
+                                  <span className="text-[11px] font-medium text-gray-500">Norma:</span>
                                   {p.norma.map((n, idx) => (
-                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[10px] bg-white border border-gray-200 text-gray-700">
+                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[10px] bg-gray-50 border border-gray-200 text-gray-600">
                                       {n}
                                     </span>
                                   ))}
@@ -1179,20 +1143,20 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                               )}
                             </div>
 
-                            <div className="p-3 bg-gray-50/50 border border-gray-200 rounded-lg space-y-1.5">
-                              <span className="font-semibold text-gray-800 block">Dasar Penetapan Wajib / Fakta:</span>
+                            <div className="p-3 bg-white border border-gray-200 rounded-lg space-y-1.5">
+                              <span className="text-[11px] font-medium text-gray-500 block">Dasar Penetapan Wajib / Fakta:</span>
                               {Array.isArray(p.dasar_wajib) && p.dasar_wajib.length > 0 ? (
-                                <ul className="list-disc list-inside text-gray-600 space-y-0.5">
+                                <ul className="list-disc list-inside text-gray-700 space-y-0.5">
                                   {p.dasar_wajib.map((dw, idx) => (
                                     <li key={idx}>{dw}</li>
                                   ))}
                                 </ul>
                               ) : (
-                                <p className="text-gray-500 italic">Tidak ada dasar kewajiban khusus.</p>
+                                <p className="text-gray-400">Tidak ada dasar kewajiban khusus.</p>
                               )}
                               {Array.isArray(p.batas_waktu) && p.batas_waktu.length > 0 && (
-                                <p className="text-gray-700 text-[11px] pt-1">
-                                  <span className="font-semibold">Batas Waktu: </span>
+                                <p className="text-gray-600 text-[11px] pt-1">
+                                  <span className="font-medium">Batas Waktu: </span>
                                   {p.batas_waktu.join(', ')}
                                 </p>
                               )}
@@ -1201,17 +1165,17 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
 
                           {/* 3. Informasi Harmonisasi Regulasi (jika ada) */}
                           {p.harmonisasi && (
-                            <div className="p-3 bg-slate-50/80 border border-slate-200 rounded-lg text-xs space-y-1.5">
+                            <div className="p-3 bg-white border border-gray-200 rounded-lg text-xs space-y-1.5">
                               <div className="flex items-center gap-2">
-                                <span className="font-semibold text-slate-900">Temuan Harmonisasi:</span>
-                                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${warnaBadgeHarmonisasi(p.harmonisasi.jenis)}`}>
+                                <span className="text-[11px] font-medium text-gray-500">Temuan Harmonisasi:</span>
+                                <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${warnaBadgeHarmonisasi(p.harmonisasi.jenis)}`}>
                                   {labelHarmonisasi(p.harmonisasi.jenis)}
                                 </span>
                               </div>
-                              <p className="text-slate-700 leading-normal">{p.harmonisasi.alasan || '-'}</p>
+                              <p className="text-gray-700 leading-normal">{p.harmonisasi.alasan || '-'}</p>
                               {p.harmonisasi.pembanding && (
-                                <p className="text-slate-600 text-[11px]">
-                                  <span className="font-semibold">Regulasi Pembanding: </span>
+                                <p className="text-gray-500 text-[11px]">
+                                  <span className="font-medium text-gray-600">Regulasi Pembanding: </span>
                                   {p.harmonisasi.pembanding.judul || p.harmonisasi.pembanding.nomor || p.harmonisasi.pembanding.key || '-'}
                                   {p.harmonisasi.pembanding.pasal ? ` (${p.harmonisasi.pembanding.pasal})` : ''}
                                 </p>
@@ -1219,22 +1183,22 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                             </div>
                           )}
 
-                          {/* 4. Rekomendasi Narasi & Usulan Sistem */}
-                          <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl text-xs space-y-2">
-                            <div className="flex items-center gap-1.5 text-blue-900 font-semibold">
-                              <Sparkles size={14} className="text-blue-700" />
+                          {/* 4. Rekomendasi Narasi & Usulan Sistem (Netral, tidak dominan biru) */}
+                          <div className="p-3.5 bg-slate-50/80 border border-slate-200 rounded-lg text-xs space-y-2">
+                            <div className="flex items-center gap-1.5 text-slate-800 font-semibold">
+                              <Sparkles size={13} className="text-slate-500 shrink-0" />
                               <span>Usulan Telaah Sistem (Rekomendasi Awal)</span>
                             </div>
                             {p.narasi && (
-                              <div>
-                                <span className="font-semibold text-blue-900">Narasi Telaah: </span>
-                                <span className="text-blue-800 leading-relaxed">{p.narasi}</span>
+                              <div className="space-y-0.5">
+                                <span className="text-[11px] font-medium text-slate-500 block">Narasi Telaah:</span>
+                                <p className="text-slate-700 leading-relaxed">{p.narasi}</p>
                               </div>
                             )}
                             {p.usulan && (
-                              <div className="pt-1">
-                                <span className="font-semibold text-blue-900">Usulan Tanggapan: </span>
-                                <span className="text-blue-800 leading-relaxed">{p.usulan}</span>
+                              <div className="space-y-0.5 pt-1">
+                                <span className="text-[11px] font-medium text-slate-500 block">Usulan Tanggapan:</span>
+                                <p className="text-slate-700 leading-relaxed">{p.usulan}</p>
                               </div>
                             )}
                           </div>
@@ -1242,25 +1206,25 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                           {/* 5. Editor Tanggapan Analis Per-Pasal */}
                           <div className="space-y-2 pt-2 border-t border-gray-100">
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-                              <label className="text-xs font-semibold text-gray-900 flex items-center gap-1.5">
-                                <span>Teks Tanggapan Analis ({activeProfil?.nama || 'Unit Bisnis IT'}):</span>
-                                {p.wajib && <span className="text-red-700">*</span>}
+                              <label className="text-xs font-semibold text-gray-900 flex items-center gap-1">
+                                <span>Teks Tanggapan Analis ({activeProfil?.nama || 'Unit Operasional'}):</span>
+                                {p.wajib && <span className="text-red-700 font-bold">*</span>}
                               </label>
 
                               {p.usulan && (
                                 <button
                                   type="button"
                                   onClick={() => handleGunakanUsulan(p.pasal, p.usulan)}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:text-red-800 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded border border-red-200 transition cursor-pointer self-start sm:self-auto"
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-700 hover:text-gray-900 bg-white hover:bg-gray-50 px-2.5 py-1 rounded-md border border-gray-200 transition cursor-pointer self-start sm:self-auto shadow-2xs"
                                 >
                                   {copiedPasalKey === p.pasal ? (
                                     <>
                                       <Check size={12} className="text-emerald-600" />
-                                      <span className="text-emerald-700">Usulan Diterapkan</span>
+                                      <span className="text-emerald-700 font-medium">Usulan Diterapkan</span>
                                     </>
                                   ) : (
                                     <>
-                                      <Copy size={12} />
+                                      <Copy size={12} className="text-gray-400" />
                                       <span>Gunakan Usulan Sistem</span>
                                     </>
                                   )}
@@ -1272,12 +1236,12 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                               rows={4}
                               value={tanggapanTeks}
                               onChange={(e) => handleTextChange(p.pasal, e.target.value)}
-                              placeholder={`Tuliskan tanggapan atau justifikasi teknis ${activeProfil?.nama || 'Unit Bisnis IT'} untuk ${p.pasal}...`}
-                              className="w-full text-xs p-3 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-red-600 focus:border-red-600 leading-relaxed placeholder:text-gray-400"
+                              placeholder={`Tuliskan tanggapan atau telaah teknis ${activeProfil?.nama || 'unit'} untuk ${p.pasal}...`}
+                              className="w-full text-xs p-3 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-hidden focus:ring-1 focus:ring-red-600 focus:border-red-600 leading-relaxed placeholder:text-gray-400"
                             />
 
-                            <div className="flex items-center justify-between text-[11px] text-gray-500 pt-0.5">
-                              <span className="italic">
+                            <div className="flex items-center justify-between text-[11px] text-gray-400 pt-0.5">
+                              <span>
                                 {charCount > 0
                                   ? 'Tersimpan sementara di sesi halaman ini.'
                                   : 'Belum diisi tanggapan.'}
@@ -1285,7 +1249,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                               <span
                                 className={`font-mono ${
                                   charCount >= 3900
-                                    ? 'text-red-600 font-bold'
+                                    ? 'text-red-600 font-semibold'
                                     : charCount >= 3000
                                     ? 'text-amber-600'
                                     : 'text-gray-400'
