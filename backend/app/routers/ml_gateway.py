@@ -327,16 +327,51 @@ async def forward_ml_request(
     try:
         data = resp.json()
     except Exception as exc:
-        logger.warning("Respon layanan analisa bukan JSON: %s", exc)
+        status_layanan = resp.status_code
+        logger.warning(
+            "Jawaban layanan analisa bukan JSON: %s %s status_layanan=%s content-type=%s cuplikan=%s",
+            method,
+            path,
+            status_layanan,
+            resp.headers.get("content-type") or "-",
+            _cuplikan_jawaban_ml(resp),
+        )
+        if status_layanan >= 500:
+            pesan = (
+                f"Layanan analisa mengalami galat internal (HTTP {status_layanan}) dan tidak mengirim jawaban JSON. "
+                "Periksa log layanan analisa."
+            )
+        else:
+            pesan = f"Jawaban dari layanan analisa (HTTP {status_layanan}) bukan format JSON valid."
+        # Isi jawaban layanan analisa (bisa memuat path server / traceback) hanya masuk log, tidak ke klien.
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={
                 "code": "layanan_analisa_jawaban_tidak_valid",
-                "message": "Jawaban dari layanan analisa bukan format JSON valid.",
+                "message": pesan,
+                "status_layanan": status_layanan,
             },
         ) from exc
 
     return resp.status_code, data
+
+
+ML_CUPLIKAN_LOG_MAKS = 300
+
+
+def _cuplikan_jawaban_ml(resp: httpx.Response) -> str:
+    """
+    Cuplikan isi jawaban layanan analisa untuk log (maks ML_CUPLIKAN_LOG_MAKS karakter, whitespace/newline
+    dirapatkan menjadi satu spasi agar tetap satu baris). Tidak pernah melempar exception: bila isi tidak
+    dapat dibaca/didekode, mengembalikan penanda tanpa cuplikan.
+    """
+    try:
+        teks = " ".join(resp.text.split())
+    except Exception:  # noqa: BLE001
+        return "(tidak dapat dibaca)"
+    if not teks:
+        return "(kosong)"
+    return f'"{teks[:ML_CUPLIKAN_LOG_MAKS]}"'
 
 
 @router.get("/health", summary="Kesiapan Layanan Analisa ML")
@@ -1379,7 +1414,10 @@ CATATAN_AKSES_TANGGAPAN = "Temuan harmonisasi tidak disertakan karena memuat dok
 _RESPONSES_GERBANG_ML = {
     401: {"description": "Autentikasi diperlukan"},
     403: {"description": "Izin tidak memadai / akses dokumen ditolak"},
-    502: {"description": "Jawaban layanan analisa bukan JSON valid"},
+    502: {
+        "description": "Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; "
+        "`status_layanan` = status HTTP asli layanan analisa)"
+    },
     503: {"description": "Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi"},
     504: {"description": "Permintaan ke layanan analisa melebihi batas waktu"},
 }
@@ -1665,7 +1703,10 @@ async def post_ml_tanggapan(
             "description": "Bukan dokumen draft kajian (`bukan_draft`), body `sudah` melebihi batas (`sudah_tidak_valid`), "
             "isian kop tidak valid, `versi` tanpa `profil` (`profil_wajib`), atau `versi` bersama `sudah` (`versi_dan_sudah`)"
         },
-        502: {"description": "Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`)"},
+        502: {
+            "description": "Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; "
+            "`status_layanan` = status HTTP asli layanan analisa) atau tidak memuat susunan surat (`surat_tidak_tersedia`)"
+        },
     },
 )
 async def post_ml_tanggapan_ekspor(
