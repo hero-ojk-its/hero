@@ -2145,12 +2145,51 @@ Ketiga endpoint di bawah: izin `ANALISA_JALANKAN`, hanya untuk dokumen `draft_ka
 }
 ```
 
+### 11.14 Analisa Latar Belakang (Job) dan Polling Status
+Alternatif tak-sinkron untuk 11.3, dipakai terutama untuk `mode=ai` yang dapat berjalan lebih lama dari batas ~100 detik Cloudflare di depan API (permintaan sinkron akan diputus Cloudflare sebelum layanan analisa selesai). Hasil akhirnya sama dengan 11.3 (alur cache, penyimpanan hasil, dan penyaringan akses yang sama).
+
+**1. Mulai job** — `POST /api/v1/ml/analisa/{document_id}/mulai`
+- **Izin:** `ANALISA_JALANKAN`.
+- **Parameter Query:**
+  - `mode` (opsional): `deterministik` | `ai` — bawaan **`ai`** (berbeda dengan 11.3 yang bawaannya `deterministik`).
+  - `segar` (opsional, bawaan `false`): paksa hitung ulang tanpa cache.
+- **Pemeriksaan sebelum job dibuat:** 503 `layanan_analisa_belum_dikonfigurasi` bila `ML_SERVICE_URL` kosong; akses dokumen seperti 11.3 (404 dokumen tidak ditemukan / `dokumen_nonaktif`, 403 non-publik tanpa izin). Nilai `mode` di luar pilihan → 422.
+- **Respons 200:**
+  ```json
+  {"job_id": "3f2c9a…", "status": "berjalan"}
+  ```
+- Galat layanan analisa (503/504/502, lihat 11.13) **tidak** dikembalikan di sini, melainkan muncul sebagai `error` pada polling.
+
+**2. Polling status** — `GET /api/v1/ml/analisa-job/{job_id}`
+- **Izin:** `ANALISA_JALANKAN`.
+- **Respons 200:**
+  - `job_id`, `status` (`berjalan` | `selesai` | `gagal`), `document_id`, `mode`, `berjalan_detik` (detik sejak job dimulai, 1 desimal).
+  - `hasil` (hanya saat `selesai`): isi respons yang sama dengan 11.3, termasuk blok `cache`.
+  - `error` (hanya saat `gagal`): `{"status_code": <int>, "detail": <isi galat>}` — mis. galat gerbang 11.13, atau 504 `analisa_terlalu_lama`.
+  ```json
+  {"job_id": "3f2c9a…", "status": "selesai", "document_id": 12, "mode": "ai", "berjalan_detik": 142.7, "hasil": {"…": "…"}}
+  ```
+  ```json
+  {"job_id": "3f2c9a…", "status": "gagal", "document_id": 12, "mode": "ai", "berjalan_detik": 3.1,
+   "error": {"status_code": 503, "detail": {"code": "layanan_analisa_tidak_tersedia", "message": "Layanan analisa tidak dapat dihubungi."}}}
+  ```
+- **404 `job_tidak_ditemukan`:** `job_id` salah, job sudah dibersihkan, atau (saat auth aktif) job dimulai oleh pengguna lain — kepemilikan tidak dibedakan dari "tidak ada" agar id job orang lain tidak bisa ditebak.
+- **Batas waktu & masa simpan:**
+  - Permintaan ke layanan analisa di dalam job memakai batas baca `ML_JOB_TIMEOUT_SECONDS` (bawaan 900 detik; ≤ 0 = tanpa batas) dan batas sambung `ML_CONNECT_TIMEOUT_SECONDS`.
+  - Seluruh job dibatasi `ML_JOB_TIMEOUT_SECONDS + 60` detik; job yang masih `berjalan` lebih dari `ML_JOB_TIMEOUT_SECONDS + 120` detik ditandai `gagal` dengan 504 `analisa_terlalu_lama`.
+  - Job `selesai`/`gagal` dibuang **1 jam setelah job dimulai**; setelah itu polling menghasilkan 404 (hasil analisa tetap tersimpan dan dapat diambil lewat 11.3 sebagai cache).
+  - Job disimpan **di memori proses backend**: hilang bila backend restart, dan tidak dibagi antar-worker (konsisten hanya dengan `UVICORN_WORKERS=1`, bawaan). Bila job hilang, mulai ulang.
+- **Alur frontend yang disarankan:**
+  1. `POST …/analisa/{id}/mulai?mode=ai` → simpan `job_id`.
+  2. Poll `GET …/analisa-job/{job_id}` tiap beberapa detik (mis. 3–5 detik) selama `status = berjalan`; tampilkan `berjalan_detik`.
+  3. `selesai` → tampilkan `hasil`; `gagal` → tampilkan pesan dari `error.detail` (lihat 11.13); 404 → job hilang/kedaluwarsa, tawarkan mulai ulang.
+
 ---
 
 ## 12. TABEL REFERENSI ENUM & LABEL BAHASA INDONESIA
 
 <!-- AUTO:enum_tables -->
-### 11.1 Jenis Sumber Dokumen (`JenisSumber`)
+### 12.1 Jenis Sumber Dokumen (`JenisSumber`)
 
 Field respons/parameter: `source_type`
 
@@ -2161,7 +2200,7 @@ Field respons/parameter: `source_type`
 | `onedrive_public` | **OneDrive Publik** | Tautan folder publik Microsoft OneDrive. |
 
 
-### 11.2 Klasifikasi Akses Dokumen (`KlasifikasiAkses`)
+### 12.2 Klasifikasi Akses Dokumen (`KlasifikasiAkses`)
 
 Field respons/parameter: `access_classification`
 
@@ -2171,7 +2210,7 @@ Field respons/parameter: `access_classification`
 | `non_publik` | **Non-Publik** | Dokumen internal atau rahasia yang memerlukan autentikasi. |
 
 
-### 11.3 Peran Dokumen (`PeranDokumen`)
+### 12.3 Peran Dokumen (`PeranDokumen`)
 
 Field respons/parameter: `document_role`
 
@@ -2181,7 +2220,7 @@ Field respons/parameter: `document_role`
 | `draft_kajian` | **Draft Kajian** | Dokumen pendukung atau draft rancangan kajian regulasi. |
 
 
-### 11.4 Status Sesi Pemindaian (`StatusPindai`)
+### 12.4 Status Sesi Pemindaian (`StatusPindai`)
 
 Field respons/parameter: `status`
 
@@ -2196,7 +2235,7 @@ Field respons/parameter: `status`
 | `dibatalkan` | **Dibatalkan** | Sesi dibatalkan atas permintaan pengguna. |
 
 
-### 11.5 Status Kecocokan Kandidat (`StatusKandidat`)
+### 12.5 Status Kecocokan Kandidat (`StatusKandidat`)
 
 Field respons/parameter: `match_status`
 
@@ -2207,7 +2246,7 @@ Field respons/parameter: `match_status`
 | `mungkin_ada` | **Mungkin Ada** | Nama berkas mirip atau hash belum pasti (memerlukan tinjauan). |
 
 
-### 11.6 Tujuan Penarikan Berkas (`TujuanTarik`)
+### 12.6 Tujuan Penarikan Berkas (`TujuanTarik`)
 
 Field respons/parameter: `destination`
 
@@ -2217,7 +2256,7 @@ Field respons/parameter: `destination`
 | `unduh_folder` | **Unduh Folder (ZIP)** | Hanya diunduh sebagai berkas terkompresi ZIP tanpa diekstrak ke KB. |
 
 
-### 11.7 Hasil Penarikan Berkas (`HasilTarik`)
+### 12.7 Hasil Penarikan Berkas (`HasilTarik`)
 
 Field respons/parameter: `pull_outcome`
 
@@ -2229,7 +2268,7 @@ Field respons/parameter: `pull_outcome`
 | `diunduh` | **Diunduh** | Tersimpan di direktori ekspor untuk ZIP. |
 
 
-### 11.8 Status Pemrosesan Dokumen KB (`StatusPemrosesan`)
+### 12.8 Status Pemrosesan Dokumen KB (`StatusPemrosesan`)
 
 Field respons/parameter: `processing_status`
 
@@ -2243,7 +2282,7 @@ Field respons/parameter: `processing_status`
 | `ditolak` | **Ditolak** | Dokumen ditolak karena tidak memenuhi kriteria regulasi. |
 
 
-### 11.9 Status Keberlakuan Regulasi (`StatusKeberlakuan`)
+### 12.9 Status Keberlakuan Regulasi (`StatusKeberlakuan`)
 
 Field respons/parameter: `status_keberlakuan`
 
@@ -2256,7 +2295,7 @@ Field respons/parameter: `status_keberlakuan`
 | `belum_berlaku` | **Belum Berlaku** | Peraturan telah disahkan tetapi tanggal berlakunya belum tiba. |
 
 
-### 11.10 Kategori Kegagalan Ingest (`JenisKegagalan`)
+### 12.10 Kategori Kegagalan Ingest (`JenisKegagalan`)
 
 Field respons/parameter: `failure_type`
 
@@ -2271,7 +2310,7 @@ Field respons/parameter: `failure_type`
 | `kesalahan_internal` | **Kesalahan Internal** | Kesalahan internal lainnya pada sistem. |
 
 
-### 11.11 Status Tindak Lanjut Kegagalan (`StatusTindakLanjut`)
+### 12.11 Status Tindak Lanjut Kegagalan (`StatusTindakLanjut`)
 
 Field respons/parameter: `follow_up_status`
 
@@ -2282,7 +2321,7 @@ Field respons/parameter: `follow_up_status`
 | `diabaikan` | **Diabaikan** | Kurator memutuskan untuk mengabaikan kegagalan ini. |
 
 
-### 11.12 Jenis Tugas Ingest (`JenisJobIngest`)
+### 12.12 Jenis Tugas Ingest (`JenisJobIngest`)
 
 Field respons/parameter: `job_type`
 
@@ -2293,7 +2332,7 @@ Field respons/parameter: `job_type`
 | `sinkron_folder` | **Sinkronisasi Folder** | Pemindaian folder lokal atau OneDrive. |
 
 
-### 11.13 Status Tugas Ingest (`StatusJobIngest`)
+### 12.13 Status Tugas Ingest (`StatusJobIngest`)
 
 Field respons/parameter: `job_status`
 
@@ -2314,12 +2353,17 @@ Field respons/parameter: `job_status`
 | Kode HTTP | Makna Teknis | Penyebab Umum | Aksi UI yang Disarankan |
 |---|---|---|---|
 | **400 Bad Request** | Permintaan tidak valid | URL sumber tidak valid, folder di luar akar yang diizinkan | Tampilkan banner galat dengan pesan dari respons. |
+| **401 Unauthorized** | Autentikasi diperlukan | Saat auth aktif: token tidak ada (`"Otentikasi diperlukan"` / `"Token otentikasi tidak ditemukan"`), tidak valid atau kedaluwarsa (`"Token tidak valid atau telah kedaluwarsa"`), akun nonaktif (`"Akun pengguna tidak aktif"`); login gagal (`"Kredensial salah"`) | Hapus token tersimpan dan arahkan ke halaman login. |
 | **403 Forbidden** | Akses ditolak | Mengakses PDF non-publik saat mode proteksi aktif | Tampilkan dialog izin akses atau peringatan login. |
 | **404 Not Found** | Data tidak ditemukan | ID dokumen, scan, atau sumber tidak ditemukan | Arahkan pengguna kembali ke halaman daftar. |
 | **409 Conflict** | Konflik status | Sesi sedang berjalan atau mencoba retry job aktif | Berikan notifikasi bahwa proses sedang berjalan di latar belakang. |
 | **413 Payload Too Large** | Berkas melebihi batas | Ukuran unggah PDF melebihi batas (default 25 MB) | Peringatkan pengguna untuk mengunggah berkas lebih kecil. |
 | **422 Unprocessable** | Validasi skema gagal | Komponen format nama salah, field wajib kosong | Sorot field formulir yang bersangkutan dengan pesan spesifik. |
-| **503 Service Unavailable** | Layanan database/AI sibuk | Koneksi database terputus atau komponen ML offline | Tampilkan pesan coba lagi beberapa saat. |
+| **502 Bad Gateway** | Layanan analisa menjawab bukan JSON | `layanan_analisa_jawaban_tidak_valid` dengan `status_layanan` (status asli layanan analisa; ≥ 500 = layanan analisa crash) — lihat 11.13 | Tampilkan pesan coba lagi beberapa saat; laporkan ke admin bila berulang. |
+| **503 Service Unavailable** | Layanan database/analisa tidak tersedia | Koneksi database terputus; layanan analisa belum dikonfigurasi (`layanan_analisa_belum_dikonfigurasi`) atau tidak dapat dihubungi (`layanan_analisa_tidak_tersedia`) — lihat 11.13 | Tampilkan pesan coba lagi beberapa saat. |
+| **504 Gateway Timeout** | Layanan analisa melebihi batas waktu | `layanan_analisa_timeout` (permintaan sinkron) atau `analisa_terlalu_lama` (job 11.14) — lihat 11.13 | Tampilkan pesan bahwa proses terlalu lama; untuk analisa AI gunakan job (11.14). |
+
+> **Catatan Cloudflare/proxy:** API publik diakses lewat Cloudflare yang memutus permintaan lebih dari ~100 detik. Respons yang dibuat Cloudflare/reverse proxy sendiri (mis. 502/524) tidak membawa header CORS, sehingga di browser terlihat sebagai galat jaringan (status 0, "Tidak dapat terhubung"), bukan galat dari backend. Bila UI melihat status 0 pada permintaan panjang, periksa batas waktu proxy, bukan kode di atas.
 
 ---
 
