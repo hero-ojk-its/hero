@@ -2121,6 +2121,30 @@ Ketiga endpoint di bawah: izin `ANALISA_JALANKAN`, hanya untuk dokumen `draft_ka
   5. Buka versi: `GET /tanggapan/{id}/versi/{n}?profil=…`, isi editor dengan `sudah` (lalu boleh susun ulang draft 11.10 dengan body `sudah` tersebut).
   6. Ekspor: `POST /tanggapan/{id}/ekspor?profil=…&versi=n` tanpa body `sudah`.
 
+### 11.13 Galat Gerbang Layanan Analisa (berlaku untuk semua `/api/v1/ml/*`)
+| HTTP | `detail.code` | Arti |
+|---|---|---|
+| 503 | `layanan_analisa_belum_dikonfigurasi` | `ML_SERVICE_URL` kosong di backend. |
+| 503 | `layanan_analisa_tidak_tersedia` | Layanan analisa tidak dapat dihubungi (koneksi ditolak / galat jaringan). |
+| 504 | `layanan_analisa_timeout` | Permintaan melebihi batas waktu. |
+| 502 | `layanan_analisa_jawaban_tidak_valid` | Layanan analisa menjawab, tetapi isinya bukan JSON. Memuat `status_layanan` (status HTTP asli layanan analisa). |
+
+- **`status_layanan` ≥ 500** berarti layanan analisa **crash** dan mengembalikan halaman galat teks/HTML, mis. berkas konfigurasi tidak ada (insiden 30 Nov: `/opt/hero/config/pov.yaml`). Periksa log layanan analisa dan konfigurasinya di VPS; log backend mencatat satu baris `Jawaban layanan analisa bukan JSON: <method> <path> status_layanan=… content-type=… cuplikan="…"` (cuplikan isi maks 300 karakter).
+- Status lain (mis. 200/404 dengan isi bukan JSON) berarti jawaban tidak sesuai kontrak (proxy/alamat salah).
+- Isi jawaban layanan analisa **tidak** diteruskan ke klien (dapat memuat path server / traceback).
+- Jawaban JSON berstatus galat dari layanan analisa (mis. 500 `{"detail": "..."}`) tetap diteruskan apa adanya.
+- Fallback cache analisa (11.3) hanya untuk 503/504; 502 tidak memakai hasil tersimpan.
+
+```json
+{
+  "detail": {
+    "code": "layanan_analisa_jawaban_tidak_valid",
+    "message": "Layanan analisa mengalami galat internal (HTTP 500) dan tidak mengirim jawaban JSON. Periksa log layanan analisa.",
+    "status_layanan": 500
+  }
+}
+```
+
 ---
 
 ## 12. TABEL REFERENSI ENUM & LABEL BAHASA INDONESIA

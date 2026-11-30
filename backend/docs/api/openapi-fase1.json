@@ -5304,7 +5304,7 @@
             "description": "Izin tidak memadai / akses dokumen ditolak"
           },
           "502": {
-            "description": "Jawaban layanan analisa bukan JSON valid"
+            "description": "Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; `status_layanan` = status HTTP asli layanan analisa)"
           },
           "503": {
             "description": "Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi"
@@ -5413,7 +5413,7 @@
             "description": "Izin tidak memadai / akses dokumen ditolak"
           },
           "502": {
-            "description": "Jawaban layanan analisa bukan JSON valid"
+            "description": "Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; `status_layanan` = status HTTP asli layanan analisa)"
           },
           "503": {
             "description": "Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi"
@@ -5537,7 +5537,7 @@
             "description": "Izin `ANALISA_EKSPOR` tidak dimiliki / akses dokumen ditolak"
           },
           "502": {
-            "description": "Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`)"
+            "description": "Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; `status_layanan` = status HTTP asli layanan analisa) atau tidak memuat susunan surat (`surat_tidak_tersedia`)"
           },
           "503": {
             "description": "Layanan analisa belum dikonfigurasi atau tidak dapat dihubungi"
