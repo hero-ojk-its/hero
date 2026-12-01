@@ -633,3 +633,78 @@ def test_q13_antrekan_ulang_macet(client: TestClient, db_session: Session, test_
     assert doc1.id in claimed_ids
     assert doc2.id in claimed_ids
     assert doc3.id not in claimed_ids
+
+
+# ---------------------------------------------------------------------------
+# Q14–Q16: tanggal berlaku tidak boleh menimpa status dicabut/diubah dari sumber
+# (audit Data/ML 1 Des 2026: ekstraksi ulang yang mengisi effective_date mengubah
+# 'dicabut' JDIH menjadi 'berlaku', 146 -> 27 dokumen dicabut di produksi).
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("status", [StatusKeberlakuan.dicabut, StatusKeberlakuan.diubah])
+@pytest.mark.parametrize("source", ["sumber", None])
+def test_q14_tanggal_berlaku_tidak_menimpa_status_sumber(db_session: Session, status, source):
+    doc = create_test_doc(
+        title="SEOJK 45 2017",
+        regulation_type="SEOJK",
+        regulation_number="45",
+        regulation_year=2017,
+        identity_key=f"SEOJK|45|2017|{status.value}|{source}",
+        status_keberlakuan=status,
+        status_source=source,
+        effective_date=datetime(2017, 7, 1).date(),
+    )
+    db_session.add(doc)
+    db_session.commit()
+
+    changed = recompute_status(db_session, [doc])
+    assert changed == 0
+    assert doc.status_keberlakuan == status
+    assert doc.status_source == source
+
+
+def test_q15_tanggal_berlaku_tetap_mengisi_status_tak_diketahui(db_session: Session):
+    """Status sumber 'berlaku'/kosong tetap boleh diperbarui oleh tanggal berlaku."""
+    doc = create_test_doc(
+        title="POJK 11 2022",
+        regulation_type="POJK",
+        regulation_number="11",
+        regulation_year=2022,
+        identity_key="POJK|11|2022",
+        status_keberlakuan=StatusKeberlakuan.tidak_diketahui,
+        status_source=None,
+        effective_date=datetime(2022, 7, 1).date(),
+    )
+    db_session.add(doc)
+    db_session.commit()
+
+    assert recompute_status(db_session, [doc]) == 1
+    assert doc.status_keberlakuan == StatusKeberlakuan.berlaku
+    assert doc.status_source == "tanggal_berlaku"
+
+
+def test_q16_relasi_mencabut_menang_atas_tanggal_berlaku(db_session: Session):
+    """Dokumen yang sudah 'berlaku' karena tanggal jadi 'dicabut' saat relasi dari lapisan data masuk."""
+    doc = create_test_doc(
+        title="POJK 37 2017",
+        regulation_type="POJK",
+        regulation_number="37",
+        regulation_year=2017,
+        identity_key="POJK|37|2017",
+        status_keberlakuan=StatusKeberlakuan.berlaku,
+        status_source="tanggal_berlaku",
+        effective_date=datetime(2017, 7, 1).date(),
+    )
+    db_session.add(doc)
+    db_session.commit()
+
+    res = sync_relations(
+        db_session,
+        relations_data=[{"src": "POJK|1|2026", "dst": "POJK|37|2017", "rel": "mencabut",
+                         "sebagian": False, "asal": "jdih-riwayat"}],
+        nodes_data=[{"key": "POJK|37|2017", "status": "dicabut"}],
+        replace_all=True,
+    )
+    db_session.refresh(doc)
+    assert res["documents_status_changed"] == 1
+    assert doc.status_keberlakuan == StatusKeberlakuan.dicabut
+    assert doc.status_source == "relasi"

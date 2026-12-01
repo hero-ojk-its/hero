@@ -327,6 +327,43 @@ def sinkron(
 
 
 # ---------------------------------------------------------------------------
+@bridge_app.command("relasi")
+def relasi(
+    kering: bool = typer.Option(False, "--kering",
+                                help="Tampilkan apa yang akan dikirim, tanpa mengirim."),
+    bangun_graf: bool = typer.Option(True, "--bangun-graf/--tanpa-bangun-graf",
+                                     help="Bangun ulang graf dari katalog sebelum mengirim."),
+    config: Path = CONFIG_OPT,
+) -> None:
+    """Kirim graf relasi mencabut/mengubah + status per peraturan ke backend (US-34, #53).
+
+    Tanpa ini backend hanya menebak status dari tanggal berlaku, sehingga
+    peraturan yang sudah dicabut tampil "berlaku".
+    """
+    import sqlite3 as _sq
+
+    from hero.bridge.client import BackendClient
+    from hero.bridge.relasi import kirim, susun_payload
+
+    settings, bridge = _ctx(config)
+    with _sq.connect(settings.catalog_db) as conn:
+        if bangun_graf:
+            from hero.graph.build import build_graph
+
+            console.print(f"[green]Graf:[/] {build_graph(conn)}")
+        payload = susun_payload(conn)
+    console.print(f"[green]Akan dikirim:[/] {len(payload.relations)} relasi · "
+                  f"{len(payload.nodes)} status node")
+    console.print(json.dumps(payload.ringkas(), ensure_ascii=False))
+    if kering:
+        console.print("[yellow]--kering: tidak ada yang dikirim.[/]")
+        return
+    with BackendClient(bridge) as client:
+        res = kirim(client, payload)
+    console.print(f"[green]Backend:[/] {json.dumps(res, ensure_ascii=False)}")
+
+
+# ---------------------------------------------------------------------------
 @bridge_app.command("vektor-isi")
 def vektor_isi(
     apply: bool = typer.Option(False, "--apply", help="Tulis ke Postgres (tanpa ini: uji coba)."),
@@ -416,3 +453,18 @@ def sekali(
         console.print(f"[green]Cermin:[/] {rep.dokumen} dokumen · {rep.pasal} pasal")
     except Exception as exc:                                      # noqa: BLE001
         console.print(f"[yellow]Sinkron dilewati:[/] {escape(str(exc))}")
+        return
+    # Status keberlakuan backend mengikuti graf (US-34). Gagal di sini tidak
+    # boleh menghentikan putaran timer — cukup dilaporkan.
+    try:
+        from hero.bridge.client import BackendClient
+        from hero.bridge.relasi import kirim, susun_payload
+
+        with _sq.connect(settings.catalog_db) as conn:
+            payload = susun_payload(conn)
+        with BackendClient(bridge) as client:
+            res = kirim(client, payload)
+        console.print(f"[green]Relasi:[/] {len(payload.relations)} dikirim · "
+                      f"status berubah {res.get('documents_status_changed', 0)}")
+    except Exception as exc:                                      # noqa: BLE001
+        console.print(f"[yellow]Kirim relasi dilewati:[/] {escape(str(exc))}")
