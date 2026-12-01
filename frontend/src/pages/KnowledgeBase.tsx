@@ -156,6 +156,7 @@ export default function KnowledgeBase() {
       const params: Record<string, unknown> = {
         skip,
         limit: pageSize,
+        document_role: 'corpus_eksisting',
       };
 
       if (debouncedQuery.trim()) {
@@ -983,6 +984,13 @@ export default function KnowledgeBase() {
                     const sumberVal = isApiItem
                       ? (item as DocumentItem).source_url || '-'
                       : (item as RegulasiItem).sumber;
+                    const highlightSnippet =
+                      isApiItem && debouncedQuery.trim()
+                        ? docItem.highlight?.trim() || null
+                        : null;
+                    const highlightSegments = highlightSnippet
+                      ? parseHighlightSegments(highlightSnippet)
+                      : [];
 
                     return (
                       <tr
@@ -995,9 +1003,27 @@ export default function KnowledgeBase() {
                             <div className="p-2 rounded-lg bg-red-50 text-red-600 border border-red-100 flex-shrink-0 group-hover:bg-red-100 transition-colors">
                               <FileText className="w-4 h-4" />
                             </div>
-                            <span className="font-semibold text-gray-900 text-sm group-hover:text-red-700 transition-colors mt-1">
-                              {judul}
-                            </span>
+                            <div className="min-w-0 flex-1">
+                              <span className="font-semibold text-gray-900 text-sm group-hover:text-red-700 transition-colors mt-1 block">
+                                {judul}
+                              </span>
+                              {highlightSegments.length > 0 && (
+                                <p className="mt-1 text-xs text-gray-500 leading-relaxed line-clamp-2 break-words">
+                                  {highlightSegments.map((seg, idx) =>
+                                    seg.highlighted ? (
+                                      <mark
+                                        key={idx}
+                                        className="bg-amber-100 text-amber-950 font-semibold px-0.5 rounded-sm"
+                                      >
+                                        {seg.text}
+                                      </mark>
+                                    ) : (
+                                      <span key={idx}>{seg.text}</span>
+                                    )
+                                  )}
+                                </p>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
@@ -1229,4 +1255,54 @@ function FilterInfoTooltip({ label, description }: { label: string; description:
       )}
     </div>
   );
+}
+
+const MARK_OPEN = '<mark>';
+const MARK_CLOSE = '</mark>';
+
+/**
+ * Memecah snippet ts_headline menjadi segmen teks biasa dan segmen <mark>...</mark>.
+ * Hanya pasangan tag <mark> exact yang dikenali; tag HTML lain dan tag tidak lengkap
+ * tetap diperlakukan sebagai teks biasa untuk mencegah XSS saat dirender oleh React.
+ */
+function parseHighlightSegments(
+  raw: string
+): Array<{ text: string; highlighted: boolean }> {
+  const segments: Array<{ text: string; highlighted: boolean }> = [];
+  let cursor = 0;
+
+  while (cursor < raw.length) {
+    const openIdx = raw.indexOf(MARK_OPEN, cursor);
+    if (openIdx === -1) {
+      segments.push({ text: raw.slice(cursor), highlighted: false });
+      break;
+    }
+
+    const contentStart = openIdx + MARK_OPEN.length;
+    const closeIdx = raw.indexOf(MARK_CLOSE, contentStart);
+    if (closeIdx === -1) {
+      segments.push({ text: raw.slice(cursor), highlighted: false });
+      break;
+    }
+
+    const nestedOpenIdx = raw.indexOf(MARK_OPEN, contentStart);
+    if (nestedOpenIdx !== -1 && nestedOpenIdx < closeIdx) {
+      segments.push({ text: raw.slice(cursor, nestedOpenIdx), highlighted: false });
+      cursor = nestedOpenIdx;
+      continue;
+    }
+
+    if (openIdx > cursor) {
+      segments.push({ text: raw.slice(cursor, openIdx), highlighted: false });
+    }
+
+    const markedText = raw.slice(contentStart, closeIdx);
+    if (markedText.length > 0) {
+      segments.push({ text: markedText, highlighted: true });
+    }
+
+    cursor = closeIdx + MARK_CLOSE.length;
+  }
+
+  return segments;
 }
