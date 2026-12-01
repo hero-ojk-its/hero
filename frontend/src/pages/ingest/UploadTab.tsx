@@ -11,6 +11,7 @@ import {
   ArrowRight,
   ArrowLeft, 
   Loader2, 
+  RotateCcw,
   X, 
   Info,
   ExternalLink,
@@ -28,7 +29,17 @@ import {
 } from '../../lib/ingestApi';
 import { isApiConfigured, ApiError } from '../../lib/api';
 import { labelAlasanGagal } from '../../lib/labelStatus';
-import { extractMetadataFromPdf } from '../../lib/analisaApi';
+import {
+  extractMetadataFromPdf,
+  periksaHeaderPdf,
+  deteksiGalatValidasiEkstraksiMetadata,
+  pesanGalatEkstraksiMetadata,
+  normalizeExtractedMetadata,
+  REGULATION_TYPE_OPTIONS,
+  getMetadataFieldBadgeInfo,
+  type MetadataAutoFieldKey,
+  type MetadataExtractionStatus,
+} from '../../lib/analisaApi';
 import {
   getAppKonfigurasi,
   resolveMaxUploadMb,
@@ -68,7 +79,14 @@ export default function UploadTab() {
   // Parameter Tambahan & Ekstraksi Metadata Otomatis
   const [accessClassification] = useState<'publik' | 'non_publik'>('publik');
   const [isExtractingMetadata, setIsExtractingMetadata] = useState(false);
-  const [extractionNote, setExtractionNote] = useState<string | null>(null);
+  const [extractionStatus, setExtractionStatus] = useState<MetadataExtractionStatus | null>(null);
+  const [extractionMessage, setExtractionMessage] = useState<string | null>(null);
+  const [autoExtractedFields, setAutoExtractedFields] = useState<Set<MetadataAutoFieldKey>>(
+    () => new Set()
+  );
+  const [manualEditedFields, setManualEditedFields] = useState<Set<MetadataAutoFieldKey>>(
+    () => new Set()
+  );
   const [categoryId, setCategoryId] = useState<string>('');
   const [categories, setCategories] = useState<CategoryDetailResponse[]>([]);
   const [namingFormat, setNamingFormat] = useState<string[]>(['jenis', 'nomor', 'tahun']);
@@ -77,9 +95,10 @@ export default function UploadTab() {
   // Metadata Form (Hanya untuk 1 berkas)
   const [metaTitle, setMetaTitle] = useState('');
   const [metaRegulationNumber, setMetaRegulationNumber] = useState('');
-  const [metaRegulationType, setMetaRegulationType] = useState('POJK');
+  const [metaRegulationType, setMetaRegulationType] = useState('');
   const [metaBidang, setMetaBidang] = useState('');
   const [metaReleaseDate, setMetaReleaseDate] = useState('');
+  const [metaDetectedYear, setMetaDetectedYear] = useState<number | null>(null);
 
   // Konfigurasi Aplikasi (Batas unggah dinamis dari backend, fallback 25 MB)
   const [appConfig, setAppConfig] = useState<KonfigurasiResponse | null>(null);
@@ -106,6 +125,23 @@ export default function UploadTab() {
   const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const queuedFilesRef = useRef<QueuedFileItem[]>([]);
+  const fileIdCounterRef = useRef<number>(0);
+  const extractAbortControllerRef = useRef<AbortController | null>(null);
+  const extractRequestSeqRef = useRef<number>(0);
+  const activeSingleFileIdRef = useRef<string | null>(null);
+  const manualEditedFieldsRef = useRef<Set<MetadataAutoFieldKey>>(new Set());
+  const isSubmittingUploadRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    queuedFilesRef.current = queuedFiles;
+  }, [queuedFiles]);
+
+  useEffect(() => {
+    return () => {
+      extractAbortControllerRef.current?.abort();
+    };
+  }, []);
 
   // Load Categories from Backend
   useEffect(() => {
@@ -212,101 +248,259 @@ export default function UploadTab() {
     }
   };
 
+  const abortActiveExtraction = () => {
+    extractRequestSeqRef.current += 1;
+    if (extractAbortControllerRef.current) {
+      extractAbortControllerRef.current.abort();
+      extractAbortControllerRef.current = null;
+    }
+    setIsExtractingMetadata(false);
+  };
+
+  const resetSingleFileMetadata = (clearManualEdits = true) => {
+    setMetaTitle('');
+    setMetaRegulationNumber('');
+    setMetaRegulationType('');
+    setMetaBidang('');
+    setMetaReleaseDate('');
+    setMetaDetectedYear(null);
+    setExtractionStatus(null);
+    setExtractionMessage(null);
+    setAutoExtractedFields(new Set());
+    if (clearManualEdits) {
+      manualEditedFieldsRef.current = new Set();
+      setManualEditedFields(new Set());
+    }
+  };
+
+  const handleManualFieldChange = (
+    field: MetadataAutoFieldKey,
+    setter: (value: string) => void,
+    value: string
+  ) => {
+    setter(value);
+    const nextManual = new Set(manualEditedFieldsRef.current);
+    nextManual.add(field);
+    manualEditedFieldsRef.current = nextManual;
+    setManualEditedFields(nextManual);
+  };
+
+  const runMetadataExtraction = async (targetItem: QueuedFileItem, isRetry = false) => {
+    abortActiveExtraction();
+    activeSingleFileIdRef.current = targetItem.id;
+    const seq = extractRequestSeqRef.current;
+
+    if (!isRetry) {
+      resetSingleFileMetadata(true);
+    } else {
+      setExtractionStatus(null);
+      setExtractionMessage(null);
+    }
+
+    if (!isApiConfigured) {
+      setExtractionStatus('empty');
+      setExtractionMessage(
+        'Mode contoh aktif tanpa peladen backend. Lengkapi kolom metadata di bawah secara manual bila diperlukan.'
+      );
+      return;
+    }
+
+    const controller = new AbortController();
+    extractAbortControllerRef.current = controller;
+    setIsExtractingMetadata(true);
+
+    try {
+      const extracted = await extractMetadataFromPdf(targetItem.file, controller.signal);
+      if (
+        controller.signal.aborted ||
+        seq !== extractRequestSeqRef.current ||
+        activeSingleFileIdRef.current !== targetItem.id
+      ) {
+        return;
+      }
+
+      const cleanBase = targetItem.name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ');
+      const normalized = normalizeExtractedMetadata(extracted, cleanBase);
+      const edited = manualEditedFieldsRef.current;
+      const nextAutoFields = new Set<MetadataAutoFieldKey>();
+
+      if (normalized.title && !edited.has('title')) {
+        setMetaTitle(normalized.title);
+        nextAutoFields.add('title');
+      }
+      if (normalized.regulationNumber && !edited.has('regulation_number')) {
+        setMetaRegulationNumber(normalized.regulationNumber);
+        nextAutoFields.add('regulation_number');
+      }
+      if (normalized.regulationType && !edited.has('regulation_type')) {
+        setMetaRegulationType(normalized.regulationType);
+        nextAutoFields.add('regulation_type');
+      }
+      if (normalized.bidang && !edited.has('bidang')) {
+        setMetaBidang(normalized.bidang);
+        nextAutoFields.add('bidang');
+      }
+      if (normalized.releaseDate && !edited.has('release_date')) {
+        setMetaReleaseDate(normalized.releaseDate);
+        nextAutoFields.add('release_date');
+      }
+      if (normalized.regulationYear !== null) {
+        setMetaDetectedYear(normalized.regulationYear);
+        nextAutoFields.add('regulation_year');
+      } else {
+        setMetaDetectedYear(null);
+      }
+
+      setAutoExtractedFields(nextAutoFields);
+      setExtractionStatus(normalized.status);
+
+      if (normalized.status === 'success') {
+        setExtractionMessage(
+          'Metadata berhasil terdeteksi otomatis dari naskah PDF. Periksa dan koreksi bila diperlukan sebelum mengunggah.'
+        );
+      } else if (normalized.status === 'partial') {
+        setExtractionMessage(
+          'Sebagian metadata berhasil dideteksi dari naskah PDF. Lengkapi kolom lain yang belum teridentifikasi di bawah.'
+        );
+      } else {
+        setExtractionMessage(
+          'Tidak ada metadata terstruktur yang teridentifikasi dari naskah PDF. Silakan lengkapi kolom di bawah secara manual atau coba Ekstrak Ulang.'
+        );
+      }
+    } catch (err: unknown) {
+      if (
+        controller.signal.aborted ||
+        seq !== extractRequestSeqRef.current ||
+        activeSingleFileIdRef.current !== targetItem.id
+      ) {
+        return;
+      }
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+
+      const invalidFileErr = deteksiGalatValidasiEkstraksiMetadata(err, maxUploadMb);
+      if (invalidFileErr) {
+        setQueuedFiles((prev) => prev.filter((f) => f.id !== targetItem.id));
+        activeSingleFileIdRef.current = null;
+        resetSingleFileMetadata(true);
+        setClientErrors((prev) => [
+          ...prev,
+          `Berkas "${targetItem.name}" ditolak: ${invalidFileErr.deskripsi}`,
+        ]);
+        return;
+      }
+
+      setExtractionStatus('error');
+      setExtractionMessage(pesanGalatEkstraksiMetadata(err));
+    } finally {
+      if (seq === extractRequestSeqRef.current) {
+        setIsExtractingMetadata(false);
+        if (extractAbortControllerRef.current === controller) {
+          extractAbortControllerRef.current = null;
+        }
+      }
+    }
+  };
+
   // Handle files added via input or drag-drop
-  const handleFilesAdded = (rawFiles: File[]) => {
+  const handleFilesAdded = async (rawFiles: File[]) => {
     const newErrors: string[] = [];
     const validItems: QueuedFileItem[] = [];
 
-    rawFiles.forEach((file) => {
+    for (const file of rawFiles) {
       // Validasi Ekstensi PDF di sisi klien
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
       if (!isPdf) {
         newErrors.push(`Berkas "${file.name}" ditolak. Hanya berkas PDF yang diterima.`);
-        return;
+        continue;
       }
 
       const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-      const sizeStr = file.size > 1024 * 1024 ? `${sizeMB} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      const sizeStr =
+        file.size > 1024 * 1024 ? `${sizeMB} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
 
-      // Ditolak di sini, sebelum satu byte pun diunggah: tanpa cek ini berkas
-      // berukuran besar terkirim penuh dulu, baru ditolak backend.
+      // Ditolak di sini, sebelum satu byte pun diunggah
       if (file.size > maxUploadBytes) {
         newErrors.push(
           `Berkas "${file.name}" ditolak. Ukurannya ${sizeStr}, melebihi batas ${maxUploadMb}MB per berkas.`
         );
-        return;
+        continue;
       }
 
       // Berkas 0 byte tidak akan pernah lolos validasi backend (berkas_kosong).
       if (file.size === 0) {
         newErrors.push(`Berkas "${file.name}" ditolak karena kosong (0 byte).`);
-        return;
+        continue;
       }
 
-      const item: QueuedFileItem = {
-        id: `file-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      // Validasi magic bytes %PDF-
+      const headerValid = await periksaHeaderPdf(file);
+      if (!headerValid) {
+        newErrors.push(
+          `Berkas "${file.name}" ditolak. Isi berkas bukan dokumen PDF yang valid (%PDF- tidak ditemukan).`
+        );
+        continue;
+      }
+
+      fileIdCounterRef.current += 1;
+      validItems.push({
+        id: `file-${fileIdCounterRef.current}-${file.size}`,
         file,
         name: file.name,
         size: file.size,
         sizeFormatted: sizeStr,
         hash: null,
         preCheckStatus: 'idle',
-      };
-      validItems.push(item);
-    });
+      });
+    }
 
     if (newErrors.length > 0) {
       setClientErrors((prev) => [...prev, ...newErrors]);
     }
 
     if (validItems.length > 0) {
-      setQueuedFiles((prev) => {
-        const updated = [...prev, ...validItems];
-        // Jika berkas yang ada menjadi tepat 1, otomatis isi saran judul dari nama berkas jika masih kosong
-        if (updated.length === 1 && !metaTitle) {
-          setMetaTitle(updated[0].name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' '));
-        }
-        return updated;
-      });
+      const nextQueue = [...queuedFilesRef.current, ...validItems];
+      queuedFilesRef.current = nextQueue;
+      setQueuedFiles(nextQueue);
 
-      // Otomatis ekstrak metadata bila unggahan 1 berkas
-      if (validItems.length === 1 && queuedFiles.length === 0) {
-        const targetItem = validItems[0];
-        setIsExtractingMetadata(true);
-        setExtractionNote(null);
-        extractMetadataFromPdf(targetItem.file)
-          .then((extracted) => {
-            if (extracted) {
-              if (extracted.title) setMetaTitle(extracted.title);
-              if (extracted.regulation_number) setMetaRegulationNumber(extracted.regulation_number);
-              if (extracted.regulation_type) setMetaRegulationType(extracted.regulation_type);
-              if (extracted.bidang) setMetaBidang(extracted.bidang);
-              if (extracted.release_date) setMetaReleaseDate(extracted.release_date);
-              setExtractionNote('Metadata berhasil terdeteksi otomatis dari naskah PDF.');
-            }
-          })
-          .catch(() => {
-            // Abaikan kesalahan otomatisasi
-          })
-          .finally(() => {
-            setIsExtractingMetadata(false);
-          });
+      if (nextQueue.length === 1) {
+        if (nextQueue[0].id !== activeSingleFileIdRef.current) {
+          void runMetadataExtraction(nextQueue[0], false);
+        }
+      } else {
+        abortActiveExtraction();
+        activeSingleFileIdRef.current = null;
+        resetSingleFileMetadata(true);
       }
 
       // Jalankan pra-cek duplikasi untuk berkas baru
-      validItems.forEach((item) => runPreCheck(item));
+      validItems.forEach((item) => void runPreCheck(item));
     }
   };
 
   const handleRemoveFile = (id: string) => {
-    setQueuedFiles((prev) => prev.filter((f) => f.id !== id));
+    const nextQueue = queuedFilesRef.current.filter((f) => f.id !== id);
+    queuedFilesRef.current = nextQueue;
+    setQueuedFiles(nextQueue);
+
+    if (nextQueue.length === 1) {
+      if (nextQueue[0].id !== activeSingleFileIdRef.current) {
+        void runMetadataExtraction(nextQueue[0], false);
+      }
+    } else {
+      abortActiveExtraction();
+      activeSingleFileIdRef.current = null;
+      resetSingleFileMetadata(true);
+    }
   };
 
   const handleClearAllFiles = () => {
+    abortActiveExtraction();
+    activeSingleFileIdRef.current = null;
+    queuedFilesRef.current = [];
     setQueuedFiles([]);
     setClientErrors([]);
-    setExtractionNote(null);
-    setIsExtractingMetadata(false);
+    resetSingleFileMetadata(true);
   };
 
   const handleLoadSampleFiles = () => {
@@ -316,13 +510,22 @@ export default function UploadTab() {
       new File(['%PDF-1.4 dummy 2'], 'SEOJK_No_08_SEOJK03_2024_Pedoman_AI.pdf', { type: 'application/pdf' }),
       new File(['%PDF-1.4 dummy 3'], 'POJK_No_03_POJK03_2024_Duplikat.pdf', { type: 'application/pdf' }),
     ];
-    handleFilesAdded(dummyFiles);
+    void handleFilesAdded(dummyFiles);
   };
 
   // Eksekusi Unggah Berkas: 1 request per berkas, paralel maksimal 2
   const handleStartUpload = async () => {
-    if (queuedFiles.length === 0 || !documentRole) return;
+    if (
+      queuedFiles.length === 0 ||
+      !documentRole ||
+      isExtractingMetadata ||
+      isUploading ||
+      isSubmittingUploadRef.current
+    ) {
+      return;
+    }
 
+    isSubmittingUploadRef.current = true;
     setIsUploading(true);
     setUploadStep(2);
     setCompletedCount(0);
@@ -521,20 +724,20 @@ export default function UploadTab() {
     const workers = Array.from({ length: Math.min(concurrency, itemsToUpload.length) }, () => worker());
     await Promise.all(workers);
 
+    isSubmittingUploadRef.current = false;
     setIsUploading(false);
     setHistoryRefreshTrigger((prev) => prev + 1);
   };
 
   const handleResetForm = () => {
+    abortActiveExtraction();
+    activeSingleFileIdRef.current = null;
+    queuedFilesRef.current = [];
     setQueuedFiles([]);
     setClientErrors([]);
     setDocumentRole(null);
-    setExtractionNote(null);
-    setIsExtractingMetadata(false);
-    setMetaTitle('');
-    setMetaRegulationNumber('');
-    setMetaBidang('');
-    setMetaReleaseDate('');
+    setCategoryId('');
+    resetSingleFileMetadata(true);
     setUploadStep(1);
     setCompletedCount(0);
     setUploadProgress(0);
@@ -548,7 +751,11 @@ export default function UploadTab() {
           regulation_number: metaRegulationNumber || 'POJK-1-2026',
           regulation_type: metaRegulationType || 'POJK',
           bidang: metaBidang || 'Perbankan',
-          year: metaReleaseDate ? metaReleaseDate.substring(0, 4) : '2026',
+          year: metaReleaseDate
+            ? metaReleaseDate.substring(0, 4)
+            : metaDetectedYear
+            ? String(metaDetectedYear)
+            : '2026',
         }
       : null;
 
@@ -769,8 +976,8 @@ export default function UploadTab() {
               {/* 3. DAFTAR BERKAS TERPILIH & PRA-CEK DUPLIKASI */}
               {queuedFiles.length > 0 ? (
                 <div>
-                  <div className="flex justify-between items-center mb-2.5">
-                    <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap justify-between items-center gap-2 mb-2.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <label className="text-xs font-bold text-gray-900 uppercase tracking-wider">
                         Berkas Terpilih ({queuedFiles.length})
                       </label>
@@ -780,7 +987,7 @@ export default function UploadTab() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-xs font-semibold text-red-700 hover:text-red-800 transition-colors"
+                        className="text-xs font-semibold text-red-700 hover:text-red-800 transition-colors cursor-pointer"
                       >
                         + Tambah Berkas
                       </button>
@@ -788,7 +995,7 @@ export default function UploadTab() {
                       <button
                         type="button"
                         onClick={handleClearAllFiles}
-                        className="text-xs font-medium text-gray-500 hover:text-red-600 transition-colors"
+                        className="text-xs font-medium text-gray-500 hover:text-red-600 transition-colors cursor-pointer"
                       >
                         Hapus Semua
                       </button>
@@ -797,8 +1004,8 @@ export default function UploadTab() {
 
                   <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-72 overflow-y-auto bg-gray-50/40">
                     {queuedFiles.map((item) => (
-                      <div key={item.id} className="p-3.5 bg-white flex items-center justify-between hover:bg-gray-50/80 transition-colors">
-                        <div className="flex items-center space-x-3 min-w-0 pr-4">
+                      <div key={item.id} className="p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-gray-50/80 transition-colors">
+                        <div className="flex items-center space-x-3 min-w-0 sm:pr-4">
                           <div className="w-9 h-9 rounded-lg bg-red-50 text-red-700 border border-red-100 flex items-center justify-center shrink-0">
                             <FileText size={18} />
                           </div>
@@ -884,18 +1091,28 @@ export default function UploadTab() {
                   ? 'bg-white border-gray-200' 
                   : 'bg-gray-50/70 border-gray-200 opacity-90'
               }`}>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-bold text-gray-900 uppercase tracking-wider flex items-center">
-                    Metadata Dokumen 
-                    <span className="ml-2 text-xs font-normal text-gray-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="text-xs font-bold text-gray-900 uppercase tracking-wider flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>Metadata Dokumen</span>
+                    <span className="text-xs font-normal normal-case text-gray-500">
                       (Hanya dapat diisi manual jika mengunggah tepat 1 berkas)
                     </span>
                   </label>
-                  {queuedFiles.length > 1 && (
-                    <span className="text-xs font-semibold text-gray-600 bg-gray-200/80 px-2 py-0.5 rounded">
-                      Form Dinonaktifkan ({queuedFiles.length} berkas)
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {queuedFiles.length === 1 && metaDetectedYear !== null && (
+                      <span
+                        data-testid="upload-detected-year-badge"
+                        className="text-[11px] font-semibold text-gray-700 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded"
+                      >
+                        Tahun terdeteksi: {metaDetectedYear}
+                      </span>
+                    )}
+                    {queuedFiles.length > 1 && (
+                      <span className="text-xs font-semibold text-gray-600 bg-gray-200/80 px-2 py-0.5 rounded">
+                        Form Dinonaktifkan ({queuedFiles.length} berkas)
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {queuedFiles.length > 1 ? (
@@ -916,106 +1133,247 @@ export default function UploadTab() {
                 )}
 
                 {isExtractingMetadata && (
-                  <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg text-xs text-blue-800 flex items-center mb-3">
+                  <div
+                    role="status"
+                    data-testid="upload-extraction-loading"
+                    className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg text-xs text-blue-800 flex items-center mb-3"
+                  >
                     <Loader2 size={15} className="animate-spin text-blue-600 mr-2 shrink-0" />
                     <span>Mengekstrak metadata dokumen PDF secara otomatis...</span>
                   </div>
                 )}
 
-                {!isExtractingMetadata && extractionNote && (
-                  <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-xs text-emerald-800 flex items-center mb-3">
-                    <CheckCircle2 size={15} className="text-emerald-600 mr-2 shrink-0" />
-                    <span>{extractionNote} Anda dapat memeriksa atau melengkapinya di bawah.</span>
+                {!isExtractingMetadata && extractionStatus && extractionMessage && (
+                  <div
+                    role={extractionStatus === 'error' ? 'alert' : 'status'}
+                    data-testid="upload-extraction-banner"
+                    data-status={extractionStatus}
+                    className={`p-3 rounded-lg text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 border ${
+                      extractionStatus === 'success'
+                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                        : extractionStatus === 'partial'
+                        ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                        : extractionStatus === 'error'
+                        ? 'bg-red-50 border-red-200 text-red-900'
+                        : 'bg-gray-50 border-gray-200 text-gray-800'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      {extractionStatus === 'success' ? (
+                        <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                      ) : extractionStatus === 'partial' ? (
+                        <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                      ) : extractionStatus === 'error' ? (
+                        <AlertCircle size={15} className="text-red-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Info size={15} className="text-gray-500 shrink-0 mt-0.5" />
+                      )}
+                      <span className="leading-relaxed">{extractionMessage}</span>
+                    </div>
+                    {queuedFiles.length === 1 && (
+                      <button
+                        id="btn-reextract-upload-metadata"
+                        type="button"
+                        onClick={() => void runMetadataExtraction(queuedFiles[0], true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-current/20 bg-white/80 hover:bg-white text-[11px] font-semibold shrink-0 self-start sm:self-auto cursor-pointer transition-colors"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Ekstrak Ulang</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Judul Dokumen */}
-                  <div className="md:col-span-2">
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Judul Dokumen
-                    </label>
-                    <input
-                      id="input-meta-title"
-                      type="text"
-                      disabled={queuedFiles.length !== 1}
-                      value={metaTitle}
-                      onChange={(e) => setMetaTitle(e.target.value)}
-                      placeholder="Contoh: Penerapan Manajemen Risiko dalam Penggunaan Teknologi Informasi"
-                      className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
-                    />
-                  </div>
+                {(() => {
+                  const hasSingleFile = queuedFiles.length === 1;
+                  const titleBadge = getMetadataFieldBadgeInfo(
+                    'title',
+                    autoExtractedFields,
+                    manualEditedFields,
+                    hasSingleFile
+                  );
+                  const regNumBadge = getMetadataFieldBadgeInfo(
+                    'regulation_number',
+                    autoExtractedFields,
+                    manualEditedFields,
+                    hasSingleFile
+                  );
+                  const regTypeBadge = getMetadataFieldBadgeInfo(
+                    'regulation_type',
+                    autoExtractedFields,
+                    manualEditedFields,
+                    hasSingleFile
+                  );
+                  const bidangBadge = getMetadataFieldBadgeInfo(
+                    'bidang',
+                    autoExtractedFields,
+                    manualEditedFields,
+                    hasSingleFile
+                  );
+                  const releaseDateBadge = getMetadataFieldBadgeInfo(
+                    'release_date',
+                    autoExtractedFields,
+                    manualEditedFields,
+                    hasSingleFile
+                  );
+                  const hasKnownRegType =
+                    metaRegulationType === '' ||
+                    metaRegulationType === 'Internal' ||
+                    REGULATION_TYPE_OPTIONS.some((opt) => opt.value === metaRegulationType);
 
-                  {/* Nomor Regulasi */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Nomor Regulasi
-                    </label>
-                    <input
-                      id="input-meta-reg-num"
-                      type="text"
-                      disabled={queuedFiles.length !== 1}
-                      value={metaRegulationNumber}
-                      onChange={(e) => setMetaRegulationNumber(e.target.value)}
-                      placeholder="Contoh: POJK-12-2024 atau PP-24-2005"
-                      className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
-                    />
-                  </div>
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Judul Dokumen */}
+                      <div className="md:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                          <label htmlFor="input-meta-title" className="block text-xs font-semibold text-gray-700">
+                            Judul Dokumen
+                          </label>
+                          {titleBadge && (
+                            <span
+                              data-testid="badge-meta-title"
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${titleBadge.className}`}
+                            >
+                              {titleBadge.label}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          id="input-meta-title"
+                          type="text"
+                          disabled={!hasSingleFile}
+                          value={metaTitle}
+                          onChange={(e) => handleManualFieldChange('title', setMetaTitle, e.target.value)}
+                          placeholder="Contoh: Penerapan Manajemen Risiko dalam Penggunaan Teknologi Informasi"
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
+                        />
+                      </div>
 
-                  {/* Jenis Regulasi */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Jenis Regulasi
-                    </label>
-                    <select
-                      id="select-meta-reg-type"
-                      disabled={queuedFiles.length !== 1}
-                      value={metaRegulationType}
-                      onChange={(e) => setMetaRegulationType(e.target.value)}
-                      className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 bg-white"
-                    >
-                      <option value="POJK">POJK (Peraturan Otoritas Jasa Keuangan)</option>
-                      <option value="SEOJK">SEOJK (Surat Edaran OJK)</option>
-                      <option value="UU">UU (Undang-Undang)</option>
-                      <option value="PP">PP (Peraturan Pemerintah)</option>
-                      <option value="Perpres">Perpres (Peraturan Presiden)</option>
-                      <option value="Permen">Permen (Peraturan Menteri)</option>
-                      <option value="PBI">PBI (Peraturan Bank Indonesia)</option>
-                      <option value="Internal">Internal / Kajian Lainnya</option>
-                    </select>
-                  </div>
+                      {/* Nomor Regulasi */}
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                          <label htmlFor="input-meta-reg-num" className="block text-xs font-semibold text-gray-700">
+                            Nomor Regulasi
+                          </label>
+                          {regNumBadge && (
+                            <span
+                              data-testid="badge-meta-regulation-number"
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${regNumBadge.className}`}
+                            >
+                              {regNumBadge.label}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          id="input-meta-reg-num"
+                          type="text"
+                          disabled={!hasSingleFile}
+                          value={metaRegulationNumber}
+                          onChange={(e) =>
+                            handleManualFieldChange('regulation_number', setMetaRegulationNumber, e.target.value)
+                          }
+                          placeholder="Contoh: POJK-12-2024 atau PP-24-2005"
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
+                        />
+                      </div>
 
-                  {/* Bidang / Sektor */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Bidang / Sektor
-                    </label>
-                    <input
-                      id="input-meta-bidang"
-                      type="text"
-                      disabled={queuedFiles.length !== 1}
-                      value={metaBidang}
-                      onChange={(e) => setMetaBidang(e.target.value)}
-                      placeholder="Contoh: Perbankan, Pasar Modal, Fintech"
-                      className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
-                    />
-                  </div>
+                      {/* Jenis Regulasi */}
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                          <label htmlFor="select-meta-reg-type" className="block text-xs font-semibold text-gray-700">
+                            Jenis Regulasi
+                          </label>
+                          {regTypeBadge && (
+                            <span
+                              data-testid="badge-meta-regulation-type"
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${regTypeBadge.className}`}
+                            >
+                              {regTypeBadge.label}
+                            </span>
+                          )}
+                        </div>
+                        <select
+                          id="select-meta-reg-type"
+                          disabled={!hasSingleFile}
+                          value={metaRegulationType}
+                          onChange={(e) =>
+                            handleManualFieldChange('regulation_type', setMetaRegulationType, e.target.value)
+                          }
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 bg-white"
+                        >
+                          <option value="">-- Pilih / Belum Teridentifikasi --</option>
+                          {REGULATION_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                          <option value="Internal">Internal / Kajian Lainnya</option>
+                          {!hasKnownRegType && (
+                            <option value={metaRegulationType}>{metaRegulationType}</option>
+                          )}
+                        </select>
+                      </div>
 
-                  {/* Tanggal Terbit */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Tanggal Terbit
-                    </label>
-                    <input
-                      id="input-meta-release-date"
-                      type="date"
-                      disabled={queuedFiles.length !== 1}
-                      value={metaReleaseDate}
-                      onChange={(e) => setMetaReleaseDate(e.target.value)}
-                      className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 bg-white"
-                    />
-                  </div>
-                </div>
+                      {/* Bidang / Sektor */}
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                          <label htmlFor="input-meta-bidang" className="block text-xs font-semibold text-gray-700">
+                            Bidang / Sektor
+                          </label>
+                          {bidangBadge && (
+                            <span
+                              data-testid="badge-meta-bidang"
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${bidangBadge.className}`}
+                            >
+                              {bidangBadge.label}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          id="input-meta-bidang"
+                          type="text"
+                          disabled={!hasSingleFile}
+                          value={metaBidang}
+                          onChange={(e) => handleManualFieldChange('bidang', setMetaBidang, e.target.value)}
+                          placeholder="Contoh: Perbankan, Pasar Modal, Fintech"
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
+                        />
+                      </div>
+
+                      {/* Tanggal Terbit */}
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                          <label htmlFor="input-meta-release-date" className="block text-xs font-semibold text-gray-700">
+                            Tanggal Terbit
+                          </label>
+                          {releaseDateBadge && (
+                            <span
+                              data-testid="badge-meta-release-date"
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${releaseDateBadge.className}`}
+                            >
+                              {releaseDateBadge.label}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          id="input-meta-release-date"
+                          type="date"
+                          disabled={!hasSingleFile}
+                          value={metaReleaseDate}
+                          onChange={(e) =>
+                            handleManualFieldChange('release_date', setMetaReleaseDate, e.target.value)
+                          }
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 bg-white"
+                        />
+                        {hasSingleFile && metaDetectedYear !== null && !metaReleaseDate && (
+                          <p className="mt-1 text-[11px] text-gray-500">
+                            Tahun regulasi {metaDetectedYear} terdeteksi; tanggal terbit spesifik tidak tertera di naskah.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* 5. KATEGORI TARGET KNOWLEDGE BASE */}
@@ -1070,7 +1428,7 @@ export default function UploadTab() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="text-xs text-gray-500">
                     {queuedFiles.length > 0
                       ? `${queuedFiles.length} berkas PDF siap diunggah.`
@@ -1081,9 +1439,9 @@ export default function UploadTab() {
                     id="btn-submit-upload"
                     type="button"
                     onClick={handleStartUpload}
-                    disabled={queuedFiles.length === 0 || !documentRole || isUploading}
-                    className={`font-semibold px-6 py-2.5 rounded-lg flex items-center transition-all shadow-sm ${
-                      queuedFiles.length === 0 || !documentRole || isUploading
+                    disabled={queuedFiles.length === 0 || !documentRole || isExtractingMetadata || isUploading}
+                    className={`font-semibold px-6 py-2.5 rounded-lg flex items-center justify-center transition-all shadow-sm ${
+                      queuedFiles.length === 0 || !documentRole || isExtractingMetadata || isUploading
                         ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
                         : 'bg-red-700 hover:bg-red-800 text-white cursor-pointer active:scale-95'
                     }`}
@@ -1092,6 +1450,11 @@ export default function UploadTab() {
                       <>
                         <Loader2 size={18} className="mr-2 animate-spin text-white" />
                         Mengunggah ({completedCount}/{queuedFiles.length})...
+                      </>
+                    ) : isExtractingMetadata ? (
+                      <>
+                        <Loader2 size={18} className="mr-2 animate-spin text-gray-400" />
+                        Mengekstrak Metadata...
                       </>
                     ) : (
                       <>
@@ -1317,7 +1680,7 @@ export default function UploadTab() {
                       <td className="py-3.5 px-4 text-right">
                         {item.uploadStatus === 'success' && item.uploadResult?.document_id && (
                           <Link
-                            to={`/documents/${item.uploadResult.document_id}`}
+                            to={`/knowledge/detail/${item.uploadResult.document_id}`}
                             className="inline-flex items-center text-xs font-semibold text-red-700 hover:text-red-800 underline underline-offset-2"
                           >
                             Buka Dokumen #{item.uploadResult.document_id}
@@ -1326,7 +1689,7 @@ export default function UploadTab() {
                         )}
                         {item.uploadStatus === 'duplicate' && item.uploadResult?.duplicate_of_document_id && (
                           <Link
-                            to={`/documents/${item.uploadResult.duplicate_of_document_id}`}
+                            to={`/knowledge/detail/${item.uploadResult.duplicate_of_document_id}`}
                             className="inline-flex items-center text-xs font-semibold text-amber-700 hover:text-amber-800 underline underline-offset-2"
                           >
                             Buka Pembanding #{item.uploadResult.duplicate_of_document_id}
