@@ -407,3 +407,63 @@ def tanggapan_susun(
         md.parent.mkdir(parents=True, exist_ok=True)
         md.write_text(render_markdown(rep), encoding="utf-8")
         console.print(f"[green]✓[/] {md}")
+
+
+@tanggapan_app.command("lembar")
+def tanggapan_lembar(
+    draft: list[str] = typer.Argument(..., help="doc_id katalog (mis. be-2028) atau path PDF; boleh banyak"),
+    keluaran: Path = typer.Option(Path("data/export/validasi_pov"), "--keluaran", "-o",
+                                  help="Folder lembar .xlsx (satu per draft)"),
+    sampel_tidak: int = typer.Option(10, "--sampel-tidak", min=0,
+                                     help="Sampel pasal TIDAK ditandai per draft (untuk mengukur recall)"),
+    seed: int = typer.Option(42, "--seed"),
+    profil: Optional[str] = typer.Option(None, "--profil", "-p"),
+    tanpa_harmonisasi: bool = typer.Option(False, "--tanpa-harmonisasi"),
+    aturan: Path = typer.Option("config/harmonisasi.yaml", "--aturan"),
+    pov: Path = typer.Option("config/pov.yaml", "--pov"),
+    config: Path = CONFIG_OPT,
+) -> None:
+    """Lembar validasi BUTA untuk pilot user (M4): pilot menilai pasal tanpa melihat label sistem."""
+    import re as _re
+    import sqlite3
+
+    from hero.harmonisasi.engine import draft_from_catalog, draft_from_pdf, harmonise, load_config
+    from hero.tanggapan.pov import load_profiles, pilih_profil, susun_tanggapan
+    from hero.tanggapan.validasi import susun_rencana, tulis_lembar
+
+    settings = load_settings(config)
+    prof = pilih_profil(load_profiles(pov), profil)
+    cfg = load_config(aturan)
+    with sqlite3.connect(settings.catalog_db, timeout=60) as conn:
+        conn.row_factory = sqlite3.Row
+        for x in draft:
+            d = draft_from_pdf(Path(x), settings) if Path(x).is_file() else draft_from_catalog(conn, x)
+            h = None if tanpa_harmonisasi else harmonise(conn, d, cfg).to_dict()
+            rep = susun_tanggapan(d.judul, d.articles, prof, h, sertakan_tidak_berdampak=True)
+            r = susun_rencana(rep, sampel_tidak=sampel_tidak, seed=seed)
+            nama = _re.sub(r"[^\w.-]+", "_", Path(x).stem if Path(x).is_file() else x)[:60]
+            p = tulis_lembar(r, keluaran / f"validasi_pov_{nama}.xlsx")
+            ditandai = len(r.baris) - r.tidak_ditandai_sampel
+            console.print(f"[green]✓[/] {p} · {ditandai} pasal ditandai + {r.tidak_ditandai_sampel} "
+                          f"sampel dari {r.tidak_ditandai_total} tak ditandai")
+    console.print("[dim]Lembar memuat kutipan draft (internal/NDA): kirim hanya lewat kanal yang disetujui.[/]")
+
+
+@tanggapan_app.command("nilai")
+def tanggapan_nilai(
+    lembar: list[Path] = typer.Argument(..., help="Lembar validasi yang sudah diisi pilot user"),
+    md: Path = typer.Option(None, "--md", help="Simpan laporan Markdown"),
+    out: Path = typer.Option(None, "--out", "-o", help="Simpan ringkasan JSON"),
+) -> None:
+    """Presisi/recall 'pasal berdampak' & 'wajib ditanggapi' dari isian pilot user."""
+    from hero.tanggapan.validasi import laporan_markdown, nilai_lembar
+
+    h = nilai_lembar(lembar)
+    teks = laporan_markdown(h)
+    console.print(teks)
+    if md:
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text(teks, encoding="utf-8")
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(h.ringkas(), ensure_ascii=False, indent=1), encoding="utf-8")

@@ -4,6 +4,8 @@
 
 Keluaran di bawah **disusun otomatis (mode Deterministik, tanpa layanan AI)** dari teks draft, profil PoV `config/pov.yaml`, dan hasil harmonisasi. Statusnya **Draft**: analis wajib menelaah dan menyunting sebelum dikirim. Profil PoV dan template surat masih menunggu validasi pilot user (#29) dan contoh surat tanggapan resmi DPEA (#27).
 
+**Validasi pilot user (M4):** `hero tanggapan lembar <doc_id…>` membuat lembar penilaian *buta* (semua pasal yang ditandai + sampel pasal tak ditandai); `hero tanggapan nilai <lembar…>` menghitung presisi/recall dan topik yang paling sering salah. Langkah di server: `RUNBOOK_SERVER_FASE3_4.md` §9.
+
 Ulangi untuk draft mana pun: `hero tanggapan susun <doc_id|berkas.pdf> --md draft.md -o draft.json` atau `POST /tanggapan/{document_id}` di layanan analisa.
 
 | Draft uji | Pasal | Berdampak (tinggi/sedang/rendah) | Wajib ditanggapi | Waktu |
