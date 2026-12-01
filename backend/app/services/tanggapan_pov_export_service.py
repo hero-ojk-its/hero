@@ -6,6 +6,7 @@ Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) dan m
 Catatan Dinas; format final menyusul setelah divalidasi pilot user (#29).
 Sumber isi: `surat` pada laporan tanggapan layanan analisa (pipeline/hero/tanggapan/pov.py, `_surat`) yang
 SUDAH disaring gerbang. Teks bebas dari pipeline (pembuka, isi, narasi, usulan) tidak diubah isinya.
+Tanggapan analis per pasal (`sudah`) menggantikan usulan sistem pasal yang diisi (lihat build_tanggapan_pov_data).
 """
 import re
 import urllib.parse
@@ -13,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.config import settings
 from app.models.document import Document
+from app.schemas.catatan_dinas import _sanitize_string
 from app.schemas.tanggapan import TanggapanPovEksporIn
 from app.services.catatan_dinas_export_service import (
     ButirItem,
@@ -35,6 +37,10 @@ AWALAN_HAL = "tanggapan atas "
 JUDUL_BUTIR_POKOK = "pokok tanggapan"
 PEMBUKA_CADANGAN = "Bersama ini kami sampaikan tanggapan sebagai berikut:"
 PENUTUP_CADANGAN = "Demikian kami sampaikan, atas perhatian Bapak/Ibu kami ucapkan terima kasih."
+
+_SPASI = re.compile(r"\s+")
+_KATA_BERISI = re.compile(r"\w{3,}")
+_BARIS_BARU = re.compile(r"\r\n|\r|\n")
 
 
 def _teks(val: Any) -> str:
@@ -69,12 +75,70 @@ def _nama_pasal(val: Any, idx: int) -> str:
     return nama
 
 
-def _kelompok_pasal(daftar: List[Any]) -> List[PasalGroupItem]:
+def kunci_pasal(pasal: Any) -> str:
+    """
+    Kunci pencocokan pasal, setara `_kunci()` pipeline (pipeline/hero/tanggapan/pov.py): spasi dirapatkan,
+    awalan "Pasal " dibuang tanpa peduli huruf besar, lalu huruf besar semua. "Pasal 5", "pasal  5", "5" -> "5".
+    """
+    return re.sub(r"^pasal\s+", "", _SPASI.sub(" ", _teks(pasal)).strip(), flags=re.IGNORECASE).upper()
+
+
+def tanggapan_analis_terisi(teks: Any) -> bool:
+    """Aturan sama dengan `periksa_kelengkapan()` pipeline: memuat minimal satu kata >= 3 karakter alfanumerik."""
+    return isinstance(teks, str) and bool(_KATA_BERISI.search(teks))
+
+
+def _bersihkan_tanggapan_analis(teks: str) -> str:
+    """
+    Isi teks analis tidak diubah: hanya strip, buang karakter kontrol yang tidak valid di DOCX/PDF, dan baris
+    baru diganti spasi (paragraf pasal di PDF tidak merender baris baru, jadi DOCX dan PDF dibuat sama).
+    """
+    return _BARIS_BARU.sub(" ", _sanitize_string(teks) or "").strip()
+
+
+def peta_tanggapan_analis(sudah: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """`sudah` (pasal -> teks) menjadi {kunci_pasal: teks bersih}, hanya teks yang terisi. Kunci kembar: yang terakhir dipakai (sama dengan pipeline)."""
+    hasil: Dict[str, str] = {}
+    for pasal, teks in (sudah or {}).items():
+        if not tanggapan_analis_terisi(teks):
+            continue
+        bersih = _bersihkan_tanggapan_analis(teks)
+        kunci = kunci_pasal(pasal)
+        if bersih and kunci:
+            hasil[kunci] = bersih
+    return hasil
+
+
+def _pasal_tambahan_analis(
+    daftar_surat: List[Any], pasal_berdampak: Any, tanggapan: Dict[str, str]
+) -> List[Dict[str, Any]]:
+    """
+    Pasal berdampak (mis. tidak wajib) yang diisi analis tetapi tidak ada di daftar pasal surat, urut sesuai
+    laporan. Hanya `pasal` dan `narasi` yang dipakai; usulan sistem diganti teks analis di _kelompok_pasal.
+    """
+    if not tanggapan or not isinstance(pasal_berdampak, list):
+        return []
+    sudah_ada = {kunci_pasal(ps.get("pasal")) for ps in daftar_surat if isinstance(ps, dict)}
+    tambahan: List[Dict[str, Any]] = []
+    for ps in pasal_berdampak:
+        if not isinstance(ps, dict):
+            continue
+        kunci = kunci_pasal(ps.get("pasal"))
+        if kunci and kunci in tanggapan and kunci not in sudah_ada:
+            sudah_ada.add(kunci)
+            tambahan.append({"pasal": ps.get("pasal"), "narasi": ps.get("narasi")})
+    return tambahan
+
+
+def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = None) -> List[PasalGroupItem]:
     """
     Satu PasalGroupItem per pasal: "a. Pasal N" + narasi + usulan (+ "(temuan harmonisasi: …)").
     Narasi pipeline umumnya diawali nama pasal ("Pasal 5 mengatur …"), maka label huruf cukup
     diletakkan di depannya agar nama pasal tidak tertulis dua kali.
+    Bila analis mengisi tanggapan pasal itu (`tanggapan`, hasil peta_tanggapan_analis), teks analis
+    MENGGANTIKAN usulan sistem; pasal yang tidak diisi tetap memakai usulan sistem.
     """
+    tanggapan = tanggapan or {}
     hasil: List[PasalGroupItem] = []
     pasal_valid = [ps for ps in daftar if isinstance(ps, dict)]
     for idx, ps in enumerate(pasal_valid):
@@ -83,7 +147,8 @@ def _kelompok_pasal(daftar: List[Any]) -> List[PasalGroupItem]:
         label = f"{huruf} {nama}"
 
         narasi = _teks(ps.get("narasi"))
-        bagian = [t for t in (narasi, _teks(ps.get("usulan"))) if t.strip()]
+        usulan = tanggapan.get(kunci_pasal(ps.get("pasal"))) or _teks(ps.get("usulan"))
+        bagian = [t for t in (narasi, usulan) if t.strip()]
         temuan = _teks(ps.get("temuan")).strip()
         if temuan:
             bagian.append(f"(temuan harmonisasi: {temuan})")
@@ -111,9 +176,18 @@ def build_tanggapan_pov_data(
     doc: Document,
     payload: TanggapanPovEksporIn,
     laporan: Dict[str, Any],
+    sudah: Optional[Dict[str, Any]] = None,
 ) -> CatatanDinasData:
-    """Menyusun struktur antara Catatan Dinas dari `surat` laporan tanggapan (tersaring) dan isian form."""
+    """
+    Menyusun struktur antara Catatan Dinas dari `surat` laporan tanggapan (tersaring) dan isian form.
+
+    `sudah` = tanggapan analis per pasal yang SAMA dengan yang diteruskan ke layanan analisa (body, atau
+    versi tersimpan). Pada butir "Pokok Tanggapan", teks analis yang terisi menggantikan usulan sistem pasal
+    itu; pasal berdampak yang diisi analis tetapi tidak ada di daftar pasal surat ditambahkan setelahnya.
+    Kunci yang tidak cocok dengan pasal mana pun diabaikan.
+    """
     surat = laporan.get("surat") if isinstance(laporan.get("surat"), dict) else {}
+    tanggapan = peta_tanggapan_analis(sudah)
     judul_dokumen = doc.title or f"Dokumen #{doc.id}"
 
     yth = payload.yth or _teks(surat.get("kepada")).strip() or settings.cd_default_yth
@@ -136,15 +210,22 @@ def build_tanggapan_pov_data(
 
     butir_list: List[ButirItem] = []
     butir_valid = [b for b in (surat.get("butir") or []) if isinstance(b, dict)]
+    # Butir penampung pasal tambahan analis: "Pokok Tanggapan", atau butir pertama yang memiliki daftar pasal.
+    butir_pokok = next(
+        (b for b in butir_valid if isinstance(b.get("pasal"), list) and _teks(b.get("judul")).strip().lower() == JUDUL_BUTIR_POKOK),
+        next((b for b in butir_valid if isinstance(b.get("pasal"), list)), None),
+    )
     for idx, b in enumerate(butir_valid):
         nomor = b.get("nomor") if isinstance(b.get("nomor"), int) and not isinstance(b.get("nomor"), bool) else idx + 1
         daftar_pasal = b.get("pasal") if isinstance(b.get("pasal"), list) else None
+        if daftar_pasal is not None and b is butir_pokok:
+            daftar_pasal = daftar_pasal + _pasal_tambahan_analis(daftar_pasal, laporan.get("pasal_berdampak"), tanggapan)
         butir_list.append(
             ButirItem(
                 nomor=nomor,
                 judul_butir=_teks(b.get("judul")),
                 paragraf_utama=_teks(b.get("isi")),
-                pasal_groups=_kelompok_pasal(daftar_pasal) if daftar_pasal is not None else None,
+                pasal_groups=_kelompok_pasal(daftar_pasal, tanggapan) if daftar_pasal is not None else None,
             )
         )
 
@@ -187,12 +268,13 @@ def export_tanggapan_pov(
     payload: TanggapanPovEksporIn,
     laporan: Dict[str, Any],
     profil: Optional[str],
+    sudah: Optional[Dict[str, Any]] = None,
 ) -> Tuple[bytes, str, Dict[str, str], int]:
     """
-    Merender laporan tanggapan tersaring ke DOCX/PDF.
+    Merender laporan tanggapan tersaring ke DOCX/PDF. `sudah`: lihat build_tanggapan_pov_data.
     Returns: (content_bytes, media_type, headers, jumlah_pasal)
     """
-    data = build_tanggapan_pov_data(doc, payload, laporan)
+    data = build_tanggapan_pov_data(doc, payload, laporan, sudah)
 
     fmt = (payload.format or "docx").lower().strip()
     if fmt == "docx":
