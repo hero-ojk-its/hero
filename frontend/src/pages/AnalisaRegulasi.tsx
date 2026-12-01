@@ -5,6 +5,7 @@ import {
   FileText,
   Sparkles,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Clock,
   ArrowRight,
@@ -14,6 +15,7 @@ import {
   RotateCcw,
   Trash2,
   Loader2,
+  Info,
   X
 } from 'lucide-react';
 
@@ -30,19 +32,25 @@ import {
   periksaHeaderPdf,
   pesanErrorDariKodeBerkas,
   deteksiGalatValidasiEkstraksiMetadata,
+  pesanGalatEkstraksiMetadata,
   pesanGalatUnggahDraf,
+  normalizeExtractedMetadata,
+  REGULATION_TYPE_OPTIONS,
+  getMetadataFieldBadgeInfo,
 } from '../lib/analisaApi';
 import type {
   DocumentStatusResponse,
   DraftUploadMetadata,
   MlHealthResponse,
   UploadProgressEvent,
-  PesanErrorUnggah
+  PesanErrorUnggah,
+  MetadataAutoFieldKey,
+  MetadataExtractionStatus,
 } from '../lib/analisaApi';
 import { potongJudul } from '../lib/kemiripanApi';
 import { usePolling } from '../lib/usePolling';
 import { ErrorState } from '../components/ErrorState';
-import { ApiError } from '../lib/api';
+import { ApiError, isApiConfigured } from '../lib/api';
 import {
   getAppKonfigurasi,
   resolveMaxUploadMb,
@@ -80,21 +88,31 @@ export default function AnalisaRegulasi() {
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // 3. State Metadata Draf Baru
+  // 3. State Metadata Draf Baru (Mulai kosong — tidak mengisi default menyesatkan sebelum ekstraksi)
   const [title, setTitle] = useState<string>('');
   const [regulationNumber, setRegulationNumber] = useState<string>('');
-  const [regulationType, setRegulationType] = useState<string>('POJK');
+  const [regulationType, setRegulationType] = useState<string>('');
   const [bidang, setBidang] = useState<string>('');
-  const [releaseDate, setReleaseDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
+  const [releaseDate, setReleaseDate] = useState<string>('');
+  const [detectedYear, setDetectedYear] = useState<number | null>(null);
   // Klasifikasi akses dokumen: default 'publik' untuk analisa terbuka
   const [accessClassification, setAccessClassification] = useState<'publik' | 'non_publik'>('publik');
   const [isExtractingMetadata, setIsExtractingMetadata] = useState<boolean>(false);
   const [extractionNote, setExtractionNote] = useState<{
     text: string;
-    type: 'success' | 'partial' | 'info';
+    type: MetadataExtractionStatus;
   } | null>(null);
+  const [autoExtractedFields, setAutoExtractedFields] = useState<Set<MetadataAutoFieldKey>>(
+    () => new Set()
+  );
+  const [manualEditedFields, setManualEditedFields] = useState<Set<MetadataAutoFieldKey>>(
+    () => new Set()
+  );
+  const extractAbortControllerRef = useRef<AbortController | null>(null);
+  const extractRequestSeqRef = useRef<number>(0);
+  const activeFileRef = useRef<File | null>(null);
+  const manualEditedFieldsRef = useRef<Set<MetadataAutoFieldKey>>(new Set());
+  const isSubmittingRef = useRef<boolean>(false);
 
   // 4. State Layanan ML & Eksekusi Upload
   const [appConfig, setAppConfig] = useState<KonfigurasiResponse | null>(null);
@@ -213,6 +231,9 @@ export default function AnalisaRegulasi() {
       documentPollingRef.current.stop();
       if (uploadAbortControllerRef.current) {
         uploadAbortControllerRef.current.abort('Komponen AnalisaRegulasi dilepas (unmount).');
+      }
+      if (extractAbortControllerRef.current) {
+        extractAbortControllerRef.current.abort('Komponen AnalisaRegulasi dilepas (unmount).');
       }
     };
   }, []);
@@ -371,16 +392,175 @@ export default function AnalisaRegulasi() {
     }, 60);
   }, []);
 
-  const tolakBerkasTidakValid = useCallback((galat: PesanErrorUnggah) => {
-    setSelectedFile(null);
-    setExtractionNote(null);
+  const abortActiveExtraction = useCallback(() => {
+    extractRequestSeqRef.current += 1;
+    if (extractAbortControllerRef.current) {
+      extractAbortControllerRef.current.abort();
+      extractAbortControllerRef.current = null;
+    }
     setIsExtractingMetadata(false);
+  }, []);
+
+  const resetDraftMetadata = useCallback((clearManualEdits = true) => {
+    setTitle('');
+    setRegulationNumber('');
+    setRegulationType('');
+    setBidang('');
+    setReleaseDate('');
+    setDetectedYear(null);
+    setExtractionNote(null);
+    setAutoExtractedFields(new Set());
+    if (clearManualEdits) {
+      manualEditedFieldsRef.current = new Set();
+      setManualEditedFields(new Set());
+    }
+  }, []);
+
+  const handleManualFieldChange = (
+    field: MetadataAutoFieldKey,
+    setter: (value: string) => void,
+    value: string
+  ) => {
+    setter(value);
+    const nextManual = new Set(manualEditedFieldsRef.current);
+    nextManual.add(field);
+    manualEditedFieldsRef.current = nextManual;
+    setManualEditedFields(nextManual);
+  };
+
+  const tolakBerkasTidakValid = useCallback((galat: PesanErrorUnggah) => {
+    abortActiveExtraction();
+    activeFileRef.current = null;
+    setSelectedFile(null);
+    resetDraftMetadata(true);
     setUploadError(galat);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
     scrollToUploadError();
-  }, [scrollToUploadError]);
+  }, [abortActiveExtraction, resetDraftMetadata, scrollToUploadError]);
+
+  const runMetadataExtraction = useCallback(async (file: File, isRetry = false) => {
+    abortActiveExtraction();
+    activeFileRef.current = file;
+    const seq = extractRequestSeqRef.current;
+
+    if (!isRetry) {
+      resetDraftMetadata(true);
+    } else {
+      setExtractionNote(null);
+    }
+
+    const cleanBase = file.name.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ');
+
+    if (!isApiConfigured) {
+      if (!manualEditedFieldsRef.current.has('title')) {
+        setTitle(cleanBase);
+      }
+      setExtractionNote({
+        text: 'Mode contoh aktif tanpa peladen backend. Lengkapi kolom informasi draf secara manual sebelum memulai analisa.',
+        type: 'empty',
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    extractAbortControllerRef.current = controller;
+    setIsExtractingMetadata(true);
+
+    try {
+      const extracted = await extractMetadataFromPdf(file, controller.signal);
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        seq !== extractRequestSeqRef.current ||
+        activeFileRef.current !== file
+      ) {
+        return;
+      }
+
+      const normalized = normalizeExtractedMetadata(extracted, cleanBase);
+      const edited = manualEditedFieldsRef.current;
+      const nextAutoFields = new Set<MetadataAutoFieldKey>();
+
+      if (normalized.title && !edited.has('title')) {
+        setTitle(normalized.title);
+        nextAutoFields.add('title');
+      }
+      if (normalized.regulationNumber && !edited.has('regulation_number')) {
+        setRegulationNumber(normalized.regulationNumber);
+        nextAutoFields.add('regulation_number');
+      }
+      if (normalized.regulationType && !edited.has('regulation_type')) {
+        setRegulationType(normalized.regulationType);
+        nextAutoFields.add('regulation_type');
+      }
+      if (normalized.bidang && !edited.has('bidang')) {
+        setBidang(normalized.bidang);
+        nextAutoFields.add('bidang');
+      }
+      if (normalized.releaseDate && !edited.has('release_date')) {
+        setReleaseDate(normalized.releaseDate);
+        nextAutoFields.add('release_date');
+      }
+      if (normalized.regulationYear !== null) {
+        setDetectedYear(normalized.regulationYear);
+        nextAutoFields.add('regulation_year');
+      } else {
+        setDetectedYear(null);
+      }
+
+      setAutoExtractedFields(nextAutoFields);
+
+      if (normalized.status === 'success') {
+        setExtractionNote({
+          text: 'Metadata terdeteksi otomatis dari naskah PDF. Anda dapat memeriksa dan mengoreksinya sebelum memulai analisa.',
+          type: 'success',
+        });
+      } else if (normalized.status === 'partial') {
+        setExtractionNote({
+          text: 'Sebagian metadata terdeteksi dari naskah PDF. Silakan periksa atau lengkapi kolom yang belum teridentifikasi di bawah.',
+          type: 'partial',
+        });
+      } else {
+        setExtractionNote({
+          text: 'Tidak ada metadata terstruktur yang teridentifikasi dari naskah PDF. Lengkapi kolom informasi draf secara manual atau coba Ekstrak Ulang.',
+          type: 'empty',
+        });
+      }
+    } catch (err: unknown) {
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        seq !== extractRequestSeqRef.current ||
+        activeFileRef.current !== file
+      ) {
+        return;
+      }
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+
+      // Jika backend eksplisit menolak karena file PDF rusak/terenkripsi/format invalid/kebesaran, tampilkan pesan yang jelas
+      const galatBerkas = deteksiGalatValidasiEkstraksiMetadata(err, maxUploadMb);
+      if (galatBerkas) {
+        tolakBerkasTidakValid(galatBerkas);
+        return;
+      }
+
+      // Tidak memblokir pengguna bila ekstraksi gagal — tampilkan pesan error yang jujur + tombol Ekstrak Ulang
+      setExtractionNote({
+        text: pesanGalatEkstraksiMetadata(err),
+        type: 'error',
+      });
+    } finally {
+      if (seq === extractRequestSeqRef.current) {
+        setIsExtractingMetadata(false);
+        if (extractAbortControllerRef.current === controller) {
+          extractAbortControllerRef.current = null;
+        }
+      }
+    }
+  }, [abortActiveExtraction, maxUploadMb, resetDraftMetadata, tolakBerkasTidakValid]);
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -435,82 +615,27 @@ export default function AnalisaRegulasi() {
     }
 
     setUploadError(null);
+    setDuplikat(null);
     setSelectedFile(file);
-    setExtractionNote(null);
-    setIsExtractingMetadata(true);
-
-    // Fallback nama awal dari nama berkas
-    const cleanName = file.name.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ');
-    setTitle(cleanName);
-
-    try {
-      const extracted = await extractMetadataFromPdf(file);
-      if (extracted) {
-        if (extracted.title && extracted.title.trim()) {
-          setTitle(extracted.title.trim());
-        }
-        if (extracted.regulation_number && extracted.regulation_number.trim()) {
-          setRegulationNumber(extracted.regulation_number.trim());
-        }
-        if (extracted.regulation_type && extracted.regulation_type.trim()) {
-          setRegulationType(extracted.regulation_type.trim());
-        }
-        if (extracted.bidang && extracted.bidang.trim()) {
-          setBidang(extracted.bidang.trim());
-        }
-        if (extracted.release_date && extracted.release_date.trim()) {
-          setReleaseDate(extracted.release_date.trim());
-        }
-
-        const foundSubstantial = Boolean(
-          extracted.regulation_number ||
-          (extracted.title && extracted.title !== cleanName) ||
-          extracted.bidang ||
-          extracted.release_date
-        );
-
-        if (foundSubstantial) {
-          setExtractionNote({
-            text: 'Metadata terdeteksi otomatis dari naskah PDF. Anda dapat memeriksa dan mengoreksinya sebelum memulai analisa.',
-            type: 'success',
-          });
-        } else {
-          setExtractionNote({
-            text: 'Teks dokumen terbaca, namun nomor atau sektor spesifik belum ditemukan. Silakan periksa atau lengkapi kolom di bawah.',
-            type: 'partial',
-          });
-        }
-      }
-    } catch (err: unknown) {
-      // Jika backend eksplisit menolak karena file PDF rusak/terenkripsi/format invalid/kebesaran, tampilkan pesan yang jelas
-      const galatBerkas = deteksiGalatValidasiEkstraksiMetadata(err, maxUploadMb);
-      if (galatBerkas) {
-        tolakBerkasTidakValid(galatBerkas);
-        return;
-      }
-
-      // Tidak memblokir pengguna bila ekstraksi otomatis offline atau PDF pindai tanpa metadata teks
-      setExtractionNote({
-        text: 'Ekstraksi otomatis naskah PDF tidak menemukan metadata terstruktur. Silakan lengkapi informasi dokumen di bawah secara manual.',
-        type: 'info',
-      });
-    } finally {
-      setIsExtractingMetadata(false);
-    }
+    await runMetadataExtraction(file, false);
   };
 
   const handleRemoveFile = () => {
+    abortActiveExtraction();
+    activeFileRef.current = null;
     setSelectedFile(null);
     setUploadError(null);
-    setExtractionNote(null);
-    setIsExtractingMetadata(false);
+    setDuplikat(null);
+    resetDraftMetadata(true);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  // Kartu duplikat -> "Unggah berkas lain": kosongkan berkas & isian khusus berkas, pilihan lain dipertahankan
+  // Kartu duplikat -> "Unggah berkas lain": kosongkan berkas & seluruh metadata berkas sebelumnya
   const handleUnggahBerkasLain = () => {
+    abortActiveExtraction();
+    activeFileRef.current = null;
     clearStoredAnalisaWorkspace();
     setUploadedDocumentId(null);
     lastScrolledDocIdRef.current = null;
@@ -519,13 +644,10 @@ export default function AnalisaRegulasi() {
     setRestoreError(null);
     setDuplikat(null);
     setSelectedFile(null);
-    setTitle('');
-    setRegulationNumber('');
     setUploadError(null);
     setIsUploading(false);
     setUploadProgress(null);
-    setExtractionNote(null);
-    setIsExtractingMetadata(false);
+    resetDraftMetadata(true);
     isExplicitCancelRef.current = false;
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -535,6 +657,9 @@ export default function AnalisaRegulasi() {
   // Handler Submit Unggah Draf
   const handleSubmitUpload = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isExtractingMetadata || isUploading || isPollingActive || isSubmittingRef.current) {
+      return;
+    }
     if (!selectedFile) {
       setUploadError({
         judul: 'Berkas belum dipilih',
@@ -554,6 +679,7 @@ export default function AnalisaRegulasi() {
       return;
     }
 
+    isSubmittingRef.current = true;
     setUploadError(null);
     setDuplikat(null);
     setIsUploading(true);
@@ -569,6 +695,7 @@ export default function AnalisaRegulasi() {
     uploadAbortControllerRef.current = uploadCtrl;
 
     try {
+      // Unggah draf analisa tetap memakai uploadDraftPdf (document_role = 'draft_kajian')
       const metadata: DraftUploadMetadata = {
         title: title.trim(),
         regulation_number: regulationNumber.trim() || undefined,
@@ -658,6 +785,8 @@ export default function AnalisaRegulasi() {
       setUploadProgress(null);
       setUploadError(pesanGalatUnggahDraf(err, maxUploadMb));
       scrollToUploadError();
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 
@@ -1340,138 +1469,297 @@ export default function AnalisaRegulasi() {
           )}
 
           {/* Form Kolom Metadata Draf */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1 items-start">
-            {/* Indikator Status Ekstraksi Metadata Otomatis */}
-            {isExtractingMetadata && (
-              <div className="md:col-span-2 p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center gap-2.5 text-xs text-blue-800 animate-in fade-in duration-200">
-                <Loader2 size={16} className="animate-spin text-blue-600 shrink-0" />
-                <span className="font-medium">
-                  Sedang membaca naskah PDF dan mengekstrak metadata dokumen secara otomatis...
-                </span>
-              </div>
-            )}
+          {(() => {
+            const hasSelectedFile = Boolean(selectedFile);
+            const titleBadge = getMetadataFieldBadgeInfo(
+              'title',
+              autoExtractedFields,
+              manualEditedFields,
+              hasSelectedFile
+            );
+            const regNumBadge = getMetadataFieldBadgeInfo(
+              'regulation_number',
+              autoExtractedFields,
+              manualEditedFields,
+              hasSelectedFile
+            );
+            const regTypeBadge = getMetadataFieldBadgeInfo(
+              'regulation_type',
+              autoExtractedFields,
+              manualEditedFields,
+              hasSelectedFile
+            );
+            const bidangBadge = getMetadataFieldBadgeInfo(
+              'bidang',
+              autoExtractedFields,
+              manualEditedFields,
+              hasSelectedFile
+            );
+            const releaseDateBadge = getMetadataFieldBadgeInfo(
+              'release_date',
+              autoExtractedFields,
+              manualEditedFields,
+              hasSelectedFile
+            );
+            const knownBidangValues = [
+              '',
+              'Perbankan',
+              'Pasar Modal',
+              'Asuransi',
+              'Fintech',
+              'Tata Kelola IT & AI',
+              'Lainnya',
+            ];
+            const hasKnownRegType =
+              regulationType === '' ||
+              regulationType === 'Lainnya' ||
+              REGULATION_TYPE_OPTIONS.some((opt) => opt.value === regulationType);
+            const hasKnownBidang = knownBidangValues.includes(bidang);
 
-            {!isExtractingMetadata && extractionNote && (
-              <div
-                className={`md:col-span-2 p-3 rounded-xl flex items-start gap-2.5 text-xs animate-in fade-in duration-200 ${
-                  extractionNote.type === 'success'
-                    ? 'bg-emerald-50/70 border border-emerald-200 text-emerald-900'
-                    : extractionNote.type === 'partial'
-                    ? 'bg-amber-50/70 border border-amber-200 text-amber-900'
-                    : 'bg-gray-50 border border-gray-200 text-gray-700'
-                }`}
-              >
-                {extractionNote.type === 'success' ? (
-                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                ) : extractionNote.type === 'partial' ? (
-                  <Sparkles size={16} className="text-amber-600 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle size={16} className="text-gray-500 shrink-0 mt-0.5" />
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1 items-start">
+                {/* Indikator Status Ekstraksi Metadata Otomatis */}
+                {isExtractingMetadata && (
+                  <div
+                    role="status"
+                    data-testid="analisa-extraction-loading"
+                    className="md:col-span-2 p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center gap-2.5 text-xs text-blue-800 animate-in fade-in duration-200"
+                  >
+                    <Loader2 size={16} className="animate-spin text-blue-600 shrink-0" />
+                    <span className="font-medium">
+                      Sedang membaca naskah PDF dan mengekstrak metadata dokumen secara otomatis...
+                    </span>
+                  </div>
                 )}
-                <div className="space-y-0.5">
-                  <span className="font-semibold block">
-                    {extractionNote.type === 'success'
-                      ? 'Ekstraksi Metadata Berhasil'
-                      : extractionNote.type === 'partial'
-                      ? 'Metadata Terdeteksi Sebagian'
-                      : 'Informasi Dokumen'}
-                  </span>
-                  <span className="text-[11px] leading-relaxed block">
-                    {extractionNote.text}
-                  </span>
+
+                {!isExtractingMetadata && extractionNote && (
+                  <div
+                    role={extractionNote.type === 'error' ? 'alert' : 'status'}
+                    data-testid="analisa-extraction-banner"
+                    data-status={extractionNote.type}
+                    className={`md:col-span-2 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs border animate-in fade-in duration-200 ${
+                      extractionNote.type === 'success'
+                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                        : extractionNote.type === 'partial'
+                        ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                        : extractionNote.type === 'error'
+                        ? 'bg-red-50 border-red-200 text-red-900'
+                        : 'bg-gray-50 border-gray-200 text-gray-800'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {extractionNote.type === 'success' ? (
+                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                      ) : extractionNote.type === 'partial' ? (
+                        <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                      ) : extractionNote.type === 'error' ? (
+                        <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Info size={16} className="text-gray-500 shrink-0 mt-0.5" />
+                      )}
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">
+                            {extractionNote.type === 'success'
+                              ? 'Ekstraksi Metadata Berhasil'
+                              : extractionNote.type === 'partial'
+                              ? 'Metadata Terdeteksi Sebagian'
+                              : extractionNote.type === 'error'
+                              ? 'Ekstraksi Metadata Gagal'
+                              : 'Metadata Belum Teridentifikasi'}
+                          </span>
+                          {detectedYear !== null && (
+                            <span
+                              data-testid="analisa-detected-year-badge"
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 border border-current/20 text-[10px] font-semibold"
+                            >
+                              Tahun terdeteksi: {detectedYear}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] leading-relaxed block">
+                          {extractionNote.text}
+                        </span>
+                      </div>
+                    </div>
+                    {selectedFile && (
+                      <button
+                        id="btn-reextract-analisa-metadata"
+                        type="button"
+                        onClick={() => void runMetadataExtraction(selectedFile, true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-current/20 bg-white/85 hover:bg-white text-[11px] font-semibold shrink-0 self-start sm:self-auto cursor-pointer transition"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Ekstrak Ulang</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Judul Draf */}
+                <div className="md:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label htmlFor="input-analisa-title" className="block text-xs font-bold text-gray-700">
+                      Judul Draf Regulasi <span className="text-red-600">*</span>
+                    </label>
+                    {titleBadge && (
+                      <span
+                        data-testid="badge-analisa-title"
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${titleBadge.className}`}
+                      >
+                        {titleBadge.label}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="input-analisa-title"
+                    type="text"
+                    value={title}
+                    onChange={(e) => handleManualFieldChange('title', setTitle, e.target.value)}
+                    placeholder="Contoh: Ketahanan dan Keamanan Siber bagi Bank Umum"
+                    className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition"
+                    required
+                  />
+                </div>
+
+                {/* Nomor Regulasi */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label htmlFor="input-analisa-reg-num" className="block text-xs font-bold text-gray-700">
+                      Nomor / Kode Draf Regulasi (Opsional)
+                    </label>
+                    {regNumBadge && (
+                      <span
+                        data-testid="badge-analisa-regulation-number"
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${regNumBadge.className}`}
+                      >
+                        {regNumBadge.label}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="input-analisa-reg-num"
+                    type="text"
+                    value={regulationNumber}
+                    onChange={(e) =>
+                      handleManualFieldChange('regulation_number', setRegulationNumber, e.target.value)
+                    }
+                    placeholder="Contoh: RPOJK-Siber-2024 (kosongkan jika belum ada)"
+                    className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition"
+                  />
+                </div>
+
+                {/* Jenis Regulasi */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label htmlFor="select-analisa-reg-type" className="block text-xs font-bold text-gray-700">
+                      Jenis Regulasi
+                    </label>
+                    {regTypeBadge && (
+                      <span
+                        data-testid="badge-analisa-regulation-type"
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${regTypeBadge.className}`}
+                      >
+                        {regTypeBadge.label}
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    id="select-analisa-reg-type"
+                    value={regulationType}
+                    onChange={(e) =>
+                      handleManualFieldChange('regulation_type', setRegulationType, e.target.value)
+                    }
+                    className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition text-gray-800"
+                  >
+                    <option value="">-- Pilih / Belum Teridentifikasi --</option>
+                    {REGULATION_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    <option value="Lainnya">Lainnya</option>
+                    {!hasKnownRegType && (
+                      <option value={regulationType}>{regulationType}</option>
+                    )}
+                  </select>
+                </div>
+
+                {/* Bidang / Sektor */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label htmlFor="select-analisa-bidang" className="block text-xs font-bold text-gray-700">
+                      Sektor / Bidang Regulasi (Opsional)
+                    </label>
+                    {bidangBadge && (
+                      <span
+                        data-testid="badge-analisa-bidang"
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${bidangBadge.className}`}
+                      >
+                        {bidangBadge.label}
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    id="select-analisa-bidang"
+                    value={bidang}
+                    onChange={(e) => handleManualFieldChange('bidang', setBidang, e.target.value)}
+                    className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition text-gray-800"
+                  >
+                    <option value="">-- Pilih Sektor / Bidang Regulasi (Opsional) --</option>
+                    <option value="Perbankan">Perbankan</option>
+                    <option value="Pasar Modal">Pasar Modal</option>
+                    <option value="Asuransi">Perasuransian &amp; Dana Pensiun</option>
+                    <option value="Fintech">Fintech &amp; Lembaga Pembiayaan</option>
+                    <option value="Tata Kelola IT & AI">Tata Kelola IT &amp; AI</option>
+                    <option value="Lainnya">Lainnya</option>
+                    {!hasKnownBidang && <option value={bidang}>{bidang}</option>}
+                  </select>
+                </div>
+
+                {/* Tanggal Rilis / Draf */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label htmlFor="input-analisa-release-date" className="block text-xs font-bold text-gray-700">
+                      Tanggal Kajian / Draf
+                    </label>
+                    {releaseDateBadge && (
+                      <span
+                        data-testid="badge-analisa-release-date"
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${releaseDateBadge.className}`}
+                      >
+                        {releaseDateBadge.label}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="input-analisa-release-date"
+                    type="date"
+                    value={releaseDate}
+                    onChange={(e) =>
+                      handleManualFieldChange('release_date', setReleaseDate, e.target.value)
+                    }
+                    className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition text-gray-800"
+                  />
+                  {hasSelectedFile && detectedYear !== null && !releaseDate && (
+                    <p className="mt-1 text-[11px] text-gray-500">
+                      Tahun regulasi {detectedYear} terdeteksi; tanggal terbit spesifik tidak tertera di naskah.
+                    </p>
+                  )}
                 </div>
               </div>
-            )}
-
-            {/* Judul Draf */}
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Judul Draf Regulasi <span className="text-red-600">*</span>
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Contoh: Ketahanan dan Keamanan Siber bagi Bank Umum"
-                className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition"
-                required
-              />
-            </div>
-
-            {/* Nomor Regulasi */}
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Nomor / Kode Draf Regulasi (Opsional)
-              </label>
-              <input
-                type="text"
-                value={regulationNumber}
-                onChange={(e) => setRegulationNumber(e.target.value)}
-                placeholder="Contoh: RPOJK-Siber-2024 (kosongkan jika belum ada)"
-                className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition"
-              />
-            </div>
-
-            {/* Jenis Regulasi */}
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Jenis Regulasi
-              </label>
-              <select
-                value={regulationType}
-                onChange={(e) => setRegulationType(e.target.value)}
-                className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition text-gray-800"
-              >
-                <option value="POJK">Peraturan OJK (POJK)</option>
-                <option value="SEOJK">Surat Edaran OJK (SEOJK)</option>
-                <option value="PDK">Peraturan Dewan Komisioner (PDK)</option>
-                <option value="SEDK">Surat Edaran Dewan Komisioner (SEDK)</option>
-                <option value="Lainnya">Lainnya</option>
-              </select>
-            </div>
-
-            {/* Bidang / Sektor */}
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Sektor / Bidang Regulasi (Opsional)
-              </label>
-              <select
-                value={bidang}
-                onChange={(e) => setBidang(e.target.value)}
-                className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition text-gray-800"
-              >
-                <option value="">-- Pilih Sektor / Bidang Regulasi (Opsional) --</option>
-                <option value="Perbankan">Perbankan</option>
-                <option value="Pasar Modal">Pasar Modal</option>
-                <option value="Asuransi">Perasuransian &amp; Dana Pensiun</option>
-                <option value="Fintech">Fintech &amp; Lembaga Pembiayaan</option>
-                <option value="Tata Kelola IT & AI">Tata Kelola IT &amp; AI</option>
-                <option value="Lainnya">Lainnya</option>
-              </select>
-            </div>
-
-            {/* Tanggal Rilis / Draf */}
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Tanggal Kajian / Draf
-              </label>
-              <input
-                type="date"
-                value={releaseDate}
-                onChange={(e) => setReleaseDate(e.target.value)}
-                className="block w-full h-9 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-red-700 focus:ring-1 focus:ring-red-700 transition text-gray-800"
-              />
-            </div>
-          </div>
+            );
+          })()}
         </div>
 
         {/* Tombol Aksi Mulai Analisis */}
         <div className="pt-2 flex items-center justify-end">
           <button
+            id="btn-submit-analisa-draft"
             type="submit"
-            disabled={!selectedFile || isUploading || isPollingActive}
+            disabled={!selectedFile || isExtractingMetadata || isUploading || isPollingActive}
             className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition ${
-              selectedFile && !isUploading && !isPollingActive
+              selectedFile && !isExtractingMetadata && !isUploading && !isPollingActive
                 ? 'bg-red-700 hover:bg-red-800 text-white cursor-pointer'
                 : 'bg-gray-200 text-gray-500 cursor-not-allowed'
             }`}
@@ -1480,6 +1768,11 @@ export default function AnalisaRegulasi() {
               <>
                 <Loader2 size={14} className="animate-spin text-gray-500" />
                 <span>Mengunggah Berkas...</span>
+              </>
+            ) : isExtractingMetadata ? (
+              <>
+                <Loader2 size={14} className="animate-spin text-gray-500" />
+                <span>Mengekstrak Metadata...</span>
               </>
             ) : isPollingActive ? (
               <>

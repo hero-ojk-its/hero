@@ -283,10 +283,178 @@ export interface ExtractedMetadata {
   title?: string | null;
   regulation_number?: string | null;
   regulation_type?: string | null;
+  regulation_year?: number | null;
   bidang?: string | null;
   release_date?: string | null;
   page_count?: number;
   raw_preview?: string | null;
+}
+
+export interface RegulationTypeOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Daftar baku jenis regulasi sesuai pola deteksi backend (`REGULATION_TYPE_PATTERNS`).
+ */
+export const REGULATION_TYPE_OPTIONS: readonly RegulationTypeOption[] = [
+  { value: 'POJK', label: 'POJK (Peraturan Otoritas Jasa Keuangan)' },
+  { value: 'SEOJK', label: 'SEOJK (Surat Edaran OJK)' },
+  { value: 'PDK', label: 'PDK (Peraturan Dewan Komisioner)' },
+  { value: 'SEDK', label: 'SEDK (Surat Edaran Dewan Komisioner)' },
+  { value: 'PADK', label: 'PADK (Peraturan Anggota Dewan Komisioner)' },
+  { value: 'KEPDK', label: 'KEPDK (Keputusan Dewan Komisioner)' },
+  { value: 'PBI', label: 'PBI (Peraturan Bank Indonesia)' },
+  { value: 'SEBI', label: 'SEBI (Surat Edaran Bank Indonesia)' },
+  { value: 'UU', label: 'UU (Undang-Undang)' },
+  { value: 'PP', label: 'PP (Peraturan Pemerintah)' },
+  { value: 'PERPRES', label: 'Perpres (Peraturan Presiden)' },
+  { value: 'PERMEN', label: 'Permen (Peraturan Menteri)' },
+  { value: 'PMK', label: 'PMK (Peraturan Menteri Keuangan)' },
+  { value: 'PERPPU', label: 'Perppu (Peraturan Pemerintah Pengganti UU)' },
+  { value: 'PERDA', label: 'Perda (Peraturan Daerah)' },
+];
+
+export type MetadataAutoFieldKey =
+  | 'title'
+  | 'regulation_number'
+  | 'regulation_type'
+  | 'regulation_year'
+  | 'bidang'
+  | 'release_date';
+
+export type MetadataExtractionStatus = 'success' | 'partial' | 'empty' | 'error';
+
+export interface NormalizedExtractedMetadata {
+  title: string | null;
+  regulationNumber: string | null;
+  regulationType: string | null;
+  regulationYear: number | null;
+  bidang: string | null;
+  releaseDate: string | null;
+  detectedFields: MetadataAutoFieldKey[];
+  status: Exclude<MetadataExtractionStatus, 'error'>;
+}
+
+/**
+ * Menormalkan kode jenis regulasi dari backend agar cocok dengan opsi dropdown (case-insensitive)
+ * tanpa menghilangkan nilai valid baru dari backend.
+ */
+export function normalizeRegulationType(
+  rawType: string | null | undefined,
+  extraValues: readonly string[] = []
+): string | null {
+  if (!rawType || !rawType.trim()) return null;
+  const trimmed = rawType.trim();
+  const upper = trimmed.toUpperCase();
+
+  const knownMatch = REGULATION_TYPE_OPTIONS.find((opt) => opt.value.toUpperCase() === upper);
+  if (knownMatch) return knownMatch.value;
+
+  const extraMatch = extraValues.find((val) => val.toUpperCase() === upper);
+  if (extraMatch) return extraMatch;
+
+  return upper;
+}
+
+/**
+ * Mengevaluasi respons `/extract-metadata` dan memetakan field yang benar-benar teridentifikasi
+ * (membedakan hasil lengkap, sebagian, dan kosong).
+ */
+export function normalizeExtractedMetadata(
+  extracted: ExtractedMetadata | null | undefined,
+  fallbackFilenameBase?: string
+): NormalizedExtractedMetadata {
+  const cleanTitle =
+    typeof extracted?.title === 'string' && extracted.title.trim() !== ''
+      ? extracted.title.trim()
+      : null;
+  const cleanRegNumber =
+    typeof extracted?.regulation_number === 'string' && extracted.regulation_number.trim() !== ''
+      ? extracted.regulation_number.trim()
+      : null;
+  const cleanRegType = normalizeRegulationType(extracted?.regulation_type, ['Lainnya', 'Internal']);
+  const cleanYear =
+    typeof extracted?.regulation_year === 'number' && Number.isInteger(extracted.regulation_year)
+      ? extracted.regulation_year
+      : null;
+  const cleanBidang =
+    typeof extracted?.bidang === 'string' && extracted.bidang.trim() !== ''
+      ? extracted.bidang.trim()
+      : null;
+  const cleanReleaseDate =
+    typeof extracted?.release_date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(extracted.release_date.trim())
+      ? extracted.release_date.trim()
+      : null;
+
+  const detectedFields: MetadataAutoFieldKey[] = [];
+  if (cleanTitle) detectedFields.push('title');
+  if (cleanRegNumber) detectedFields.push('regulation_number');
+  if (cleanRegType) detectedFields.push('regulation_type');
+  if (cleanYear !== null) detectedFields.push('regulation_year');
+  if (cleanBidang) detectedFields.push('bidang');
+  if (cleanReleaseDate) detectedFields.push('release_date');
+
+  const isSubstantialTitle = Boolean(
+    cleanTitle && (!fallbackFilenameBase || cleanTitle.toLowerCase() !== fallbackFilenameBase.toLowerCase())
+  );
+
+  let status: Exclude<MetadataExtractionStatus, 'error'> = 'empty';
+  if (detectedFields.length > 0) {
+    const hasCoreIdentity = Boolean(isSubstantialTitle && cleanRegNumber);
+    const hasClassificationOrDate = Boolean(
+      cleanRegType || cleanReleaseDate || cleanYear !== null || cleanBidang
+    );
+
+    status = hasCoreIdentity && hasClassificationOrDate ? 'success' : 'partial';
+  }
+
+  return {
+    title: cleanTitle,
+    regulationNumber: cleanRegNumber,
+    regulationType: cleanRegType,
+    regulationYear: cleanYear,
+    bidang: cleanBidang,
+    releaseDate: cleanReleaseDate,
+    detectedFields,
+    status,
+  };
+}
+
+export interface MetadataFieldBadgeInfo {
+  label: string;
+  className: string;
+}
+
+/**
+ * Mengembalikan label dan kelas badge konsisten untuk membedakan field hasil ekstraksi
+ * otomatis, koreksi manual pengguna, dan yang belum teridentifikasi.
+ */
+export function getMetadataFieldBadgeInfo(
+  field: MetadataAutoFieldKey,
+  autoFields: ReadonlySet<MetadataAutoFieldKey>,
+  editedFields: ReadonlySet<MetadataAutoFieldKey>,
+  hasSelectedSingleFile: boolean
+): MetadataFieldBadgeInfo | null {
+  if (!hasSelectedSingleFile) return null;
+  if (editedFields.has(field)) {
+    return {
+      label: 'Diedit manual',
+      className: 'bg-gray-100 text-gray-700 border-gray-200',
+    };
+  }
+  if (autoFields.has(field)) {
+    return {
+      label: 'Otomatis',
+      className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    };
+  }
+  return {
+    label: 'Belum teridentifikasi',
+    className: 'bg-amber-50/80 text-amber-700 border-amber-200',
+  };
 }
 
 export interface PesanErrorUnggah {
@@ -348,6 +516,25 @@ export async function extractMetadataFromPdf(
       timeout: 30000,
     });
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
+    if (
+      err instanceof ApiError &&
+      (err.status === 400 ||
+        err.status === 401 ||
+        err.status === 403 ||
+        err.status === 413 ||
+        err.status === 422)
+    ) {
+      throw err;
+    }
     try {
       return await apiUpload<ExtractedMetadata>('/api/v1/ingest/extract-metadata', formData, {
         signal,
@@ -1234,6 +1421,32 @@ export function deteksiGalatValidasiEkstraksiMetadata(
   }
 
   return null;
+}
+
+/**
+ * Memetakan error ekstraksi metadata non-penolakan-file (jaringan, 401/403, 5xx, atau
+ * metadata tidak terbaca) menjadi pesan ramah pengguna agar UI dapat menawarkan Ekstrak Ulang.
+ */
+export function pesanGalatEkstraksiMetadata(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 0) {
+      return 'Tidak dapat terhubung ke peladen saat mengekstrak metadata. Periksa koneksi jaringan atau coba Ekstrak Ulang.';
+    }
+    if (err.status === 401) {
+      return 'Sesi login Anda berakhir sehingga ekstraksi metadata gagal. Silakan masuk kembali.';
+    }
+    if (err.status === 403) {
+      return 'Peran akun Anda tidak memiliki izin untuk mengekstrak metadata dokumen.';
+    }
+    if (err.status >= 500) {
+      return `Peladen mengalami gangguan (HTTP ${err.status}) saat membaca metadata PDF. Anda dapat mencoba Ekstrak Ulang atau mengisi secara manual.`;
+    }
+    const clean = sanitasiPesanBackend(err.message);
+    if (clean) {
+      return `${clean}. Anda tetap dapat mengisi metadata secara manual atau mencoba Ekstrak Ulang.`;
+    }
+  }
+  return 'Ekstraksi metadata otomatis gagal dijalankan. Silakan coba Ekstrak Ulang atau lengkapi kolom metadata secara manual.';
 }
 
 /**
