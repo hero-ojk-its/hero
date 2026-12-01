@@ -89,7 +89,7 @@ Keduanya diperbaiki di PR #248.
    3 temuan acak per draft, lengkap dengan kutipan dan tautan PDF.
 3. DPEA menandai setiap temuan *Sesuai / Tidak sesuai / Ragu*, dan menuliskan contoh konflik
    yang terlewat bila ada.
-4. Tim menghitung presisi sampling dan menambahkan contoh konflik nyata sebagai set uji kedua.
+4. Tim menghitung hasilnya dengan `hero harmonisasi nilai-sampling <lembar.xlsx> --md …`, lalu menambahkan contoh konflik nyata sebagai set uji kedua.
    Amandemen tidak pernah memuat "Kontradiktif", jadi contoh ini hanya bisa datang dari DPEA.
 
 Kriteria lulus yang diusulkan: **≥ 70% temuan sampel dinilai Sesuai**, sejalan dengan FR-HRM-12.

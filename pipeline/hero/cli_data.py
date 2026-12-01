@@ -187,6 +187,26 @@ def harmonisasi_jalankan(
         console.print(f"[green]✓[/] {out}")
 
 
+@harmonisasi_app.command("nilai-sampling")
+def harmonisasi_nilai_sampling(
+    lembar: list[Path] = typer.Argument(..., help="Lembar sampling (.xlsx) yang sudah diisi DPEA"),
+    md: Path = typer.Option(None, "--md", help="Simpan laporan Markdown"),
+    out: Path = typer.Option(None, "--out", "-o", help="Simpan ringkasan JSON"),
+) -> None:
+    """Hitung hasil validasi manual DPEA (M3, #74): % jenis temuan & bunyi pasal yang sesuai."""
+    from hero.harmonisasi.sampling import laporan_markdown, nilai_sampling
+
+    h = nilai_sampling(lembar)
+    teks = laporan_markdown(h)
+    console.print(teks)
+    if md:
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text(teks, encoding="utf-8")
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(h.ringkas(), ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 @harmonisasi_app.command("siapkan-semantik")
 def harmonisasi_siapkan_semantik(
     unduh: bool = typer.Option(False, "--unduh", help="Unduh model bila belum ada (±0,22 GB)"),
