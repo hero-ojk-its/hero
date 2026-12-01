@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Download,
   ChevronDown,
+  ChevronRight,
   CheckCircle2,
   XCircle,
   HelpCircle,
@@ -251,6 +252,29 @@ export default function HarmonisasiPanel({
       return true;
     });
   }, [temuan, filterJenis, filterPenilaian]);
+
+  // US-49 (#71, Weekly #3): telaah berurutan — lompat ke temuan berikutnya yang belum dinilai.
+  const [posisiTelaah, setPosisiTelaah] = useState<number>(-1);
+  const [sorotIdx, setSorotIdx] = useState<number | null>(null);
+  const sorotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const indeksBelumDinilai = useMemo(
+    () => temuanTampil.map((t, i) => (t.tanggapan?.penilaian ? -1 : i)).filter((i) => i >= 0),
+    [temuanTampil],
+  );
+  const keTemuanBerikutnya = () => {
+    if (indeksBelumDinilai.length === 0) return;
+    const tujuan = indeksBelumDinilai.find((i) => i > posisiTelaah) ?? indeksBelumDinilai[0];
+    setPosisiTelaah(tujuan);
+    setSorotIdx(tujuan);
+    if (sorotTimerRef.current) clearTimeout(sorotTimerRef.current);
+    sorotTimerRef.current = setTimeout(() => setSorotIdx(null), 2500);
+    document
+      .querySelector(`[data-temuan-idx="${tujuan}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  useEffect(() => () => {
+    if (sorotTimerRef.current) clearTimeout(sorotTimerRef.current);
+  }, []);
 
   const catatanDisaring = ringkasDisaring(data);
   const ringkasan = data?.ringkasan ?? null;
@@ -994,6 +1018,29 @@ export default function HarmonisasiPanel({
               }}
             />
           ) : (
+            <>
+            {isDraft && (
+              <div className="flex items-center justify-between gap-2 text-[11px] text-gray-600 py-0.5">
+                <span>
+                  {indeksBelumDinilai.length > 0 ? (
+                    <><strong className="text-gray-800">{indeksBelumDinilai.length}</strong> temuan belum dinilai</>
+                  ) : (
+                    'Semua temuan yang tampil sudah dinilai'
+                  )}
+                </span>
+                <button
+                  type="button"
+                  data-testid="temuan-berikutnya"
+                  onClick={keTemuanBerikutnya}
+                  disabled={indeksBelumDinilai.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-gray-300 bg-white font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  title="Gulir ke temuan berikutnya yang belum dinilai"
+                >
+                  Temuan berikutnya
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            )}
             <ul data-testid="daftar-temuan-list" className="space-y-3">
               {temuanTampil.map((t, idx) => {
                 const warna = KELAS_WARNA[warnaTemuan(t)];
@@ -1009,9 +1056,9 @@ export default function HarmonisasiPanel({
                 const penilaianAktif = t.tanggapan?.penilaian;
 
                 return (
-                  <li key={cardKey}>
+                  <li key={cardKey} data-temuan-idx={idx}>
                     <div
-                      className={`p-4 rounded-xl border border-gray-200 bg-white hover:border-gray-300 transition space-y-3.5 text-xs shadow-xs min-w-0 overflow-hidden ${baku ? 'opacity-75' : ''}`}
+                      className={`p-4 rounded-xl border border-gray-200 bg-white hover:border-gray-300 transition space-y-3.5 text-xs shadow-xs min-w-0 overflow-hidden ${baku ? 'opacity-75' : ''} ${sorotIdx === idx ? 'ring-2 ring-red-300' : ''}`}
                     >
                       {/* ========================================================= */}
                       {/* ZONA A: INFORMASI UTAMA (Always visible) */}
@@ -1395,6 +1442,7 @@ export default function HarmonisasiPanel({
                 );
               })}
             </ul>
+            </>
           )}
 
           {/* Peraturan Rujukan Eksplisit & Status Keberlakuan (Section E.7) */}
