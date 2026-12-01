@@ -24,6 +24,9 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-3}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-5}"
 SKIP_PIP="${SKIP_PIP:-0}"
+# Extra yang harus SELALU ada di server. Dulu hanya [api,vector] sehingga fastembed
+# (kemiripan makna harmonisasi, #67) dan psycopg (sinkron otomatis) tidak pernah terpasang.
+PIP_EXTRAS="${PIP_EXTRAS:-api,vector,semantic,pg}"
 
 DEPLOY_DIR="$HERO_HOME/.deploy"
 BACKUP_DIR="${BACKUP_DIR:-$HERO_HOME/data/cadangan-deploy}"
@@ -86,7 +89,7 @@ chown -R "$HERO_USER:$HERO_USER" "$HERO_HOME/hero" "$HERO_HOME/pyproject.toml"
 
 if [ "$PERLU_PIP" = 1 ] && [ "$SKIP_PIP" != 1 ]; then
   log "pyproject.toml berubah — memasang ulang dependensi"
-  if ! (cd "$HERO_HOME" && sudo -u "$HERO_USER" -H "$VENV/bin/pip" install -q -e "${HERO_HOME}[api,vector]" >&2); then
+  if ! (cd "$HERO_HOME" && sudo -u "$HERO_USER" -H "$VENV/bin/pip" install -q -e "${HERO_HOME}[${PIP_EXTRAS}]" >&2); then
     pulihkan
     die "pip install gagal; kode lama dipulihkan"
   fi
