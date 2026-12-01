@@ -269,6 +269,17 @@ export default function SourcePicker({
                           </span>
                         )}
                       </div>
+                      {source.last_run_message && (
+                        <p
+                          className={`mt-1.5 text-xs leading-relaxed break-words whitespace-normal ${
+                            source.last_run_status === 'gagal'
+                              ? 'text-red-700'
+                              : 'text-gray-600'
+                          }`}
+                        >
+                          {source.last_run_message}
+                        </p>
+                      )}
                     </div>
                   </div>
 

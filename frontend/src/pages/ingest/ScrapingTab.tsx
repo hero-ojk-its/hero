@@ -18,6 +18,7 @@ import {
   updateScrapingSource,
   deleteScrapingSource,
   createScan,
+  type ScanCreate,
   getScan,
   cancelScan,
   getScanCandidates,
@@ -85,7 +86,9 @@ export default function ScrapingTab() {
   // Scan Session State
   const [activeScanId, setActiveScanId] = useState<number | null>(null);
   const [manualScanSession, setManualScanSession] = useState<ScanSessionResponse | null>(null);
+  const [lastScanParams, setLastScanParams] = useState<ScanCreate | null>(null);
   const [isScanInitiating, setIsScanInitiating] = useState<boolean>(false);
+  const [isRetryingScan, setIsRetryingScan] = useState<boolean>(false);
   const [scanInitError, setScanInitError] = useState<string | null>(null);
   const [isCancellingScan, setIsCancellingScan] = useState<boolean>(false);
   const [scanActionError, setScanActionError] = useState<string | null>(null);
@@ -222,6 +225,7 @@ export default function ScrapingTab() {
     isTerminal: isScanTerminal,
     interval: 2000,
     enabled: Boolean(isApiConfigured && activeScanId && step === 2),
+    resetKey: activeScanId,
     onSuccess: (data) => {
       setManualScanSession(data);
     },
@@ -251,6 +255,7 @@ export default function ScrapingTab() {
     isTerminal: isPullTerminal,
     interval: 2000,
     enabled: Boolean(isApiConfigured && activeScanId && step === 3 && isPullRunning),
+    resetKey: activeScanId,
     onSuccess: (data) => {
       setManualScanSession(data);
       if (data.status === 'selesai') {
@@ -501,12 +506,14 @@ export default function ScrapingTab() {
     setPullStatusMessage(null);
 
     try {
-      const res = await createScan({
+      const scanPayload: ScanCreate = {
         source_id: selectedSource.id,
         crawl_depth: crawlDepth,
         max_pages: maxPages,
-      });
+      };
+      const res = await createScan(scanPayload);
 
+      setLastScanParams(scanPayload);
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
@@ -516,6 +523,86 @@ export default function ScrapingTab() {
     } finally {
       isScanSubmittingRef.current = false;
       setIsScanInitiating(false);
+    }
+  };
+
+  // Retry Failed/Cancelled Scan using same source & parameters
+  const handleRetryScan = async () => {
+    if (!isApiConfigured) {
+      handleResetFlow();
+      return;
+    }
+    if (isScanSubmittingRef.current || isRetryingScan || isScanInitiating) return;
+
+    const recoveredSourceId =
+      scanSession?.source_id ?? lastScanParams?.source_id ?? selectedSource?.id ?? null;
+
+    if (!recoveredSourceId) {
+      setScanActionError(
+        'Informasi sumber pemindaian sebelumnya tidak tersedia. Silakan kembali ke konfigurasi untuk memilih sumber.'
+      );
+      return;
+    }
+
+    const rawDepth =
+      scanSession?.crawl_depth ??
+      lastScanParams?.crawl_depth ??
+      (selectedSource && selectedSource.id === recoveredSourceId ? crawlDepth : undefined);
+    const validDepth =
+      typeof rawDepth === 'number' && rawDepth >= 1 && rawDepth <= 5 ? rawDepth : undefined;
+
+    const statsMaxPages =
+      scanSession?.stats &&
+      typeof scanSession.stats.max_pages === 'number' &&
+      scanSession.stats.max_pages >= 1
+        ? scanSession.stats.max_pages
+        : undefined;
+    const rawMaxPages =
+      statsMaxPages ??
+      lastScanParams?.max_pages ??
+      (selectedSource && selectedSource.id === recoveredSourceId ? maxPages : undefined);
+    const validMaxPages =
+      typeof rawMaxPages === 'number' && rawMaxPages >= 1 ? rawMaxPages : undefined;
+
+    const adapter =
+      scanSession?.crawler_adapter ?? lastScanParams?.crawler_adapter ?? undefined;
+
+    const retryPayload: ScanCreate = {
+      source_id: recoveredSourceId,
+      ...(validDepth !== undefined ? { crawl_depth: validDepth } : {}),
+      ...(validMaxPages !== undefined ? { max_pages: validMaxPages } : {}),
+      ...(adapter ? { crawler_adapter: adapter } : {}),
+    };
+
+    isScanSubmittingRef.current = true;
+    setIsRetryingScan(true);
+    setScanActionError(null);
+
+    try {
+      const res = await createScan(retryPayload);
+
+      setLastScanParams(retryPayload);
+      setManualScanSession(null);
+      setCandidates([]);
+      setCandidateTotal(0);
+      setCandidateSkip(0);
+      setCandidateError(null);
+      setSelectionError(null);
+      setRejectedSelections([]);
+      setPullError(null);
+      setPullStatusMessage(null);
+      setActiveScanId(res.scan_id);
+      setStep(2);
+    } catch (err: unknown) {
+      setScanActionError(
+        formatIngestApiError(
+          err,
+          'Gagal memindai ulang sumber. Silakan coba kembali atau kembali ke konfigurasi.'
+        )
+      );
+    } finally {
+      isScanSubmittingRef.current = false;
+      setIsRetryingScan(false);
     }
   };
 
@@ -706,6 +793,9 @@ export default function ScrapingTab() {
     setStep(1);
     setActiveScanId(null);
     setScanSession(null);
+    setLastScanParams(null);
+    setIsRetryingScan(false);
+    setScanActionError(null);
     setCandidates([]);
     setCandidateTotal(0);
     setCandidateSkip(0);
@@ -1008,6 +1098,31 @@ export default function ScrapingTab() {
           onSelectScan={(scan) => {
             setActiveScanId(scan.id);
             setScanSession(scan);
+            setScanActionError(null);
+            setCandidates([]);
+            setCandidateTotal(0);
+            setCandidateSkip(0);
+            setCandidateError(null);
+            setSelectionError(null);
+            setRejectedSelections([]);
+            if (scan.source_id) {
+              const recoveredMaxPages =
+                scan.stats &&
+                typeof scan.stats.max_pages === 'number' &&
+                scan.stats.max_pages >= 1
+                  ? scan.stats.max_pages
+                  : undefined;
+              setLastScanParams({
+                source_id: scan.source_id,
+                ...(scan.crawl_depth >= 1 && scan.crawl_depth <= 5
+                  ? { crawl_depth: scan.crawl_depth }
+                  : {}),
+                ...(recoveredMaxPages !== undefined ? { max_pages: recoveredMaxPages } : {}),
+                ...(scan.crawler_adapter ? { crawler_adapter: scan.crawler_adapter } : {}),
+              });
+            } else {
+              setLastScanParams(null);
+            }
             setStep(2);
           }}
         />
@@ -1245,11 +1360,16 @@ export default function ScrapingTab() {
               {(isScanCancelled || isScanFailed) && (
                 <button
                   type="button"
-                  onClick={handleResetFlow}
-                  className="px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition-colors flex items-center"
+                  disabled={isRetryingScan || isScanInitiating}
+                  onClick={handleRetryScan}
+                  className="px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white text-xs font-semibold rounded-lg transition-colors flex items-center shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <RotateCcw size={14} className="mr-1.5" />
-                  Pindai Ulang
+                  {isRetryingScan ? (
+                    <Loader2 size={14} className="animate-spin mr-1.5" />
+                  ) : (
+                    <RotateCcw size={14} className="mr-1.5" />
+                  )}
+                  {isRetryingScan ? 'Memulai Ulang...' : 'Pindai Ulang'}
                 </button>
               )}
 
@@ -1303,8 +1423,24 @@ export default function ScrapingTab() {
             </div>
           )}
 
-          {/* Error Message dari Backend jika ada, atau fallback saat status gagal */}
-          {(scanSession?.error_message || isScanFailed) && (
+          {/* Informasi Non-Fatal saat selesai dengan 0 kandidat (siap_dipilih) */}
+          {isScanReady &&
+            !isScanFailed &&
+            !isScanCancelled &&
+            (scanSession?.candidates_summary?.total ?? 0) === 0 &&
+            scanSession?.error_message && (
+              <div
+                role="status"
+                className="my-4 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start text-xs text-amber-900"
+              >
+                <AlertTriangle size={16} className="text-amber-600 mr-2 shrink-0 mt-0.5" />
+                <span>{scanSession.error_message}</span>
+              </div>
+            )}
+
+          {/* Error Message dari Backend saat status gagal atau pembatalan bermasalah */}
+          {(isScanFailed ||
+            (!isScanReady && Boolean(scanSession?.error_message))) && (
             <div
               role="alert"
               className="my-4 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700"
