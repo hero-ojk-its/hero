@@ -206,6 +206,18 @@ lalu ulangi.
 Lembar ini memuat kutipan draft non-publik, jadi kirim hanya lewat kanal yang disetujui DPEA.
 Kriteria lulus yang diusulkan: ≥ 70% temuan dinilai *Sesuai*.
 
+Setelah DPEA mengembalikan lembar yang sudah diisi, hitung hasilnya. Ini bisa dijalankan di laptop
+maupun di server, karena tidak butuh basis data:
+
+```bash
+hero harmonisasi nilai-sampling lembar_sampling_m3_terisi.xlsx --md HASIL_VALIDASI_M3.md
+#   % "Jenis temuan sesuai" (kriteria utama ≥ 70%), % bunyi pasal sesuai, rincian per jenis & per draf,
+#   catatan validator. Kolom dibaca dari nama header; jawaban kosong/ragu tidak dihitung.
+```
+
+Tempel angka dan status LULUS/BELUM ke issue #74. Catatan validator yang menyebut kontradiksi
+terlewat menjadi contoh konflik nyata (set uji kedua).
+
 ## 9. Lembar validasi pilot user PoV — persiapan M4 (13 Des)
 
 M4 mensyaratkan "template tervalidasi pilot user". Lembar ini **buta**: pilot menilai tiap pasal
