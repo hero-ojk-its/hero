@@ -95,8 +95,9 @@ export default function AnalisaRegulasi() {
   const [bidang, setBidang] = useState<string>('');
   const [releaseDate, setReleaseDate] = useState<string>('');
   const [detectedYear, setDetectedYear] = useState<number | null>(null);
-  // Klasifikasi akses dokumen: default 'publik' untuk analisa terbuka
-  const [accessClassification, setAccessClassification] = useState<'publik' | 'non_publik'>('publik');
+  // Klasifikasi akses & peran dokumen: draf kajian selalu dikunci backend menjadi 'non_publik'
+  const [accessClassification, setAccessClassification] = useState<'publik' | 'non_publik'>('non_publik');
+  const [activeProgressRole, setActiveProgressRole] = useState<'corpus_eksisting' | 'draft_kajian'>('draft_kajian');
   const [isExtractingMetadata, setIsExtractingMetadata] = useState<boolean>(false);
   const [extractionNote, setExtractionNote] = useState<{
     text: string;
@@ -174,12 +175,18 @@ export default function AnalisaRegulasi() {
     isTerminal: (doc) => isDocumentReadyForAnalysis(doc) || isDocumentProcessingFailed(doc),
     interval: 2000,
     enabled: isPollingActive && uploadedDocumentId !== null && uploadedDocumentId > 0,
+    resetKey: uploadedDocumentId,
     onSuccess: (doc) => {
       setIsPollingActive(false);
       setPollingTimeoutOccurred(false);
       setPollingError(null);
+      if (doc.document_role) {
+        setActiveProgressRole(doc.document_role);
+      }
       // Baca klasifikasi aktual dari response backend (Pekerjaan A)
-      if (doc.access_classification) {
+      if (doc.document_role === 'draft_kajian') {
+        setAccessClassification('non_publik');
+      } else if (doc.access_classification) {
         setAccessClassification(doc.access_classification);
       }
       if (isDocumentReadyForAnalysis(doc)) {
@@ -329,8 +336,13 @@ export default function AnalisaRegulasi() {
         const doc = await getDocumentStatus(stored.documentId);
         if (isCancelled) return;
 
-        // Baca klasifikasi aktual dari response backend (Pekerjaan A)
-        if (doc.access_classification) {
+        // Baca peran dan klasifikasi aktual dari response backend (Pekerjaan A)
+        if (doc.document_role) {
+          setActiveProgressRole(doc.document_role);
+        }
+        if (doc.document_role === 'draft_kajian') {
+          setAccessClassification('non_publik');
+        } else if (doc.access_classification) {
           setAccessClassification(doc.access_classification);
         }
 
@@ -682,6 +694,8 @@ export default function AnalisaRegulasi() {
     isSubmittingRef.current = true;
     setUploadError(null);
     setDuplikat(null);
+    setActiveProgressRole('draft_kajian');
+    setAccessClassification('non_publik');
     setIsUploading(true);
     setUploadProgress(null);
     setPollingTimeoutOccurred(false);
@@ -856,6 +870,8 @@ export default function AnalisaRegulasi() {
     setIsUploading(false);
     setUploadProgress(null);
     setUploadedDocumentId(null);
+    setActiveProgressRole('draft_kajian');
+    setAccessClassification('non_publik');
     lastScrolledDocIdRef.current = null;
     setPollingTimeoutOccurred(false);
     setPollingError(null);
@@ -1075,7 +1091,20 @@ export default function AnalisaRegulasi() {
                 <p className="text-xs text-gray-500 mt-0.5 truncate">
                   {selectedFile ? `${selectedFile.name} • ${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB` : ''}
                   {uploadedDocumentId ? ` • ID Dokumen: #${uploadedDocumentId}` : ''}
-                  {` • Klasifikasi: ${accessClassification === 'non_publik' ? 'Non-Publik (Draf Kajian)' : 'Publik (Terbuka)'}`}
+                  {(() => {
+                    const effectiveRole = documentPolling.data?.document_role ?? activeProgressRole;
+                    const effectiveClassification: 'publik' | 'non_publik' =
+                      effectiveRole === 'draft_kajian'
+                        ? 'non_publik'
+                        : documentPolling.data?.access_classification ?? accessClassification;
+                    const label =
+                      effectiveClassification === 'non_publik'
+                        ? effectiveRole === 'draft_kajian'
+                          ? 'Non-Publik (Draf Kajian)'
+                          : 'Non-Publik (Terbatas)'
+                        : 'Publik (Terbuka)';
+                    return ` • Klasifikasi: ${label}`;
+                  })()}
                 </p>
               </div>
             </div>
