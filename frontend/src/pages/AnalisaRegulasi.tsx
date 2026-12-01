@@ -13,7 +13,8 @@ import {
   Copy,
   RotateCcw,
   Trash2,
-  Loader2
+  Loader2,
+  X
 } from 'lucide-react';
 
 import {
@@ -25,13 +26,18 @@ import {
   isDocumentProcessingFailed,
   getStoredAnalisaWorkspace,
   saveStoredAnalisaWorkspace,
-  clearStoredAnalisaWorkspace
+  clearStoredAnalisaWorkspace,
+  periksaHeaderPdf,
+  pesanErrorDariKodeBerkas,
+  deteksiGalatValidasiEkstraksiMetadata,
+  pesanGalatUnggahDraf,
 } from '../lib/analisaApi';
 import type {
   DocumentStatusResponse,
   DraftUploadMetadata,
   MlHealthResponse,
-  UploadProgressEvent
+  UploadProgressEvent,
+  PesanErrorUnggah
 } from '../lib/analisaApi';
 import { potongJudul } from '../lib/kemiripanApi';
 import { usePolling } from '../lib/usePolling';
@@ -40,7 +46,6 @@ import { ApiError } from '../lib/api';
 import {
   getAppKonfigurasi,
   resolveMaxUploadMb,
-  formatUploadLimitErrorMessage,
   type KonfigurasiResponse,
 } from '../lib/configApi';
 import AnalisaState2Workspace from '../components/analisa/AnalisaState2Workspace';
@@ -113,7 +118,7 @@ export default function AnalisaRegulasi() {
   const [mlHealthLoading, setMlHealthLoading] = useState<boolean>(true);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgressEvent | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<PesanErrorUnggah | null>(null);
   const [uploadedDocumentId, setUploadedDocumentId] = useState<number | null>(null);
   const uploadAbortControllerRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef<boolean>(true);
@@ -360,30 +365,72 @@ export default function AnalisaRegulasi() {
     setIsDragging(false);
   };
 
+  const scrollToUploadError = useCallback(() => {
+    setTimeout(() => {
+      uploadErrorAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  }, []);
+
+  const tolakBerkasTidakValid = useCallback((galat: PesanErrorUnggah) => {
+    setSelectedFile(null);
+    setExtractionNote(null);
+    setIsExtractingMetadata(false);
+    setUploadError(galat);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    scrollToUploadError();
+  }, [scrollToUploadError]);
+
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileSelected(e.dataTransfer.files[0]);
+      void handleFileSelected(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      handleFileSelected(e.target.files[0]);
+    const file = e.target.files?.[0];
+    // Reset nilai input agar pengguna dapat memilih ulang berkas yang sama setelah perbaikan
+    e.target.value = '';
+    if (file) {
+      void handleFileSelected(file);
     }
   };
 
   const handleFileSelected = async (file: File) => {
-    // Validasi format PDF
-    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
-    if (!isPdf) {
-      setUploadError('Berkas harus berupa dokumen format PDF (.pdf).');
+    // 1. Validasi ekstensi & MIME PDF di frontend
+    const namaLower = file.name.toLowerCase();
+    const isPdfExt = namaLower.endsWith('.pdf');
+    const isPdfMime = file.type === 'application/pdf';
+    if (!isPdfExt && !isPdfMime) {
+      tolakBerkasTidakValid(
+        pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb) ?? {
+          judul: 'Berkas tidak dapat diproses',
+          deskripsi: 'Pastikan berkas yang diunggah merupakan dokumen peraturan dalam format PDF.',
+          solusi: 'Periksa kembali file yang dipilih, lalu unggah ulang dokumen PDF peraturan yang sesuai.',
+        }
+      );
       return;
     }
-    // Validasi batas ukuran unggah (dinamis dari backend, fallback 25 MB)
+
+    // 2. Validasi berkas kosong (0 byte) sebelum mengirim request
+    if (file.size === 0) {
+      tolakBerkasTidakValid(pesanErrorDariKodeBerkas('berkas_kosong', maxUploadMb)!);
+      return;
+    }
+
+    // 3. Validasi batas ukuran unggah (dinamis dari backend, fallback 25 MB)
     if (file.size > maxUploadBytes) {
-      setUploadError(formatUploadLimitErrorMessage(maxUploadMb));
+      tolakBerkasTidakValid(pesanErrorDariKodeBerkas('ukuran_melebihi_batas', maxUploadMb)!);
+      return;
+    }
+
+    // 4. Validasi magic header '%PDF-' agar file non-PDF yang diubah ekstensinya langsung tertangkap
+    const headerValid = await periksaHeaderPdf(file);
+    if (!headerValid) {
+      tolakBerkasTidakValid(pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb)!);
       return;
     }
 
@@ -434,8 +481,15 @@ export default function AnalisaRegulasi() {
           });
         }
       }
-    } catch {
-      // Tidak memblokir pengguna bila ekstraksi otomatis offline / tidak terurai
+    } catch (err: unknown) {
+      // Jika backend eksplisit menolak karena file PDF rusak/terenkripsi/format invalid/kebesaran, tampilkan pesan yang jelas
+      const galatBerkas = deteksiGalatValidasiEkstraksiMetadata(err, maxUploadMb);
+      if (galatBerkas) {
+        tolakBerkasTidakValid(galatBerkas);
+        return;
+      }
+
+      // Tidak memblokir pengguna bila ekstraksi otomatis offline atau PDF pindai tanpa metadata teks
       setExtractionNote({
         text: 'Ekstraksi otomatis naskah PDF tidak menemukan metadata terstruktur. Silakan lengkapi informasi dokumen di bawah secara manual.',
         type: 'info',
@@ -482,17 +536,21 @@ export default function AnalisaRegulasi() {
   const handleSubmitUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
-      setUploadError('Pilih berkas PDF draf regulasi terlebih dahulu.');
-      setTimeout(() => {
-        uploadErrorAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 50);
+      setUploadError({
+        judul: 'Berkas belum dipilih',
+        deskripsi: 'Belum ada dokumen peraturan PDF yang dipilih untuk dianalisis.',
+        solusi: 'Pilih atau seret berkas PDF peraturan ke area unggah di atas terlebih dahulu.',
+      });
+      scrollToUploadError();
       return;
     }
     if (!title.trim()) {
-      setUploadError('Judul draf regulasi wajib diisi.');
-      setTimeout(() => {
-        uploadErrorAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 50);
+      setUploadError({
+        judul: 'Judul draf regulasi wajib diisi',
+        deskripsi: 'Judul dokumen masih kosong dan diperlukan untuk identifikasi hasil analisis.',
+        solusi: 'Lengkapi kolom Judul Draf Regulasi terlebih dahulu, lalu kirim ulang.',
+      });
+      scrollToUploadError();
       return;
     }
 
@@ -587,41 +645,19 @@ export default function AnalisaRegulasi() {
         setUploadProgress(null);
         // Tampilkan pesan jika pembatalan terjadi di luar aksi klik sengaja pengguna
         if (!isExplicitCancelRef.current) {
-          setUploadError('Permintaan unggah berkas terputus atau dibatalkan.');
+          setUploadError({
+            judul: 'Unggahan terputus atau dibatalkan',
+            deskripsi: 'Proses pengiriman berkas ke peladen terhenti sebelum selesai.',
+            solusi: 'Pastikan koneksi jaringan stabil, lalu klik Mulai Analisis Regulasi untuk mengunggah ulang.',
+          });
+          scrollToUploadError();
         }
         return;
       }
       setIsUploading(false);
       setUploadProgress(null);
-      let msg = 'Terjadi kegagalan saat mengunggah berkas draf.';
-      if (err instanceof ApiError) {
-        const detailObj =
-          err.detail && typeof err.detail === 'object' && !Array.isArray(err.detail)
-            ? (err.detail as Record<string, unknown>)
-            : null;
-        if (err.status === 413) {
-          const batas =
-            typeof detailObj?.batas_mb === 'number' && detailObj.batas_mb > 0
-              ? detailObj.batas_mb
-              : maxUploadMb;
-          msg = formatUploadLimitErrorMessage(batas);
-        } else if (err.status === 422 && detailObj?.code === 'draft_publik_butuh_persetujuan' && typeof detailObj.message === 'string') {
-          msg = detailObj.message;
-        } else if (typeof detailObj?.message === 'string') {
-          msg = detailObj.message;
-        } else {
-          msg = err.message;
-        }
-      } else if (err instanceof Error) {
-        msg = err.message;
-      }
-      setUploadError(msg);
-      setTimeout(() => {
-        uploadErrorAlertRef.current?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        });
-      }, 100);
+      setUploadError(pesanGalatUnggahDraf(err, maxUploadMb));
+      scrollToUploadError();
     }
   };
 
@@ -1118,13 +1154,21 @@ export default function AnalisaRegulasi() {
           {/* Status Kegagalan Terminal */}
           {documentPolling.data && isDocumentProcessingFailed(documentPolling.data) && (
             <ErrorState
-              title="Ekstraksi Dokumen Gagal di Backend"
-              message={`Dokumen #${uploadedDocumentId} mengalami kegagalan ekstraksi (status: ${documentPolling.data.processing_status}). Pastikan format berkas PDF valid dan tidak terproteksi sandi.`}
+              title="Berkas tidak dapat diproses"
+              message="Dokumen tidak berhasil diekstraksi oleh sistem. Pastikan berkas yang diunggah merupakan dokumen peraturan dalam format PDF yang utuh, tidak terkunci kata sandi, dan memiliki teks yang dapat dibaca. Periksa kembali file yang dipilih, lalu unggah ulang dokumen PDF peraturan yang sesuai."
               retryText="Unggah Berkas Baru"
               onRetry={() => {
+                clearStoredAnalisaWorkspace();
                 setIsPollingActive(false);
                 setSelectedFile(null);
                 setUploadedDocumentId(null);
+                setTitle('');
+                setRegulationNumber('');
+                setExtractionNote(null);
+                setUploadError(null);
+                if (fileInputRef.current) {
+                  fileInputRef.current.value = '';
+                }
               }}
             />
           )}
@@ -1265,6 +1309,36 @@ export default function AnalisaRegulasi() {
             </div>
           )}
 
+          {/* Error Message Box (role="alert" dan auto-scroll, terstruktur Judul + Deskripsi + Solusi) */}
+          {uploadError && (
+            <div
+              ref={uploadErrorAlertRef}
+              role="alert"
+              className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 flex items-start justify-between gap-3 animate-in fade-in"
+            >
+              <div className="flex items-start gap-3">
+                <AlertCircle size={18} className="shrink-0 mt-0.5 text-red-600" />
+                <div className="space-y-1">
+                  <h4 className="font-bold text-red-900">{uploadError.judul}</h4>
+                  <p className="text-red-800 leading-relaxed">{uploadError.deskripsi}</p>
+                  <p className="text-red-700 leading-relaxed">
+                    <span className="font-semibold">Solusi: </span>
+                    {uploadError.solusi}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUploadError(null)}
+                className="text-red-500 hover:text-red-700 p-1 rounded-md hover:bg-red-100/70 transition cursor-pointer shrink-0"
+                aria-label="Tutup pesan galat"
+                title="Tutup"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
+
           {/* Form Kolom Metadata Draf */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1 items-start">
             {/* Indikator Status Ekstraksi Metadata Otomatis */}
@@ -1390,21 +1464,6 @@ export default function AnalisaRegulasi() {
             </div>
           </div>
         </div>
-
-        {/* Error Message Box (role="alert" dan auto-scroll) */}
-        {uploadError && (
-          <div
-            ref={uploadErrorAlertRef}
-            role="alert"
-            className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2.5 animate-in fade-in"
-          >
-            <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-700" />
-            <div className="space-y-0.5">
-              <span className="font-semibold block">Gagal Memproses Permintaan</span>
-              <span>{uploadError}</span>
-            </div>
-          </div>
-        )}
 
         {/* Tombol Aksi Mulai Analisis */}
         <div className="pt-2 flex items-center justify-end">
