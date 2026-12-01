@@ -3,6 +3,8 @@ import {
   Search, 
   AlertCircle, 
   AlertTriangle,
+  Info,
+  X,
   ChevronLeft, 
   ChevronRight, 
   Loader2, 
@@ -16,10 +18,18 @@ import type {
 import { formatFileSize } from '../../../lib/api';
 import { 
   getMatchStatusLabel, 
+  getDocKindLabel,
   getStatusKeberlakuanLabel, 
   getStatusKeberlakuanBadgeClass, 
   getMatchStatusBadgeClass 
 } from '../labels';
+
+const NON_UTAMA_DOC_KINDS = new Set(['abstrak', 'faq', 'lampiran', 'non_regulasi']);
+
+function isEligibleForSelectAllNew(cand: CandidateResponse): boolean {
+  const kind = cand.doc_kind || 'utama';
+  return cand.match_status !== 'sudah_ada' && !NON_UTAMA_DOC_KINDS.has(kind);
+}
 
 interface CandidateTableProps {
   candidates: CandidateResponse[];
@@ -40,6 +50,10 @@ interface CandidateTableProps {
   isLoading?: boolean;
   isUpdatingSelection?: boolean;
   rejectedSelections?: RejectedSelection[];
+  selectionError?: string | null;
+  onDismissSelectionError?: () => void;
+  candidateError?: string | null;
+  onRetryCandidates?: () => void;
 }
 
 export default function CandidateTable({
@@ -61,6 +75,10 @@ export default function CandidateTable({
   isLoading = false,
   isUpdatingSelection = false,
   rejectedSelections = [],
+  selectionError = null,
+  onDismissSelectionError,
+  candidateError = null,
+  onRetryCandidates,
 }: CandidateTableProps) {
   const currentPage = Math.floor(skip / limit) + 1;
   const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -71,13 +89,49 @@ export default function CandidateTable({
   const mungkinAdaCount = summary?.mungkin_ada ?? 0;
   const terpilihCount = summary?.terpilih ?? 0;
 
-  // Cek apakah seluruh kandidat baru di halaman ini terpilih
-  const selectableOnPage = candidates.filter((c) => c.match_status !== 'sudah_ada');
+  // Kandidat yang memenuhi syarat Select All Baru (tidak sudah_ada & bukan non-utama)
+  const selectableOnPage = candidates.filter(isEligibleForSelectAllNew);
   const allSelectedOnPage =
     selectableOnPage.length > 0 && selectableOnPage.every((c) => c.selected);
+  const canSelectAllNew = summary ? baruCount > 0 : selectableOnPage.length > 0;
+  const noNewCandidatesAvailable =
+    !isLoading && !candidateError && totalCount > 0 && baruCount === 0;
+  const hasNonUtamaOnPage = candidates.some((c) => NON_UTAMA_DOC_KINDS.has(c.doc_kind || 'utama'));
+  const emptyMessage =
+    totalCount === 0
+      ? 'Tidak ada berkas PDF atau kandidat URL yang ditemukan pada alamat sumber ini.'
+      : activeMatchTab === 'baru'
+      ? 'Tidak ada kandidat URL berstatus Baru pada pemindaian ini.'
+      : 'Tidak ada kandidat regulasi yang cocok dengan filter atau kata kunci.';
 
   return (
     <div className="space-y-4">
+      {/* Selection error banner if PATCH /selection fails */}
+      {selectionError && (
+        <div
+          role="alert"
+          className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start justify-between gap-2 text-xs text-red-700"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold block">Gagal menyimpan pilihan kandidat</span>
+              <span>{selectionError}</span>
+            </div>
+          </div>
+          {onDismissSelectionError && (
+            <button
+              type="button"
+              onClick={onDismissSelectionError}
+              aria-label="Tutup pesan galat pilihan"
+              className="p-1 text-red-500 hover:text-red-700 rounded transition-colors cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Rejected selection banner if any */}
       {rejectedSelections.length > 0 && (
         <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start text-xs text-amber-800">
@@ -92,6 +146,28 @@ export default function CandidateTable({
               ))}
             </ul>
           </div>
+        </div>
+      )}
+
+      {/* Empty / no new URL notice */}
+      {noNewCandidatesAvailable && (
+        <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex items-start gap-2 text-xs text-blue-800">
+          <Info size={16} className="text-blue-600 shrink-0 mt-0.5" />
+          <span>
+            {mungkinAdaCount > 0
+              ? 'Tidak ada kandidat berstatus Baru pada pemindaian ini. Anda masih dapat meninjau kandidat berstatus Mungkin Ada (berpotensi cocok dengan KB) dan mencentangnya secara manual.'
+              : 'Tidak ada kandidat URL berstatus Baru pada pemindaian ini; seluruh berkas yang ditemukan sudah tersedia di Knowledge Base.'}
+          </span>
+        </div>
+      )}
+
+      {/* Penjelasan aturan Select All jika ada lampiran/non-utama atau Mungkin Ada */}
+      {!isLoading && !candidateError && (hasNonUtamaOnPage || mungkinAdaCount > 0) && (
+        <div className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg flex items-start gap-2 text-[11px] text-gray-600">
+          <Info size={14} className="text-gray-400 shrink-0 mt-0.5" />
+          <span>
+            <strong>Pilih Semua Baru</strong> hanya mencentang dokumen regulasi utama yang belum ada di KB (berkas non-utama seperti lampiran/abstrak/FAQ serta status <em>Sudah Ada</em> dikecualikan secara otomatis dan berkas non-utama tetap dapat dicentang manual).
+          </span>
         </div>
       )}
 
@@ -177,15 +253,22 @@ export default function CandidateTable({
         </div>
 
         {/* Quick Selection Buttons & Terpilih Counter */}
-        <div className="flex items-center space-x-2 shrink-0">
-          <span className="text-xs font-medium text-gray-600 mr-1">
-            Terpilih: <strong className="text-gray-900">{terpilihCount}</strong> berkas
-          </span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isUpdatingSelection ? (
+            <span className="inline-flex items-center text-xs font-medium text-red-700 mr-1">
+              <Loader2 size={13} className="animate-spin mr-1.5" />
+              Menyimpan pilihan...
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-gray-600 mr-1">
+              Terpilih: <strong className="text-gray-900">{terpilihCount}</strong> berkas
+            </span>
+          )}
           <button
             type="button"
-            disabled={isUpdatingSelection || baruCount === 0}
+            disabled={isUpdatingSelection || !canSelectAllNew}
             onClick={onSelectAllNew}
-            className="px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors disabled:opacity-50"
+            className="px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             Pilih Semua Baru
           </button>
@@ -193,7 +276,7 @@ export default function CandidateTable({
             type="button"
             disabled={isUpdatingSelection || terpilihCount === 0}
             onClick={onSelectNone}
-            className="px-2.5 py-1 text-xs font-semibold text-gray-600 bg-gray-100 border border-gray-200 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50"
+            className="px-2.5 py-1 text-xs font-semibold text-gray-600 bg-gray-100 border border-gray-200 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             Hapus Centang
           </button>
@@ -215,7 +298,7 @@ export default function CandidateTable({
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
           <label className="text-xs font-medium text-gray-600 shrink-0 flex items-center">
             <Filter size={13} className="mr-1 text-gray-400" />
             Jenis:
@@ -223,185 +306,332 @@ export default function CandidateTable({
           <select
             value={docKindFilter}
             onChange={(e) => onDocKindFilterChange(e.target.value)}
-            className="py-1.5 px-2.5 border border-gray-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+            className="min-w-0 flex-1 sm:flex-none py-1.5 px-2.5 border border-gray-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
           >
-            <option value="utama">Peraturan Utama</option>
             <option value="all">Semua Jenis Berkas</option>
+            <option value="utama">Peraturan Utama</option>
             <option value="lampiran">Lampiran</option>
-            <option value="perubahan">Perubahan</option>
-            <option value="pencabutan">Pencabutan</option>
+            <option value="perubahan">Peraturan Perubahan</option>
+            <option value="pencabutan">Peraturan Pencabutan</option>
           </select>
         </div>
       </div>
 
-      {/* Main Candidate Table */}
+      {/* Main Candidate List (Mobile Cards + Desktop Table) */}
       <div className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-600 text-[11px] font-bold uppercase tracking-wider">
-                <th className="py-3 px-3.5 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    checked={allSelectedOnPage}
-                    disabled={isUpdatingSelection || selectableOnPage.length === 0}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        onSelectAllNew();
-                      } else {
-                        onSelectNone();
-                      }
-                    }}
-                    className="rounded border-gray-300 text-red-600 focus:ring-red-500 h-3.5 w-3.5 cursor-pointer disabled:opacity-50"
-                  />
-                </th>
-                <th className="py-3 px-3 min-w-[260px]">Judul Regulasi</th>
-                <th className="py-3 px-3 min-w-[130px]">Nomor</th>
-                <th className="py-3 px-3 w-20">Jenis</th>
-                <th className="py-3 px-3 w-28">Bidang</th>
-                <th className="py-3 px-3 w-24">Tanggal</th>
-                <th className="py-3 px-3 w-24">Keberlakuan</th>
-                <th className="py-3 px-3 w-20">Ukuran</th>
-                <th className="py-3 px-3 w-28">Status KB</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-xs">
+        {/* Shared loading / error / empty panel for mobile & non-table states */}
+        {candidateError ? (
+          <div className="py-10 px-4 text-center text-xs text-red-700 space-y-2">
+            <AlertCircle size={24} className="text-red-500 mx-auto" />
+            <p className="font-semibold">Gagal memuat daftar kandidat URL</p>
+            <p className="text-red-600 max-w-md mx-auto">{candidateError}</p>
+            {onRetryCandidates && (
+              <button
+                type="button"
+                onClick={onRetryCandidates}
+                className="mt-1 px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-lg font-semibold text-xs transition-colors cursor-pointer"
+              >
+                Coba Lagi
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Mobile Cards (< md) */}
+            <div className="md:hidden divide-y divide-gray-100">
               {isLoading ? (
-                <tr>
-                  <td colSpan={9} className="py-12 text-center text-gray-500">
-                    <Loader2 size={24} className="animate-spin text-red-600 mx-auto mb-2" />
-                    Memuat daftar kandidat...
-                  </td>
-                </tr>
+                <div className="py-10 text-center text-xs text-gray-500">
+                  <Loader2 size={24} className="animate-spin text-red-600 mx-auto mb-2" />
+                  Memuat daftar kandidat...
+                </div>
               ) : candidates.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-10 text-center text-gray-500">
-                    <AlertCircle size={24} className="text-gray-400 mx-auto mb-2" />
-                    Tidak ada kandidat regulasi yang cocok dengan filter atau kata kunci.
-                  </td>
-                </tr>
+                <div className="py-10 px-4 text-center text-xs text-gray-500">
+                  <AlertCircle size={24} className="text-gray-400 mx-auto mb-2" />
+                  {emptyMessage}
+                </div>
               ) : (
                 candidates.map((cand) => {
                   const isSudahAda = cand.match_status === 'sudah_ada';
                   const title = cand.document_title || cand.filename;
+                  const targetUrl = cand.url || cand.detail_url || '';
 
                   return (
-                    <tr
+                    <div
                       key={cand.id}
-                      className={`hover:bg-gray-50/80 transition-colors ${
+                      className={`p-3.5 space-y-2 text-xs transition-colors ${
                         cand.selected ? 'bg-red-50/20' : ''
-                      } ${isSudahAda ? 'opacity-80 bg-gray-50/40' : ''}`}
+                      } ${isSudahAda ? 'opacity-80 bg-gray-50/50' : ''}`}
                     >
-                      {/* Checkbox */}
-                      <td className="py-3 px-3.5 text-center">
+                      <div className="flex items-start gap-2.5">
                         <input
                           type="checkbox"
+                          aria-label={`Pilih ${title}`}
                           checked={cand.selected}
                           disabled={isSudahAda || isUpdatingSelection}
+                          title={
+                            isSudahAda
+                              ? 'URL sudah ada di Knowledge Base dan tidak dapat dipilih'
+                              : undefined
+                          }
                           onChange={() => onToggleCandidate(cand)}
-                          className="rounded border-gray-300 text-red-600 focus:ring-red-500 h-3.5 w-3.5 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                          className="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500 h-4 w-4 shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                         />
-                      </td>
-
-                      {/* Judul & Link */}
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-gray-900 line-clamp-2" title={title}>
-                          {title}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1">
-                          <a
-                            href={cand.url || cand.detail_url || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center text-[11px] text-gray-500 hover:text-red-700 transition-colors font-mono"
-                          >
-                            <span className="truncate max-w-[220px]">{cand.filename}</span>
-                            <ExternalLink size={10} className="ml-1 shrink-0" />
-                          </a>
-
-                          {cand.match_warning && (
-                            <span className="inline-flex items-center text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                              <AlertTriangle size={10} className="mr-0.5" />
-                              {cand.match_warning}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-start justify-between gap-1.5">
+                            <span className="min-w-0 flex-1 font-semibold text-gray-900 break-words">
+                              {title}
                             </span>
-                          )}
-                        </div>
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 whitespace-nowrap ${getMatchStatusBadgeClass(
+                                cand.match_status
+                              )}`}
+                            >
+                              {getMatchStatusLabel(cand.match_status)}
+                            </span>
+                          </div>
 
-                        {/* Dokumen pembanding jika sudah ada */}
-                        {isSudahAda && cand.match_document && (
-                          <div className="mt-1 text-[11px] text-gray-500 bg-gray-100/80 px-2 py-0.5 rounded border border-gray-200 inline-block">
-                            Sudah ada di KB:{' '}
+                          {targetUrl && (
                             <a
-                              href={`#/knowledge/detail/${cand.match_document.id}`}
+                              href={targetUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="font-medium text-red-700 hover:underline"
+                              title={targetUrl}
+                              className="inline-flex items-start gap-1 text-[11px] text-gray-600 hover:text-red-700 transition-colors font-mono break-all"
                             >
-                              #{cand.match_document.id}{' '}
-                              {cand.match_document.regulation_number || cand.match_document.title}
+                              <span>{targetUrl}</span>
+                              <ExternalLink size={10} className="mt-0.5 shrink-0" />
                             </a>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                            {cand.regulation_number && <span>No: {cand.regulation_number}</span>}
+                            {cand.regulation_type && <span>Jenis: {cand.regulation_type}</span>}
+                            {NON_UTAMA_DOC_KINDS.has(cand.doc_kind || 'utama') && (
+                              <span className="px-1.5 py-0.2 bg-gray-100 text-gray-600 border border-gray-200 rounded text-[10px]">
+                                {getDocKindLabel(cand.doc_kind)}
+                              </span>
+                            )}
+                            <span>{formatFileSize(cand.size_bytes)}</span>
                           </div>
-                        )}
-                      </td>
 
-                      {/* Nomor */}
-                      <td className="py-3 px-3 text-gray-700 font-medium">
-                        {cand.regulation_number || '-'}
-                      </td>
-
-                      {/* Jenis */}
-                      <td className="py-3 px-3">
-                        <span className="font-semibold text-gray-800">
-                          {cand.regulation_type || '-'}
-                        </span>
-                      </td>
-
-                      {/* Bidang */}
-                      <td className="py-3 px-3 text-gray-600">
-                        {cand.bidang || '-'}
-                      </td>
-
-                      {/* Tanggal / Tahun */}
-                      <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
-                        {cand.release_date || (cand.regulation_year ? String(cand.regulation_year) : '-')}
-                      </td>
-
-                      {/* Status Keberlakuan */}
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getStatusKeberlakuanBadgeClass(
-                            cand.status_keberlakuan
-                          )}`}
-                        >
-                          {getStatusKeberlakuanLabel(cand.status_keberlakuan)}
-                        </span>
-                      </td>
-
-                      {/* Ukuran */}
-                      <td className="py-3 px-3 text-gray-600 font-mono text-[11px] whitespace-nowrap">
-                        {formatFileSize(cand.size_bytes)}
-                      </td>
-
-                      {/* Status KB */}
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getMatchStatusBadgeClass(
-                            cand.match_status
-                          )}`}
-                        >
-                          {getMatchStatusLabel(cand.match_status)}
-                        </span>
-                      </td>
-                    </tr>
+                          {isSudahAda && cand.match_document && (
+                            <div className="text-[11px] text-gray-500 bg-gray-100/80 px-2 py-1 rounded border border-gray-200 break-words">
+                              Sudah ada di KB:{' '}
+                              <a
+                                href={`#/knowledge/detail/${cand.match_document.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-medium text-red-700 hover:underline"
+                              >
+                                #{cand.match_document.id}{' '}
+                                {cand.match_document.regulation_number || cand.match_document.title}
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            {/* Desktop Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-600 text-[11px] font-bold uppercase tracking-wider">
+                    <th className="py-3 px-3.5 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua kandidat baru"
+                        checked={allSelectedOnPage}
+                        disabled={isUpdatingSelection || !canSelectAllNew}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            onSelectAllNew();
+                          } else {
+                            onSelectNone();
+                          }
+                        }}
+                        className="rounded border-gray-300 text-red-600 focus:ring-red-500 h-3.5 w-3.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                    </th>
+                    <th className="py-3 px-3 min-w-[280px] max-w-[380px]">Judul &amp; Alamat URL</th>
+                    <th className="py-3 px-3 min-w-[120px]">Nomor</th>
+                    <th className="py-3 px-3 w-20">Jenis</th>
+                    <th className="py-3 px-3 w-28">Bidang</th>
+                    <th className="py-3 px-3 w-24">Tanggal</th>
+                    <th className="py-3 px-3 w-24">Keberlakuan</th>
+                    <th className="py-3 px-3 w-20">Ukuran</th>
+                    <th className="py-3 px-3 w-28">Status KB</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-xs">
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 text-center text-gray-500">
+                        <Loader2 size={24} className="animate-spin text-red-600 mx-auto mb-2" />
+                        Memuat daftar kandidat...
+                      </td>
+                    </tr>
+                  ) : candidates.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-10 text-center text-gray-500">
+                        <AlertCircle size={24} className="text-gray-400 mx-auto mb-2" />
+                        {emptyMessage}
+                      </td>
+                    </tr>
+                  ) : (
+                    candidates.map((cand) => {
+                      const isSudahAda = cand.match_status === 'sudah_ada';
+                      const title = cand.document_title || cand.filename;
+                      const targetUrl = cand.url || cand.detail_url || '';
+
+                      return (
+                        <tr
+                          key={cand.id}
+                          className={`hover:bg-gray-50/80 transition-colors ${
+                            cand.selected ? 'bg-red-50/20' : ''
+                          } ${isSudahAda ? 'opacity-80 bg-gray-50/40' : ''}`}
+                        >
+                          {/* Checkbox */}
+                          <td className="py-3 px-3.5 text-center align-top">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${title}`}
+                              checked={cand.selected}
+                              disabled={isSudahAda || isUpdatingSelection}
+                              title={
+                                isSudahAda
+                                  ? 'URL sudah ada di Knowledge Base dan tidak dapat dipilih'
+                                  : undefined
+                              }
+                              onChange={() => onToggleCandidate(cand)}
+                              className="rounded border-gray-300 text-red-600 focus:ring-red-500 h-3.5 w-3.5 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed mt-0.5"
+                            />
+                          </td>
+
+                          {/* Judul & Alamat URL */}
+                          <td className="py-3 px-3 max-w-[380px]">
+                            <div className="font-semibold text-gray-900 line-clamp-2" title={title}>
+                              {title}
+                            </div>
+
+                            {targetUrl && (
+                              <a
+                                href={targetUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={targetUrl}
+                                className="mt-1 inline-flex items-start gap-1 text-[11px] text-gray-600 hover:text-red-700 transition-colors font-mono break-all"
+                              >
+                                <span className="line-clamp-2">{targetUrl}</span>
+                                <ExternalLink size={10} className="mt-0.5 shrink-0" />
+                              </a>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              {cand.filename && cand.filename !== targetUrl && (
+                                <span
+                                  className="text-[10px] text-gray-400 font-mono truncate max-w-[240px]"
+                                  title={cand.filename}
+                                >
+                                  {cand.filename}
+                                </span>
+                              )}
+
+                              {NON_UTAMA_DOC_KINDS.has(cand.doc_kind || 'utama') && (
+                                <span className="inline-flex items-center text-[10px] text-gray-600 bg-gray-100 px-1.5 py-0.2 rounded border border-gray-200">
+                                  {getDocKindLabel(cand.doc_kind)}
+                                </span>
+                              )}
+
+                              {cand.match_warning && (
+                                <span className="inline-flex items-center text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
+                                  <AlertTriangle size={10} className="mr-0.5" />
+                                  {cand.match_warning}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Dokumen pembanding jika sudah ada */}
+                            {isSudahAda && cand.match_document && (
+                              <div className="mt-1 text-[11px] text-gray-500 bg-gray-100/80 px-2 py-0.5 rounded border border-gray-200 inline-block">
+                                Sudah ada di KB:{' '}
+                                <a
+                                  href={`#/knowledge/detail/${cand.match_document.id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-medium text-red-700 hover:underline"
+                                >
+                                  #{cand.match_document.id}{' '}
+                                  {cand.match_document.regulation_number || cand.match_document.title}
+                                </a>
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Nomor */}
+                          <td className="py-3 px-3 text-gray-700 font-medium">
+                            {cand.regulation_number || '-'}
+                          </td>
+
+                          {/* Jenis */}
+                          <td className="py-3 px-3">
+                            <span className="font-semibold text-gray-800">
+                              {cand.regulation_type || '-'}
+                            </span>
+                          </td>
+
+                          {/* Bidang */}
+                          <td className="py-3 px-3 text-gray-600">
+                            {cand.bidang || '-'}
+                          </td>
+
+                          {/* Tanggal / Tahun */}
+                          <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
+                            {cand.release_date || (cand.regulation_year ? String(cand.regulation_year) : '-')}
+                          </td>
+
+                          {/* Status Keberlakuan */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getStatusKeberlakuanBadgeClass(
+                                cand.status_keberlakuan
+                              )}`}
+                            >
+                              {getStatusKeberlakuanLabel(cand.status_keberlakuan)}
+                            </span>
+                          </td>
+
+                          {/* Ukuran */}
+                          <td className="py-3 px-3 text-gray-600 font-mono text-[11px] whitespace-nowrap">
+                            {formatFileSize(cand.size_bytes)}
+                          </td>
+
+                          {/* Status KB */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getMatchStatusBadgeClass(
+                                cand.match_status
+                              )}`}
+                            >
+                              {getMatchStatusLabel(cand.match_status)}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs text-gray-600">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-gray-50/70 border-t border-gray-200 text-xs text-gray-600">
           <div>
             Menampilkan <span className="font-semibold text-gray-900">{candidates.length > 0 ? skip + 1 : 0}</span> sampai{' '}
             <span className="font-semibold text-gray-900">
@@ -415,7 +645,8 @@ export default function CandidateTable({
               type="button"
               disabled={currentPage <= 1 || isLoading}
               onClick={() => onPageChange(Math.max(0, skip - limit))}
-              className="p-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40 transition-colors"
+              aria-label="Halaman sebelumnya"
+              className="p-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40 transition-colors cursor-pointer"
             >
               <ChevronLeft size={14} />
             </button>
@@ -426,7 +657,8 @@ export default function CandidateTable({
               type="button"
               disabled={currentPage >= totalPages || isLoading}
               onClick={() => onPageChange(skip + limit)}
-              className="p-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40 transition-colors"
+              aria-label="Halaman berikutnya"
+              className="p-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40 transition-colors cursor-pointer"
             >
               <ChevronRight size={14} />
             </button>

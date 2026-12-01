@@ -1,13 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   ArrowRight, 
   Loader2, 
   AlertCircle, 
   AlertTriangle,
+  CheckCircle,
   RotateCcw, 
   Database,
   Archive,
   Layers,
+  X,
   XCircle
 } from 'lucide-react';
 import { 
@@ -40,7 +42,7 @@ import CandidateTable from './components/CandidateTable';
 import PullResultSummary from './components/PullResultSummary';
 import JobHistory from './components/JobHistory';
 import { ErrorState } from '../../components/ErrorState';
-import { getStatusPindaiLabel } from './labels';
+import { getStatusPindaiLabel, formatIngestApiError } from './labels';
 import { mockScrapedDocs, type MockScrapedDoc } from './mock';
 
 // "Semua Halaman (Penuh)" harus benar-benar berarti "tanpa batas buatan", bukan
@@ -59,12 +61,17 @@ export default function ScrapingTab() {
   const [sources, setSources] = useState<ScrapingSourceResponse[]>([]);
   const [selectedSource, setSelectedSource] = useState<ScrapingSourceResponse | null>(null);
   const [isLoadingSources, setIsLoadingSources] = useState(isApiConfigured);
+  const [sourcesError, setSourcesError] = useState<string | null>(null);
+  const [sourceSuccessMessage, setSourceSuccessMessage] = useState<string | null>(null);
+  const [sourceActionError, setSourceActionError] = useState<string | null>(null);
 
   // Source Modal state
   const [isSourceModalOpen, setIsSourceModalOpen] = useState(false);
   const [sourceModalMode, setSourceModalMode] = useState<'create' | 'edit'>('create');
+  const [sourceModalOpenCount, setSourceModalOpenCount] = useState(0);
   const [editingSource, setEditingSource] = useState<ScrapingSourceResponse | null>(null);
   const [sourceToDelete, setSourceToDelete] = useState<ScrapingSourceResponse | null>(null);
+  const [isDeletingSource, setIsDeletingSource] = useState(false);
 
   // Form parameter states
   const [crawlDepth, setCrawlDepth] = useState<number>(1);
@@ -80,25 +87,34 @@ export default function ScrapingTab() {
   const [manualScanSession, setManualScanSession] = useState<ScanSessionResponse | null>(null);
   const [isScanInitiating, setIsScanInitiating] = useState<boolean>(false);
   const [scanInitError, setScanInitError] = useState<string | null>(null);
+  const [isCancellingScan, setIsCancellingScan] = useState<boolean>(false);
+  const [scanActionError, setScanActionError] = useState<string | null>(null);
 
   // Candidates Table State
   const [candidates, setCandidates] = useState<CandidateResponse[]>([]);
   const [candidateTotal, setCandidateTotal] = useState<number>(0);
   const [candidateSkip, setCandidateSkip] = useState<number>(0);
-  const candidateLimit = 20;
+  const candidateLimit = 50;
   const [matchTab, setMatchTab] = useState<string>('all');
-  const [docKindFilter, setDocKindFilter] = useState<string>('utama');
+  const [docKindFilter, setDocKindFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [isLoadingCandidates, setIsLoadingCandidates] = useState<boolean>(false);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
   const [isUpdatingSelection, setIsUpdatingSelection] = useState<boolean>(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
   const [rejectedSelections, setRejectedSelections] = useState<RejectedSelection[]>([]);
 
   // Pulling execution state (Step 3)
   const [pullDestination, setPullDestination] = useState<'knowledge_base' | 'unduh_folder'>('knowledge_base');
   const [isPullInitiating, setIsPullInitiating] = useState<boolean>(false);
   const [isPullRunning, setIsPullRunning] = useState<boolean>(false);
+  const [pullStatusMessage, setPullStatusMessage] = useState<string | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
+
+  const isSelectionSubmittingRef = useRef<boolean>(false);
+  const isPullSubmittingRef = useRef<boolean>(false);
+  const isScanSubmittingRef = useRef<boolean>(false);
 
   // Mock Mode States (when !isApiConfigured)
   const [mockDocs] = useState<MockScrapedDoc[]>(mockScrapedDocs);
@@ -111,42 +127,63 @@ export default function ScrapingTab() {
   // --------------------------------------------------------------------------
   // 1. Load Initial Sources & Categories
   // --------------------------------------------------------------------------
-  useEffect(() => {
+  const loadSources = useCallback(async (preferSourceId?: number) => {
     if (!isApiConfigured) return;
-    let mounted = true;
-    getScrapingSources()
-      .then((data) => {
-        if (!mounted) return;
-        setSources(data);
-        const scrapingSources = data.filter(
-          (s) => s.source_type === 'situs_web' || s.source_type === 'onedrive_public'
-        );
-        if (
-          scrapingSources.length > 0 &&
-          (!selectedSource || selectedSource.source_type === 'folder_lokal')
-        ) {
-          const firstActive = scrapingSources.find((s) => s.is_active) || scrapingSources[0];
-          setSelectedSource(firstActive);
-          setCrawlDepth(firstActive.crawl_depth || 1);
-          if (firstActive.default_naming_format) {
-            setNamingFormat(firstActive.default_naming_format);
-          }
-          if (firstActive.default_naming_separator) {
-            setNamingSeparator(firstActive.default_naming_separator);
-          }
+    void Promise.resolve().then(() => {
+      setIsLoadingSources(true);
+      setSourcesError(null);
+    });
+
+    try {
+      const data = await getScrapingSources();
+      setSources(data);
+      const scrapingSources = data.filter(
+        (s) => s.source_type === 'situs_web' || s.source_type === 'onedrive_public'
+      );
+
+      if (scrapingSources.length === 0) {
+        setSelectedSource(null);
+        return;
+      }
+
+      const preferred =
+        preferSourceId !== undefined
+          ? scrapingSources.find((s) => s.id === preferSourceId)
+          : undefined;
+
+      setSelectedSource((prev) => {
+        if (preferred) return preferred;
+        if (prev) {
+          const refreshed = scrapingSources.find((s) => s.id === prev.id);
+          if (refreshed) return refreshed;
         }
-      })
-      .catch((err) => {
-        console.warn('Gagal memuat sumber scraping:', err);
-      })
-      .finally(() => {
-        if (mounted) setIsLoadingSources(false);
+        const firstActive = scrapingSources.find((s) => s.is_active) || scrapingSources[0];
+        return firstActive;
       });
 
-    return () => {
-      mounted = false;
-    };
-  }, [selectedSource]);
+      const targetForDefaults = preferred || scrapingSources.find((s) => s.is_active) || scrapingSources[0];
+      if (targetForDefaults && (preferred || preferSourceId !== undefined)) {
+        setCrawlDepth(targetForDefaults.crawl_depth || 1);
+        if (targetForDefaults.default_naming_format) {
+          setNamingFormat(targetForDefaults.default_naming_format);
+        }
+        if (targetForDefaults.default_naming_separator) {
+          setNamingSeparator(targetForDefaults.default_naming_separator);
+        }
+      }
+    } catch (err: unknown) {
+      setSourcesError(
+        formatIngestApiError(err, 'Gagal memuat daftar sumber scraping dari peladen.')
+      );
+    } finally {
+      setIsLoadingSources(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isApiConfigured) return;
+    void Promise.resolve().then(() => loadSources());
+  }, [loadSources]);
 
   useEffect(() => {
     if (!isApiConfigured) return;
@@ -218,11 +255,24 @@ export default function ScrapingTab() {
       setManualScanSession(data);
       if (data.status === 'selesai') {
         setIsPullRunning(false);
-        // Load all final candidates with pull outcome
-        getScanCandidates(data.id, { limit: 100 }).then((res) => {
-          setCandidates(res.items || []);
-          setStep(4);
-        });
+        // Load pulled candidates with pull outcome
+        getScanCandidates(data.id, { selected: true, limit: 200 })
+          .then((res) => {
+            if (res.items && res.items.length > 0) {
+              setCandidates(res.items);
+            }
+            setStep(4);
+          })
+          .catch((err) => {
+            console.warn('Gagal memuat rincian hasil penarikan:', err);
+            setStep(4);
+          });
+      } else if (data.status === 'gagal' || data.status === 'dibatalkan') {
+        setIsPullRunning(false);
+        setPullError(
+          data.error_message ||
+            'Penarikan dokumen gagal atau dibatalkan sebelum selesai.'
+        );
       }
     },
     onError: (err) => {
@@ -231,8 +281,13 @@ export default function ScrapingTab() {
     maxConsecutiveErrors: 3,
   });
 
-  // Derived scanSession from polling or manual action
-  const scanSession = (step === 3 ? pullPolling.data : scanPolling.data) || manualScanSession;
+  // Derived scanSession prioritizing explicit updates (selection/terminal) over stale polling cache
+  const activeScanPollData = scanPolling.data?.id === activeScanId ? scanPolling.data : null;
+  const activePullPollData = pullPolling.data?.id === activeScanId ? pullPolling.data : null;
+  const scanSession =
+    step === 3 && isPullRunning
+      ? activePullPollData || manualScanSession
+      : manualScanSession || (step === 3 ? activePullPollData : activeScanPollData);
   const setScanSession = useCallback((session: ScanSessionResponse | null) => {
     setManualScanSession(session);
   }, []);
@@ -240,57 +295,81 @@ export default function ScrapingTab() {
   // --------------------------------------------------------------------------
   // 4. Load Candidates when scan session is ready
   // --------------------------------------------------------------------------
+  const fetchCandidatePage = useCallback(
+    async (scanId: number, signal?: AbortSignal) => {
+      const res = await getScanCandidates(
+        scanId,
+        {
+          skip: candidateSkip,
+          limit: candidateLimit,
+          match_status: matchTab === 'all' ? undefined : matchTab,
+          doc_kind: docKindFilter === 'all' ? undefined : docKindFilter,
+          q: debouncedSearch.trim() || undefined,
+        },
+        signal
+      );
+      return res;
+    },
+    [candidateSkip, candidateLimit, matchTab, docKindFilter, debouncedSearch]
+  );
+
   const loadCandidates = useCallback(async () => {
     if (!activeScanId) return;
     void Promise.resolve().then(() => {
       setIsLoadingCandidates(true);
+      setCandidateError(null);
     });
     try {
-      const res = await getScanCandidates(activeScanId, {
-        skip: candidateSkip,
-        limit: candidateLimit,
-        match_status: matchTab === 'all' ? undefined : matchTab,
-        doc_kind: docKindFilter === 'all' ? undefined : docKindFilter,
-        q: debouncedSearch.trim() || undefined,
-      });
+      const res = await fetchCandidatePage(activeScanId);
       setCandidates(res.items || []);
       setCandidateTotal(res.total || 0);
-    } catch (err) {
-      console.warn('Gagal memuat kandidat:', err);
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setCandidateError(
+        formatIngestApiError(err, 'Gagal memuat daftar kandidat URL dari peladen.')
+      );
     } finally {
       setIsLoadingCandidates(false);
     }
-  }, [activeScanId, candidateSkip, candidateLimit, matchTab, docKindFilter, debouncedSearch]);
+  }, [activeScanId, fetchCandidatePage]);
 
   useEffect(() => {
     if (!activeScanId || step !== 2) return;
     const status = scanSession?.status;
-    if (status !== 'siap_dipilih' && status !== 'selesai') return;
+    if (status !== 'siap_dipilih' && status !== 'selesai' && status !== 'dibatalkan') return;
 
+    const controller = new AbortController();
     let mounted = true;
-    getScanCandidates(activeScanId, {
-      skip: candidateSkip,
-      limit: candidateLimit,
-      match_status: matchTab === 'all' ? undefined : matchTab,
-      doc_kind: docKindFilter === 'all' ? undefined : docKindFilter,
-      q: debouncedSearch.trim() || undefined,
-    })
+
+    void Promise.resolve().then(() => {
+      if (!mounted) return;
+      setIsLoadingCandidates(true);
+      setCandidateError(null);
+    });
+
+    fetchCandidatePage(activeScanId, controller.signal)
       .then((res) => {
         if (!mounted) return;
         setCandidates(res.items || []);
         setCandidateTotal(res.total || 0);
         setIsLoadingCandidates(false);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (!mounted) return;
-        console.warn('Gagal memuat kandidat:', err);
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setCandidateError(
+          formatIngestApiError(err, 'Gagal memuat daftar kandidat URL dari peladen.')
+        );
         setIsLoadingCandidates(false);
       });
 
     return () => {
       mounted = false;
+      controller.abort();
     };
-  }, [activeScanId, step, scanSession?.status, candidateSkip, candidateLimit, matchTab, docKindFilter, debouncedSearch]);
+  }, [activeScanId, step, scanSession?.status, fetchCandidatePage]);
 
 
   // --------------------------------------------------------------------------
@@ -299,56 +378,84 @@ export default function ScrapingTab() {
   const handleOpenAddSource = () => {
     setEditingSource(null);
     setSourceModalMode('create');
+    setSourceModalOpenCount((c) => c + 1);
+    setSourceActionError(null);
     setIsSourceModalOpen(true);
   };
 
   const handleOpenEditSource = (source: ScrapingSourceResponse) => {
     setEditingSource(source);
     setSourceModalMode('edit');
+    setSourceModalOpenCount((c) => c + 1);
+    setSourceActionError(null);
     setIsSourceModalOpen(true);
   };
 
   const handleSaveSource = async (payload: ScrapingSourceCreate | ScrapingSourceUpdate) => {
+    setSourceActionError(null);
+    setScanInitError(null);
+
     if (sourceModalMode === 'edit' && editingSource) {
       const updated = await updateScrapingSource(editingSource.id, payload as ScrapingSourceUpdate);
       setSources((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
       if (selectedSource?.id === updated.id) {
         setSelectedSource(updated);
+        setCrawlDepth(updated.crawl_depth || 1);
       }
+      setSourceSuccessMessage(`Konfigurasi sumber "${updated.name}" berhasil diperbarui.`);
+      void getScrapingSources().then(setSources).catch(() => {});
     } else {
       const created = await createScrapingSource(payload as ScrapingSourceCreate);
       setSources((prev) => [created, ...prev]);
       setSelectedSource(created);
       setCrawlDepth(created.crawl_depth || 1);
+      setSourceSuccessMessage(`Sumber "${created.name}" (${created.url}) berhasil ditambahkan dan dipilih.`);
+      void loadSources(created.id);
     }
   };
 
   const handleToggleActiveSource = async (source: ScrapingSourceResponse) => {
+    setSourceActionError(null);
     try {
       const updated = await updateScrapingSource(source.id, { is_active: !source.is_active });
       setSources((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
       if (selectedSource?.id === updated.id) {
         setSelectedSource(updated);
       }
-    } catch (err) {
-      console.error('Gagal mengubah status aktif sumber:', err);
+      setSourceSuccessMessage(
+        `Sumber "${updated.name}" sekarang ${updated.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`
+      );
+    } catch (err: unknown) {
+      setSourceActionError(
+        formatIngestApiError(err, 'Gagal mengubah status aktif sumber regulasi.')
+      );
     }
   };
 
   const handleDeleteSource = async () => {
-    if (!sourceToDelete) return;
+    if (!sourceToDelete || isDeletingSource) return;
+    setIsDeletingSource(true);
+    setSourceActionError(null);
     try {
-      await deleteScrapingSource(sourceToDelete.id);
-      setSources((prev) => prev.filter((s) => s.id !== sourceToDelete.id));
-      if (selectedSource?.id === sourceToDelete.id) {
+      const deletedName = sourceToDelete.name;
+      const deletedId = sourceToDelete.id;
+      await deleteScrapingSource(deletedId);
+      setSources((prev) => prev.filter((s) => s.id !== deletedId));
+      if (selectedSource?.id === deletedId) {
         const remaining = sources.filter(
-          (s) => s.id !== sourceToDelete.id && (s.source_type === 'situs_web' || s.source_type === 'onedrive_public')
+          (s) => s.id !== deletedId && (s.source_type === 'situs_web' || s.source_type === 'onedrive_public')
         );
         setSelectedSource(remaining.length > 0 ? remaining[0] : null);
       }
       setSourceToDelete(null);
-    } catch (err) {
-      console.error('Gagal menghapus sumber:', err);
+      setSourceSuccessMessage(`Sumber "${deletedName}" berhasil dihapus.`);
+    } catch (err: unknown) {
+      setSourceToDelete(null);
+      setSourceActionError(
+        formatIngestApiError(err, 'Gagal menghapus sumber regulasi. Silakan coba kembali.')
+      );
+    } finally {
+      setIsDeletingSource(false);
     }
   };
 
@@ -376,10 +483,22 @@ export default function ScrapingTab() {
       setScanInitError('Pilih salah satu sumber regulasi terdaftar terlebih dahulu.');
       return;
     }
+    if (isScanSubmittingRef.current || isScanInitiating) return;
 
+    isScanSubmittingRef.current = true;
     setIsScanInitiating(true);
     setScanInitError(null);
+    setScanActionError(null);
+    setSourceSuccessMessage(null);
+    setManualScanSession(null);
+    setCandidates([]);
+    setCandidateTotal(0);
+    setCandidateSkip(0);
+    setCandidateError(null);
+    setSelectionError(null);
     setRejectedSelections([]);
+    setPullError(null);
+    setPullStatusMessage(null);
 
     try {
       const res = await createScan({
@@ -391,9 +510,11 @@ export default function ScrapingTab() {
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setScanInitError(msg || 'Gagal memulai pemindaian sumber');
+      setScanInitError(
+        formatIngestApiError(err, 'Gagal memulai pemindaian sumber. Silakan coba kembali.')
+      );
     } finally {
+      isScanSubmittingRef.current = false;
       setIsScanInitiating(false);
     }
   };
@@ -404,99 +525,103 @@ export default function ScrapingTab() {
       setStep(1);
       return;
     }
-    if (!activeScanId) return;
+    if (!activeScanId || isCancellingScan) return;
 
+    setIsCancellingScan(true);
+    setScanActionError(null);
     try {
       const res = await cancelScan(activeScanId);
       setScanSession(res);
-    } catch (err) {
-      console.error('Gagal membatalkan pemindaian:', err);
+    } catch (err: unknown) {
+      setScanActionError(
+        formatIngestApiError(err, 'Gagal membatalkan pemindaian. Silakan coba kembali.')
+      );
+    } finally {
+      setIsCancellingScan(false);
     }
   };
 
   // --------------------------------------------------------------------------
   // Selection Handlers (Candidate Selection)
   // --------------------------------------------------------------------------
+  const applySelectionSummary = useCallback((summary: ScanSessionResponse['candidates_summary']) => {
+    setManualScanSession((prev) => (prev ? { ...prev, candidates_summary: summary } : prev));
+  }, []);
+
   const handleToggleCandidate = async (cand: CandidateResponse) => {
-    if (!isApiConfigured || !activeScanId) return;
+    if (!isApiConfigured || !activeScanId || isSelectionSubmittingRef.current) return;
+    isSelectionSubmittingRef.current = true;
     setIsUpdatingSelection(true);
+    setSelectionError(null);
     try {
+      const nextSelected = !cand.selected;
       const res = await updateScanSelection(activeScanId, {
         action: 'set',
         candidate_ids: [cand.id],
-        selected: !cand.selected,
+        selected: nextSelected,
       });
 
-      setCandidates((prev) =>
-        prev.map((c) => (c.id === cand.id ? { ...c, selected: !cand.selected } : c))
+      const rejectedSet = new Set((res.rejected_ids || []).map((r) => r.id));
+      if (!rejectedSet.has(cand.id)) {
+        setCandidates((prev) =>
+          prev.map((c) => (c.id === cand.id ? { ...c, selected: nextSelected } : c))
+        );
+      }
+
+      applySelectionSummary(res.summary);
+      setRejectedSelections(res.rejected_ids || []);
+    } catch (err: unknown) {
+      setSelectionError(
+        formatIngestApiError(err, 'Gagal memperbarui pilihan kandidat. Silakan coba kembali.')
       );
-
-      if (scanSession) {
-        setScanSession({
-          ...scanSession,
-          candidates_summary: res.summary,
-        });
-      }
-
-      if (res.rejected_ids && res.rejected_ids.length > 0) {
-        setRejectedSelections(res.rejected_ids);
-      }
-    } catch (err) {
-      console.error('Gagal memperbarui centang kandidat:', err);
     } finally {
+      isSelectionSubmittingRef.current = false;
       setIsUpdatingSelection(false);
     }
   };
 
   const handleSelectAllNew = async () => {
-    if (!isApiConfigured || !activeScanId) return;
+    if (!isApiConfigured || !activeScanId || isSelectionSubmittingRef.current) return;
+    isSelectionSubmittingRef.current = true;
     setIsUpdatingSelection(true);
+    setSelectionError(null);
     try {
       const res = await updateScanSelection(activeScanId, {
         action: 'select_all_new',
       });
 
-      // Refetch candidate page
       await loadCandidates();
-
-      if (scanSession) {
-        setScanSession({
-          ...scanSession,
-          candidates_summary: res.summary,
-        });
-      }
-
-      if (res.rejected_ids && res.rejected_ids.length > 0) {
-        setRejectedSelections(res.rejected_ids);
-      }
-    } catch (err) {
-      console.error('Gagal memilih semua baru:', err);
+      applySelectionSummary(res.summary);
+      setRejectedSelections(res.rejected_ids || []);
+    } catch (err: unknown) {
+      setSelectionError(
+        formatIngestApiError(err, 'Gagal memilih seluruh kandidat baru. Silakan coba kembali.')
+      );
     } finally {
+      isSelectionSubmittingRef.current = false;
       setIsUpdatingSelection(false);
     }
   };
 
   const handleSelectNone = async () => {
-    if (!isApiConfigured || !activeScanId) return;
+    if (!isApiConfigured || !activeScanId || isSelectionSubmittingRef.current) return;
+    isSelectionSubmittingRef.current = true;
     setIsUpdatingSelection(true);
+    setSelectionError(null);
     try {
       const res = await updateScanSelection(activeScanId, {
         action: 'select_none',
       });
 
-      // Refetch candidate page
       await loadCandidates();
-
-      if (scanSession) {
-        setScanSession({
-          ...scanSession,
-          candidates_summary: res.summary,
-        });
-      }
+      applySelectionSummary(res.summary);
       setRejectedSelections([]);
-    } catch (err) {
-      console.error('Gagal menghapus centang:', err);
+    } catch (err: unknown) {
+      setSelectionError(
+        formatIngestApiError(err, 'Gagal menghapus pilihan kandidat. Silakan coba kembali.')
+      );
     } finally {
+      isSelectionSubmittingRef.current = false;
       setIsUpdatingSelection(false);
     }
   };
@@ -505,12 +630,16 @@ export default function ScrapingTab() {
   // Start Pull Flow (Step 2 -> 3 -> 4)
   // --------------------------------------------------------------------------
   const handleProceedToPull = () => {
+    setPullError(null);
+    setPullStatusMessage(null);
     setStep(3);
   };
 
   const handleExecutePull = async () => {
     if (!isApiConfigured) {
       // Mock pull execution
+      if (isPullSubmittingRef.current || isPullRunning) return;
+      isPullSubmittingRef.current = true;
       setIsPullRunning(true);
       setMockPullProgress(10);
       const timer = setInterval(() => {
@@ -518,6 +647,7 @@ export default function ScrapingTab() {
           if (prev >= 100) {
             clearInterval(timer);
             setIsPullRunning(false);
+            isPullSubmittingRef.current = false;
             setStep(4);
             return 100;
           }
@@ -527,12 +657,17 @@ export default function ScrapingTab() {
       return;
     }
 
-    if (!activeScanId) return;
+    if (!activeScanId || isPullSubmittingRef.current || isPullInitiating || isPullRunning) {
+      return;
+    }
+
+    isPullSubmittingRef.current = true;
     setIsPullInitiating(true);
     setPullError(null);
+    setPullStatusMessage(null);
 
     try {
-      await startScanPull(
+      const res = await startScanPull(
         activeScanId,
         {
           destination: pullDestination,
@@ -543,11 +678,25 @@ export default function ScrapingTab() {
         false // asynchronous (wait=false)
       );
 
-      setIsPullRunning(true);
+      if ('status' in res && res.status === 'selesai') {
+        setManualScanSession(res as ScanSessionResponse);
+        const pulledRes = await getScanCandidates(activeScanId, { selected: true, limit: 200 });
+        if (pulledRes.items && pulledRes.items.length > 0) {
+          setCandidates(pulledRes.items);
+        }
+        setStep(4);
+      } else {
+        if ('message' in res && typeof res.message === 'string') {
+          setPullStatusMessage(res.message);
+        }
+        setIsPullRunning(true);
+      }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setPullError(msg || 'Gagal memulai penarikan dokumen');
+      setPullError(
+        formatIngestApiError(err, 'Gagal memulai penarikan dokumen terpilih. Silakan coba kembali.')
+      );
     } finally {
+      isPullSubmittingRef.current = false;
       setIsPullInitiating(false);
     }
   };
@@ -558,11 +707,18 @@ export default function ScrapingTab() {
     setActiveScanId(null);
     setScanSession(null);
     setCandidates([]);
+    setCandidateTotal(0);
     setCandidateSkip(0);
+    setCandidateError(null);
+    setSelectionError(null);
     setRejectedSelections([]);
+    setPullError(null);
+    setPullStatusMessage(null);
     setMockProgress(0);
     setMockPullProgress(0);
     setIsPullRunning(false);
+    isSelectionSubmittingRef.current = false;
+    isPullSubmittingRef.current = false;
   };
 
   // Sample metadata for naming preview
@@ -585,7 +741,9 @@ export default function ScrapingTab() {
 
   // Status checks for UI
   const isScanningActive =
-    scanSession?.status === 'antrian' || scanSession?.status === 'memindai';
+    scanSession?.status === 'antrian' ||
+    scanSession?.status === 'memindai' ||
+    (step === 2 && !scanSession && !scanPolling.error);
   const isScanReady =
     scanSession?.status === 'siap_dipilih' || scanSession?.status === 'selesai';
   const isScanCancelled = scanSession?.status === 'dibatalkan';
@@ -609,8 +767,51 @@ export default function ScrapingTab() {
             Pilih sumber regulasi terdaftar atau tambahkan URL portal baru untuk memindai berkas PDF.
           </p>
 
+          {sourceSuccessMessage && (
+            <div
+              role="status"
+              className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start justify-between gap-2 text-xs text-emerald-800"
+            >
+              <div className="flex items-start gap-2">
+                <CheckCircle size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                <span>{sourceSuccessMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSourceSuccessMessage(null)}
+                aria-label="Tutup notifikasi sukses sumber"
+                className="p-0.5 text-emerald-600 hover:text-emerald-800 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {sourceActionError && (
+            <div
+              role="alert"
+              className="mb-4 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start justify-between gap-2 text-xs text-red-700"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                <span>{sourceActionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSourceActionError(null)}
+                aria-label="Tutup pesan galat sumber"
+                className="p-0.5 text-red-500 hover:text-red-700 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {scanInitError && (
-            <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700">
+            <div
+              role="alert"
+              className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700"
+            >
               <AlertCircle size={16} className="text-red-600 mr-2 shrink-0 mt-0.5" />
               <span>{scanInitError}</span>
             </div>
@@ -637,6 +838,10 @@ export default function ScrapingTab() {
                 onDeleteSourceClick={(s) => setSourceToDelete(s)}
                 onToggleActiveClick={handleToggleActiveSource}
                 isLoading={isLoadingSources}
+                error={sourcesError}
+                onRetry={() => {
+                  void loadSources();
+                }}
               />
             ) : (
               // Mode contoh static input
@@ -764,12 +969,23 @@ export default function ScrapingTab() {
             </div>
 
             {/* Tombol Eksekusi Mulai Scraping */}
-            <div className="flex justify-end pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+              <div className="text-xs text-amber-700">
+                {isApiConfigured && selectedSource && !selectedSource.is_active && (
+                  <span>
+                    Sumber terpilih sedang nonaktif. Aktifkan sumber atau pilih sumber lain untuk
+                    memulai pemindaian.
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleStartScan}
-                disabled={isScanInitiating || (isApiConfigured && !selectedSource?.is_active)}
-                className="inline-flex items-center px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-sm rounded-lg shadow-sm transition-all disabled:opacity-50"
+                disabled={
+                  isScanInitiating ||
+                  (isApiConfigured && (!selectedSource || !selectedSource.is_active))
+                }
+                className="inline-flex items-center justify-center px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-sm rounded-lg shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isScanInitiating ? (
                   <>
@@ -798,7 +1014,11 @@ export default function ScrapingTab() {
 
         {/* Modal Tambah/Ubah Sumber */}
         <SourceFormModal
-          key={editingSource ? `edit-${editingSource.id}` : 'new-source'}
+          key={
+            editingSource
+              ? `edit-${editingSource.id}-${sourceModalOpenCount}`
+              : `new-source-${sourceModalOpenCount}`
+          }
           isOpen={isSourceModalOpen}
           mode={sourceModalMode}
           initialData={editingSource}
@@ -823,16 +1043,19 @@ export default function ScrapingTab() {
               <div className="flex items-center justify-end space-x-3 pt-2">
                 <button
                   type="button"
+                  disabled={isDeletingSource}
                   onClick={() => setSourceToDelete(null)}
-                  className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                  className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
+                  disabled={isDeletingSource}
                   onClick={handleDeleteSource}
-                  className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold shadow-sm"
+                  className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold shadow-sm inline-flex items-center disabled:opacity-50"
                 >
+                  {isDeletingSource && <Loader2 size={13} className="animate-spin mr-1.5" />}
                   Ya, Hapus
                 </button>
               </div>
@@ -997,20 +1220,25 @@ export default function ScrapingTab() {
                   {getStatusPindaiLabel(scanSession?.status)}
                 </span>
               </div>
-              <p className="text-xs text-gray-500 font-mono mt-1 truncate max-w-xl">
+              <p className="text-xs text-gray-500 font-mono mt-1 break-all max-w-xl">
                 {scanSession?.start_url || selectedSource?.url}
               </p>
             </div>
 
-            <div className="flex items-center space-x-3">
-              {isScanningActive && (
+            <div className="flex items-center space-x-3 shrink-0">
+              {isScanningActive && scanSession && (
                 <button
                   type="button"
+                  disabled={isCancellingScan}
                   onClick={handleCancelScan}
-                  className="px-3 py-1.5 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg transition-colors flex items-center shadow-2xs"
+                  className="px-3 py-1.5 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg transition-colors flex items-center shadow-2xs disabled:opacity-50 cursor-pointer"
                 >
-                  <XCircle size={14} className="mr-1.5" />
-                  Batalkan Pemindaian
+                  {isCancellingScan ? (
+                    <Loader2 size={14} className="animate-spin mr-1.5" />
+                  ) : (
+                    <XCircle size={14} className="mr-1.5" />
+                  )}
+                  {isCancellingScan ? 'Membatalkan...' : 'Batalkan Pemindaian'}
                 </button>
               )}
 
@@ -1029,10 +1257,12 @@ export default function ScrapingTab() {
                 <button
                   type="button"
                   disabled={Boolean(
-                    !scanSession?.candidates_summary || scanSession.candidates_summary.terpilih === 0
+                    isUpdatingSelection ||
+                      !scanSession?.candidates_summary ||
+                      scanSession.candidates_summary.terpilih === 0
                   )}
                   onClick={handleProceedToPull}
-                  className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50"
+                  className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Lanjut ke Penarikan ({scanSession?.candidates_summary?.terpilih ?? 0})
                   <ArrowRight size={14} className="ml-1.5" />
@@ -1041,22 +1271,49 @@ export default function ScrapingTab() {
             </div>
           </div>
 
+          {/* Error dari aksi sesi (misal gagal batalkan) */}
+          {scanActionError && (
+            <div
+              role="alert"
+              className="my-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start justify-between gap-2 text-xs text-red-700"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                <span>{scanActionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanActionError(null)}
+                aria-label="Tutup pesan galat sesi"
+                className="p-0.5 text-red-500 hover:text-red-700 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {/* Jaringan / ErrorState dari Polling jika koneksi backend bermasalah */}
           {scanPolling.error && (
             <div className="my-4">
               <ErrorState
                 title="Gagal Terhubung ke Peladen"
-                message={scanPolling.error.message}
+                message={formatIngestApiError(scanPolling.error, 'Koneksi ke peladen terputus saat memantau pemindaian.')}
                 onRetry={scanPolling.retry}
               />
             </div>
           )}
 
-          {/* Error Message dari Backend jika ada */}
-          {scanSession?.error_message && (
-            <div className="my-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700">
+          {/* Error Message dari Backend jika ada, atau fallback saat status gagal */}
+          {(scanSession?.error_message || isScanFailed) && (
+            <div
+              role="alert"
+              className="my-4 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700"
+            >
               <AlertCircle size={16} className="text-red-600 mr-2 shrink-0 mt-0.5" />
-              <span>{scanSession.error_message}</span>
+              <span>
+                {scanSession?.error_message ||
+                  'Pemindaian sumber gagal diproses oleh peladen. Periksa alamat URL sumber atau coba pindai ulang.'}
+              </span>
             </div>
           )}
 
@@ -1123,6 +1380,10 @@ export default function ScrapingTab() {
                 isLoading={isLoadingCandidates}
                 isUpdatingSelection={isUpdatingSelection}
                 rejectedSelections={rejectedSelections}
+                selectionError={selectionError}
+                onDismissSelectionError={() => setSelectionError(null)}
+                candidateError={candidateError}
+                onRetryCandidates={loadCandidates}
               />
             </div>
           )}
@@ -1141,10 +1402,12 @@ export default function ScrapingTab() {
               <button
                 type="button"
                 disabled={Boolean(
-                  !scanSession?.candidates_summary || scanSession.candidates_summary.terpilih === 0
+                  isUpdatingSelection ||
+                    !scanSession?.candidates_summary ||
+                    scanSession.candidates_summary.terpilih === 0
                 )}
                 onClick={handleProceedToPull}
-                className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50"
+                className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 Lanjut ke Penarikan ({scanSession?.candidates_summary?.terpilih ?? 0})
                 <ArrowRight size={14} className="ml-1.5" />
@@ -1202,7 +1465,7 @@ export default function ScrapingTab() {
             <div className="my-4">
               <ErrorState
                 title="Gagal Terhubung ke Peladen saat Penarikan"
-                message={pullPolling.error.message}
+                message={formatIngestApiError(pullPolling.error, 'Koneksi ke peladen terputus saat menarik dokumen.')}
                 onRetry={pullPolling.retry}
               />
             </div>
@@ -1307,17 +1570,21 @@ export default function ScrapingTab() {
               <div className="flex justify-between items-center pt-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
-                  className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                  onClick={() => {
+                    setPullError(null);
+                    setPullStatusMessage(null);
+                    setStep(2);
+                  }}
+                  className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer"
                 >
                   Kembali ke Seleksi
                 </button>
 
                 <button
                   type="button"
-                  disabled={isPullInitiating || selectedCount === 0}
+                  disabled={isPullInitiating || isPullRunning || selectedCount === 0}
                   onClick={handleExecutePull}
-                  className="px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50"
+                  className="px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isPullInitiating ? (
                     <>
@@ -1338,10 +1605,13 @@ export default function ScrapingTab() {
             <div className="py-12 text-center space-y-5 max-w-md mx-auto">
               <Loader2 size={40} className="animate-spin text-red-600 mx-auto" />
               <div>
-                <h4 className="text-base font-bold text-gray-900">Mengunduh & Menyimpan Berkas...</h4>
+                <h4 className="text-base font-bold text-gray-900">Mengunduh &amp; Menyimpan Berkas...</h4>
                 <p className="text-xs text-gray-500 mt-1">
                   Memproses {pullProcessed} dari {pullTotal} dokumen ({percent}%)
                 </p>
+                {pullStatusMessage && (
+                  <p className="text-[11px] text-gray-500 mt-1">{pullStatusMessage}</p>
+                )}
               </div>
 
               <div className="bg-gray-200 rounded-full h-2.5 overflow-hidden w-full">

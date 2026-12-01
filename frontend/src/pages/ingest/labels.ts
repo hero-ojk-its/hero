@@ -4,6 +4,7 @@
  */
 
 import type { components } from '../../lib/openapi';
+import { ApiError } from '../../lib/api';
 
 export type JenisJobIngest = components['schemas']['JenisJobIngest'];
 
@@ -168,4 +169,39 @@ export function getJobStatusBadgeClass(status: string | null | undefined): strin
     default:
       return 'bg-gray-100 text-gray-700 border-gray-300';
   }
+}
+
+/**
+ * Memetakan error API ingest/scraping menjadi pesan bahasa Indonesia yang mudah dipahami
+ * (menangani HTTP 400/401/403/404/409/422/5xx serta galat jaringan/timeout tanpa stack trace).
+ */
+export function formatIngestApiError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401) {
+      const msg = err.message.trim().toLowerCase();
+      if (!msg || msg === 'unauthorized' || msg === 'not authenticated' || msg.startsWith('api error')) {
+        return 'Sesi autentikasi berakhir atau belum masuk. Silakan login kembali.';
+      }
+      return err.message;
+    }
+    if (err.status === 403) {
+      return err.message && !err.message.startsWith('API Error')
+        ? err.message
+        : 'Anda tidak memiliki izin untuk melakukan tindakan ini.';
+    }
+    if (err.status >= 500) {
+      const msg = err.message.trim().toLowerCase();
+      if (!msg || msg === 'internal server error' || msg.startsWith('galat http') || msg.startsWith('api error')) {
+        return `Terjadi gangguan pada peladen backend (HTTP ${err.status}). Silakan coba kembali beberapa saat lagi.`;
+      }
+      return err.message;
+    }
+    if (err.message && err.message.trim() !== '') {
+      return err.message;
+    }
+  }
+  if (err instanceof Error && err.message.trim() !== '') {
+    return err.message;
+  }
+  return fallback;
 }
