@@ -30,7 +30,7 @@ from dataclasses import dataclass
 # Type detected from the words around the number. Order: specific first,
 # because "Peraturan Otoritas Jasa Keuangan" is a prefix of the PADK phrase.
 _PHRASES: tuple[tuple[str, str], ...] = (
-    (r"undang[- ]undang dasar", "UUD"),
+    (r"undang[- ]?undang dasar", "UUD"),
     (r"peraturan anggota dewan komisioner|\bpadk\b", "PADK"),
     (r"surat edaran dewan komisioner|\bsedk\b", "SEDK"),
     (r"keputusan dewan komisioner|\bkdk\b|\bkepdk\b", "KDK"),
@@ -48,7 +48,7 @@ _PHRASES: tuple[tuple[str, str], ...] = (
     (r"peraturan presiden|\bperpres\b", "PERPRES"),
     (r"keputusan presiden|\bkeppres\b", "KEPPRES"),
     (r"badan pengawas pasar modal|bapepam", "BAPEPAM"),
-    (r"undang[- ]undang|\buu\b", "UU"),
+    (r"undang[- ]?undang|\buu\b", "UU"),
 )
 _PHRASE_RX = tuple((re.compile(p, re.I), t) for p, t in _PHRASES)
 
@@ -72,7 +72,7 @@ _BI = re.compile(              # 8/5/PBI/2006 · 13/15/DPbS · 32/52/KEP/DIR
 _KEP = re.compile(r"Kep\s*-?\s*(\d+)\s*/\s*([A-Z]{1,4})\s*/\s*(\d{4})", re.I)
 _NOMOR_TAHUN = re.compile(r"Nomor\s*:?\s*(\d+)[A-Z]?\s+Tahun\s+(\d{4})", re.I)
 _BARE_TAHUN = re.compile(r"^\s*(?:[A-Z]{2,8}\s+)?(\d+)\s+Tahun\s+(\d{4})\s*$", re.I)
-_UUD = re.compile(r"undang[- ]undang dasar|\buud\b", re.I)
+_UUD = re.compile(r"undang[- ]?undang dasar|\buud\b", re.I)
 
 
 @dataclass(frozen=True)
