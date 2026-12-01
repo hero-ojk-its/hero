@@ -55,6 +55,8 @@ export interface DetailPasalModalState {
   articleNumber: string;
   chapterTitle?: string | null;
   contentText: string;
+  /** Halaman PDF tempat pasal berada (US-49a #72); null bila tidak diketahui. */
+  page?: number | null;
 }
 
 export interface SummaryViewProps {
@@ -379,6 +381,7 @@ export default function SummaryView({
         articleNumber: matchedArticle.article_number,
         chapterTitle: matchedArticle.chapter_title,
         contentText: matchedArticle.content_text,
+        page: matchedArticle.page,
       });
       return;
     }
@@ -1801,6 +1804,7 @@ export default function SummaryView({
 
             {/* Modal Footer */}
             <div className="p-4 sm:px-6 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleViewInNaskahFromModal}
@@ -1810,6 +1814,20 @@ export default function SummaryView({
                 <FileText size={14} />
                 <span>Buka di Naskah Lengkap</span>
               </button>
+
+              {pdfBlobUrl && (
+                <a
+                  href={pasalModal.page ? `${pdfBlobUrl}#page=${pasalModal.page}` : pdfBlobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-gray-700 hover:text-gray-900 bg-white hover:bg-gray-100 border border-gray-300 shadow-2xs transition-colors"
+                  title="Buka PDF asli di jendela baru untuk mencocokkan redaksi (US-49a)"
+                >
+                  <ExternalLink size={14} />
+                  <span>Buka PDF Asli{pasalModal.page ? ` (hal. ${pasalModal.page})` : ''}</span>
+                </a>
+              )}
+              </div>
 
               <button
                 type="button"
