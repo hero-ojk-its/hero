@@ -150,8 +150,11 @@ def get_analysis_runs_list(
         query = query.filter(AnalysisRun.mode_dipakai == mode)
 
     total = query.count()
+    # Urut terbaru berdasarkan urutan pembuatan (id dari sequence, bertambah saat INSERT). Bukan created_at:
+    # server_default now() = waktu AWAL transaksi, sehingga run dari permintaan yang menunggu layanan analisa
+    # bisa bercap waktu lebih awal daripada run yang disimpan sebelumnya oleh permintaan lain.
     runs = (
-        query.order_by(AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
+        query.order_by(AnalysisRun.id.desc())
         .offset(skip)
         .limit(limit)
         .all()

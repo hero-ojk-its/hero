@@ -25,12 +25,14 @@ from app.crawlers.base import (
     PdfCandidate,
     ScanResult,
     FetchedFile,
+    BlockedUrlError,
     CrawlerError,
     FetchTooLargeError,
 )
 from app.crawlers.url_utils import (
     normalize_url,
     guard_url,
+    pasang_guard_url,
     detect_captcha_or_waf,
     determine_doc_kind,
     clean_onedrive_filename,
@@ -178,12 +180,20 @@ class OneDriveShareCrawler:
         max_depth = max(1, min(depth or 10, 15))
 
         with httpx.Client(verify=ssl_ctx, http2=False, timeout=self.timeout_seconds) as client:
+            # SSRF: setiap permintaan (tautan berbagi, tiap lompatan redirect, _api ke site_base) diperiksa guard_url.
+            pasang_guard_url(client, self.allow_private, pemeriksa=lambda u, ap: guard_url(u, ap))
             try:
                 site_base, root_folder_path, root_name = self._resolve_session_and_root(client, url)
                 OneDriveShareCrawler._shared_cookies = dict(client.cookies)
                 OneDriveShareCrawler._shared_origin_url = url
             except Exception as ex:
-                galat = str(ex) if isinstance(ex, TautanTidakPublikError) else f"Gagal menginisialisasi sesi OneDrive: {ex}"
+                if isinstance(ex, TautanTidakPublikError):
+                    galat = str(ex)
+                elif isinstance(ex, BlockedUrlError):
+                    logger.warning(f"[OneDrive] Redirect tautan berbagi diblokir: {ex}")
+                    galat = f"Tautan OneDrive dialihkan ke alamat yang tidak diizinkan ({ex})."
+                else:
+                    galat = f"Gagal menginisialisasi sesi OneDrive: {ex}"
                 return ScanResult(
                     candidates=[],
                     pages_visited=0,
@@ -302,6 +312,10 @@ class OneDriveShareCrawler:
                             break
                     else:
                         errors.append(f"HTTP {f_resp.status_code} saat membaca berkas di {folder_path}.")
+                except BlockedUrlError as be:
+                    logger.warning(f"[OneDrive] Permintaan _api diblokir guard_url: {be}")
+                    errors.append(f"Pemindaian OneDrive dihentikan: alamat tidak diizinkan ({be}).")
+                    break
                 except Exception as file_err:
                     errors.append(f"Gagal membaca berkas di folder '{folder_path}': {file_err}")
 
@@ -333,6 +347,10 @@ class OneDriveShareCrawler:
                             next_rel_path = posixpath.join(rel_path_prefix, s_name) if rel_path_prefix else s_name
                             if s_rel_url not in visited_folders:
                                 queue.append((s_rel_url, next_rel_path, cur_depth + 1))
+                except BlockedUrlError as be:
+                    logger.warning(f"[OneDrive] Permintaan _api diblokir guard_url: {be}")
+                    errors.append(f"Pemindaian OneDrive dihentikan: alamat tidak diizinkan ({be}).")
+                    break
                 except Exception as sub_err:
                     logger.debug(f"Gagal membaca subfolder di '{folder_path}': {sub_err}")
 
@@ -385,6 +403,8 @@ class OneDriveShareCrawler:
         src_url = qs.get("SourceUrl", [""])[0]
 
         with httpx.Client(verify=ssl_ctx, http2=False, timeout=self.timeout_seconds) as client:
+            # SSRF: unduhan dan setiap lompatan redirect-nya (juga pemanasan cookie) diperiksa guard_url.
+            pasang_guard_url(client, self.allow_private, pemeriksa=lambda u, ap: guard_url(u, ap))
             if OneDriveShareCrawler._shared_cookies:
                 client.cookies.update(OneDriveShareCrawler._shared_cookies)
             else:
@@ -393,6 +413,8 @@ class OneDriveShareCrawler:
                     try:
                         client.get(share_fallback, headers={"User-Agent": self.user_agent}, follow_redirects=True)
                         OneDriveShareCrawler._shared_cookies = dict(client.cookies)
+                    except BlockedUrlError:
+                        raise
                     except Exception:
                         pass
 
@@ -408,6 +430,8 @@ class OneDriveShareCrawler:
                         client.get(share_fallback, headers={"User-Agent": self.user_agent}, follow_redirects=True)
                         OneDriveShareCrawler._shared_cookies = dict(client.cookies)
                         resp = client.get(url, headers={"User-Agent": self.user_agent}, follow_redirects=True)
+                    except BlockedUrlError:
+                        raise
                     except Exception:
                         pass
 

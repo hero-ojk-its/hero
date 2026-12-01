@@ -205,6 +205,32 @@ def guard_url(url: str, allow_private: bool = False) -> None:
         raise BlockedUrlError(f"Kesalahan saat memeriksa keamanan host '{host}': {err}")
 
 
+def pasang_guard_url(
+    client: httpx.Client,
+    allow_private: bool = False,
+    pemeriksa: Optional[Any] = None,
+) -> httpx.Client:
+    """
+    Memasang pemeriksaan SSRF pada SETIAP permintaan keluar `client`, termasuk setiap lompatan redirect
+    (httpx memanggil hook `request` untuk tiap lompatan sebelum mengirimnya) dan permintaan ke host yang
+    diambil dari respons (mis. `site_base` OneDrive, tautan lampiran PDF). Pelanggaran melempar
+    BlockedUrlError sebelum permintaan dikirim. Hook yang sudah ada dipertahankan.
+    Tidak ada cache per host: resolusi DNS diulang tiap permintaan agar host yang berubah arah (DNS rebinding)
+    tetap tertangkap; biayanya kecil dibanding permintaan HTTP itu sendiri.
+    `pemeriksa(url, allow_private)` (opsional): fungsi pemeriksa milik modul pemanggil, dirujuk saat dipanggil,
+    sehingga pemeriksaan per lompatan sama persis dengan `guard_url` yang dipakai modul crawler itu.
+    """
+    def _periksa(request: httpx.Request) -> None:
+        (pemeriksa or guard_url)(str(request.url), allow_private)
+
+    hooks = client.event_hooks
+    client.event_hooks = {
+        "request": [*hooks.get("request", []), _periksa],
+        "response": list(hooks.get("response", [])),
+    }
+    return client
+
+
 def extract_filename_from_cd(cd_header: Optional[str]) -> Optional[str]:
     """Mengekstrak nama file dari header Content-Disposition."""
     if not cd_header:

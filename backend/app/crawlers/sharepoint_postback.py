@@ -32,6 +32,7 @@ from app.crawlers.base import (
 from app.crawlers.url_utils import (
     normalize_url,
     guard_url,
+    pasang_guard_url,
     detect_captcha_or_waf,
     extract_filename_from_cd,
     determine_doc_kind,
@@ -480,6 +481,7 @@ class SharepointPostbackCrawler:
         non_pdf_links = 0
 
         with httpx.Client(verify=ssl_ctx, http2=False, timeout=self.timeout_seconds) as client:
+            pasang_guard_url(client, self.allow_private, pemeriksa=lambda u, ap: guard_url(u, ap))  # SSRF: tiap permintaan & lompatan redirect
             current_url = url
             page_num = 1
             form_inputs: Dict[str, str] = {}
@@ -683,6 +685,7 @@ class SharepointPostbackCrawler:
         ssl_ctx = self._get_ssl_context()
 
         with httpx.Client(verify=ssl_ctx, http2=False, timeout=self.timeout_seconds) as client:
+            pasang_guard_url(client, self.allow_private, pemeriksa=lambda u, ap: guard_url(u, ap))  # SSRF: tiap permintaan & lompatan redirect
             resp = client.get(
                 url,
                 headers={"User-Agent": self.user_agent},
