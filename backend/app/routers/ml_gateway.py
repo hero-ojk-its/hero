@@ -1733,6 +1733,10 @@ async def post_ml_tanggapan_ekspor(
     divalidasi pilot user (#29).
 
     Dengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).
+
+    Tanggapan analis per pasal (`sudah`, dari body atau versi) MENGGANTIKAN usulan sistem pasal itu pada
+    butir "Pokok Tanggapan"; pasal yang kosong tetap memakai usulan sistem. Pasal berdampak yang tidak wajib
+    tetapi diisi analis ditambahkan setelah pasal wajib. Kunci yang tidak cocok dengan pasal mana pun diabaikan.
     """
     if payload is None:
         payload = TanggapanPovEksporIn()
@@ -1777,7 +1781,7 @@ async def post_ml_tanggapan_ekspor(
     profil_laporan = laporan.get("profil") if isinstance(laporan.get("profil"), dict) else {}
     id_profil_laporan = profil_laporan.get("id") if isinstance(profil_laporan.get("id"), str) else None
     content_bytes, media_type, headers, jumlah_pasal = export_tanggapan_pov(
-        doc, payload, laporan, profil_bersih or id_profil_laporan
+        doc, payload, laporan, profil_bersih or id_profil_laporan, sudah
     )
 
     actor_user_id = getattr(current_user, "id", None) if current_user else None

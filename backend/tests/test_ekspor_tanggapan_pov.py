@@ -213,15 +213,16 @@ def _url(document_id: int, query: str = "") -> str:
     return f"/api/v1/ml/tanggapan/{document_id}/ekspor{query}"
 
 
-def _isi_wajib(teks: str) -> None:
-    """Isi surat yang wajib ada di DOCX maupun PDF (teks sudah dirapatkan spasinya)."""
+def _isi_wajib(teks: str, isi_pasal_5: str = USULAN_5) -> None:
+    """Isi surat yang wajib ada di DOCX maupun PDF (teks sudah dirapatkan spasinya).
+    `isi_pasal_5`: usulan sistem, atau teks analis bila analis mengisi Pasal 5 (menggantikan usulan sistem)."""
     for potongan in (
         f"Tanggapan atas {JUDUL_DRAFT_RAPI}",
         PEMBUKA,
         "Latar Belakang", ISI_LATAR,
         "Pokok Tanggapan", ISI_POKOK,
         "Hal Lain", ISI_HAL_LAIN,
-        f"a. {NARASI_5}", USULAN_5,
+        f"a. {NARASI_5}", isi_pasal_5,
         f"b. Pasal 9: {NARASI_9}", USULAN_9,
         PENUTUP,
         "Kepala Departemen Rekaan", "Analis Eksekutif Rekaan",
@@ -250,7 +251,9 @@ def test_e01_docx_memuat_surat_lengkap(client: TestClient, db_session: Session):
     assert "filename*=UTF-8''Draft_Tanggapan_it_" in disp
 
     teks = _rata(_teks_docx(resp.content))
-    _isi_wajib(teks)
+    # Pasal 5 diisi analis: teks analis menggantikan usulan sistem Pasal 5
+    _isi_wajib(teks, isi_pasal_5=sudah["Pasal 5"])
+    assert USULAN_5 not in teks
     assert "(temuan harmonisasi:" not in teks
 
     d = docx.Document(io.BytesIO(resp.content))

@@ -5437,7 +5437,7 @@
           "Analisa (ML)"
         ],
         "summary": "Ekspor Draft Tanggapan PoV (DOCX, PDF)",
-        "description": "Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa\ndan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan\nselain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).\n\nFormat awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final\ndivalidasi pilot user (#29).\n\nDengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).",
+        "description": "Ekspor draft tanggapan PoV ke DOCX/PDF berkop Catatan Dinas. Laporan disusun ulang oleh layanan analisa\ndan disaring dengan alur yang sama dengan POST /tanggapan/{document_id}; tidak ada yang disimpan\nselain jejak audit `EXPORT_TANGGAPAN_POV` (tanpa nilai isian form).\n\nFormat awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10) sampai format final\ndivalidasi pilot user (#29).\n\nDengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).\n\nTanggapan analis per pasal (`sudah`, dari body atau versi) MENGGANTIKAN usulan sistem pasal itu pada\nbutir \"Pokok Tanggapan\"; pasal yang kosong tetap memakai usulan sistem. Pasal berdampak yang tidak wajib\ntetapi diisi analis ditambahkan setelah pasal wajib. Kunci yang tidak cocok dengan pasal mana pun diabaikan.",
         "operationId": "post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post",
         "security": [
           {

@@ -2082,11 +2082,19 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
   - `format` (opsional): `"docx"` (default) | `"pdf"`
   - Isian kop dengan aturan validasi yang sama dengan `CatatanDinasExportIn` (11.9; panjang maks, karakter kontrol dibuang):
     `nomor_cd` (maks 60), `tanggal` (YYYY-MM-DD), `yth` (maks 200), `dari` (maks 200), `sifat` (maks 60), `lampiran` (maks 120), `hal` (maks 300), `penandatangan_jabatan` (maks 200), `penandatangan_nama` (maks 200), `penandatangan_nip` (maks 30).
-  - `sudah` (opsional): tanggapan yang sudah ditulis analis per pasal, mis. `{"Pasal 5": "..."}` — batas sama dengan 11.10 (maks 300 kunci, kunci maks 40 karakter, nilai maks 4000 karakter); diteruskan ke layanan analisa.
+  - `sudah` (opsional): tanggapan yang sudah ditulis analis per pasal, mis. `{"Pasal 5": "..."}` — batas sama dengan 11.10 (maks 300 kunci, kunci maks 40 karakter, nilai maks 4000 karakter); diteruskan ke layanan analisa **dan** dipakai sebagai isi surat (lihat "Tanggapan analis di surat" di bawah).
   - Field khusus Catatan Dinas harmonisasi (`run_id`, `pakai_ai`, `unit_peminta`, `nomor_nd`, `tanggal_nd`, `hal_nd`, `catatan_tambahan`) **tidak** tersedia.
 - **Perilaku:** Laporan tanggapan disusun ulang oleh layanan analisa dan disaring dengan alur yang sama dengan 11.10 (termasuk penyusunan ulang tanpa harmonisasi bila pembanding di luar hak akses). Isi berkas diambil dari `surat` laporan:
   - Kop: isian form bila diisi; bila kosong `yth`/`dari` = `surat.kepada`/`surat.dari`, `hal` = `surat.hal` dengan bagian judul dirapikan gaya OJK (Hal dari pengguna dipakai apa adanya), `sifat`/`lampiran`/`tanggal`/`nomor_cd`/penandatangan = bawaan/placeholder Catatan Dinas.
   - Kalimat pembuka/penutup = `surat.pembuka`/`surat.penutup`; setiap `surat.butir[]` menjadi butir bernomor dengan judul tebal; setiap pasal pada butir menjadi sub-butir `a.`, `b.`, … berisi narasi + usulan (+ `(temuan harmonisasi: …)` bila ada).
+  - **Tanggapan analis di surat** (`sudah` dari body, atau dari versi tersimpan bila query `versi` dipakai — 11.12):
+    - Kunci dicocokkan dengan nama pasal setelah dinormalisasi (spasi dirapatkan, awalan "Pasal " dibuang tanpa peduli huruf besar, huruf besar semua): `"Pasal 5"`, `"pasal  5"`, dan `"5"` dianggap sama.
+    - Teks dianggap **terisi** bila memuat minimal satu kata ≥ 3 karakter alfanumerik (aturan sama dengan status sudah/belum di 11.10); teks kosong, hanya tanda baca, atau seperti `"ok"` dianggap kosong.
+    - Pasal yang diisi analis: paragraf = narasi + **teks analis**, yang **menggantikan** usulan sistem (`(temuan harmonisasi: …)` tetap ditambahkan bila ada). Pasal yang kosong tetap memakai usulan sistem (perilaku lama).
+    - Pasal di `pasal_berdampak[]` yang **tidak wajib** (tidak ada di daftar pasal surat) tetapi diisi analis ditambahkan ke butir "Pokok Tanggapan" setelah pasal wajib, urut sesuai laporan, dengan label huruf berlanjut (narasi pasal itu + teks analis).
+    - Kunci yang tidak cocok dengan pasal mana pun diabaikan (tidak ditulis ke berkas).
+    - Teks analis dipakai apa adanya: hanya di-strip, karakter kontrol dibuang, dan baris baru diganti spasi (satu paragraf per pasal). Karakter HTML (`<`, `&`) ditampilkan apa adanya di PDF (di-escape).
+    - Kalimat pembuka butir "Pokok Tanggapan" (jumlah pasal dari layanan analisa) dan `jumlah_pasal` di audit tidak berubah.
   - Bila `harmonisasi_disaring`, `catatan_akses` ditambahkan sebagai paragraf penutup butir "Pokok Tanggapan".
   - Tidak ada yang disimpan selain jejak audit.
 - **Headers Respons:**
@@ -2094,7 +2102,7 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
   - `Content-Disposition`: `attachment; filename="Draft_Tanggapan_<profil>_<slug-judul>.<ext>"; filename*=UTF-8''...` (`<profil>` = query `profil`, atau id profil laporan bila kosong)
   - `X-Tanggapan-Harmonisasi-Disaring`: `"true"` | `"false"` — sama dengan `harmonisasi_disaring` pada 11.10 (terdaftar di `Access-Control-Expose-Headers`).
 - **Kode Galat:** 404 (dokumen tidak ditemukan / `dokumen_nonaktif` / `profil_tidak_dikenal` / `dokumen_belum_siap_analisa`), 422 `bukan_draft`, 422 `sudah_tidak_valid`, 422 isian kop tidak valid, 502 `surat_tidak_tersedia` bila laporan tidak memuat `surat`, 5xx/502/503/504 lain seperti 11.10.
-- **Audit:** `EXPORT_TANGGAPAN_POV` (document_id, profil, format, harmonisasi_disaring, jumlah_pasal) untuk ekspor yang berhasil; nilai isian form tidak dicatat.
+- **Audit:** `EXPORT_TANGGAPAN_POV` (document_id, profil, format, harmonisasi_disaring, jumlah_pasal) untuk ekspor yang berhasil; nilai isian form dan teks tanggapan analis tidak dicatat.
 - **Catatan format:** Format awal mengikuti kop Catatan Dinas yang sudah disepakati (Weekly #10). Format final menyusul setelah divalidasi pilot user (#29, belum ditunjuk).
 - **Versi tersimpan:** query opsional `versi` — lihat 11.12.
 
@@ -2126,7 +2134,7 @@ Ketiga endpoint di bawah: izin `ANALISA_JALANKAN`, hanya untuk dokumen `draft_ka
 - Versi tidak ada untuk (dokumen, profil) tersebut → 404 `versi_tidak_ditemukan`.
 
 **4. Ekspor memakai versi** — `POST /api/v1/ml/tanggapan/{document_id}/ekspor?profil=<id>&versi=<n>` (11.11)
-- `versi` (opsional, integer ≥ 1): `sudah` diambil dari versi tersimpan (dokumen, `profil`, `versi`) lalu diteruskan ke layanan analisa.
+- `versi` (opsional, integer ≥ 1): `sudah` diambil dari versi tersimpan (dokumen, `profil`, `versi`) lalu diteruskan ke layanan analisa dan dipakai sebagai isi surat: tanggapan analis per pasal pada versi itu **menggantikan** usulan sistem, pasal yang kosong tetap memakai usulan sistem, dan pasal non-wajib yang diisi ikut dimasukkan setelah pasal wajib (aturan lengkap: "Tanggapan analis di surat" pada 11.11). Berkas dari versi yang berbeda memuat teks versi masing-masing.
 - `versi` tanpa `profil` → 422 `profil_wajib`; versi tidak ada → 404 `versi_tidak_ditemukan`; `versi` bersama body `sudah` yang tidak kosong → 422 `versi_dan_sudah` ("Pilih salah satu: versi tersimpan atau isian sudah."). Body `sudah: {}` bersama `versi` diperbolehkan (diabaikan).
 - Tanpa `versi`: perilaku 11.11 tidak berubah.
 - Audit `EXPORT_TANGGAPAN_POV` mendapat kunci `versi` (nomor versi) bila query `versi` dipakai; tanpa `versi`, kunci tersebut tidak dicantumkan (dibaca sebagai null).
