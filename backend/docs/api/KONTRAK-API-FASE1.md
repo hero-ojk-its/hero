@@ -216,6 +216,7 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 }
 ```
 <!-- /AUTO:source_create_web_response -->
+- **Normalisasi URL situs web** (berlaku juga untuk `PUT`/`PATCH /api/v1/scraping-sources/{id}`): sebelum disimpan, akhiran `*`/`/*` pada path dibuang (`https://contoh.go.id/dokumen/*` → `https://contoh.go.id/dokumen/`), dan halaman regulasi OJK `https://ojk.go.id/id/regulasi`, `/id/regulasi/`, `/id/regulasi/*` (juga `www.`, `http://`, huruf besar/kecil bebas) disimpan sebagai `https://ojk.go.id/id/regulasi/default.aspx` (halaman daftar yang dipahami adapter `sharepoint_postback`; halaman detail tiap regulasi ikut dibuka tanpa menaikkan kedalaman). URL lain (termasuk `default.aspx` dan halaman detail regulasi) tidak berubah. Respons `url` memuat hasil normalisasi; pemeriksaan duplikat memakai URL hasil normalisasi.
 
 ### 2.2 Tambah Sumber Folder Lokal
 - **Method & Path:** `POST /api/v1/scraping-sources/`
@@ -384,6 +385,9 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 }
 ```
 <!-- /AUTO:scan_detail_response -->
+- **URL yang dipindai:** saat sesi dimulai, URL sumber situs web dinormalisasi dengan aturan 2.1 (sumber lama yang tersimpan dengan `/id/regulasi/` ikut dipindai dari `default.aspx`). URL tersimpan di sumber **tidak** diubah; `start_url` sesi memuat URL yang benar-benar dipindai, dan `stats.catatan_url` memuat catatan normalisasi (mis. `"URL diarahkan ke halaman daftar regulasi (default.aspx)"`) bila ada. Catatan yang sama ditambahkan ke `last_run_message` sumber saat sesi dimulai.
+- **Scan selesai dengan 0 kandidat:** status tetap `siap_dipilih`, tetapi `error_message` sesi dan `last_run_message` sumber berisi: `"Pemindaian selesai tetapi tidak menemukan dokumen PDF. Periksa alamat sumber (untuk regulasi OJK gunakan https://ojk.go.id/id/regulasi/default.aspx) atau naikkan kedalaman."`, ditambah `Catatan: …` bila URL dinormalisasi dan `Keterangan pemindai: …` (galat pertama dari `errors`, atau keterangan terblokir captcha/WAF) bila ada. `last_run_status` sumber tetap `"selesai"`. Scan dengan kandidat > 0 tidak berubah (`error_message: null`).
+- **Scan gagal (`status: "gagal"`):** `error_message` dan `last_run_message` berisi kalimat untuk pengguna, mis. `"Pemindaian gagal: tidak dapat terhubung ke jdih.ojk.go.id. …"`, `"Pemindaian gagal: jdih.ojk.go.id tidak merespons dalam batas waktu. …"`, atau `"Pemindaian gagal karena kesalahan tak terduga … Detail teknis tercatat di log server."`. Traceback/pesan exception mentah hanya di log server. Rincian galat per halaman tetap di `errors[]`.
 
 ### 3.3 Mengambil Daftar Kandidat Berkas
 - **Method & Path:** `GET /api/v1/scans/{scan_id}/candidates`
