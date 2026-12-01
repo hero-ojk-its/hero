@@ -290,7 +290,7 @@ export default function SourceFormModal({
               }}
               placeholder={
                 sourceType === 'situs_web'
-                  ? 'https://contoh.go.id/'
+                  ? 'https://ojk.go.id/id/regulasi/default.aspx'
                   : 'https://oneojk-my.sharepoint.com/:f:/...'
               }
               className={`block w-full px-3.5 py-2.5 border rounded-lg text-sm transition-colors focus:outline-none focus:ring-2 font-mono ${
@@ -303,9 +303,11 @@ export default function SourceFormModal({
               <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
                 Gunakan URL halaman utama sumber dan akhiri dengan{' '}
                 <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/</code>{' '}
-                agar halaman turunan di bawah jalur tersebut dapat dipindai (contoh:{' '}
-                <span className="font-mono text-gray-700">https://contoh.go.id/</span>). Pemindaian
-                tetap mengikuti batas kedalaman dan jumlah halaman yang ditentukan crawler.
+                agar halaman turunan di bawah jalur tersebut dapat dipindai (contoh portal OJK:{' '}
+                <span className="font-mono text-gray-700 break-all">
+                  https://ojk.go.id/id/regulasi/default.aspx
+                </span>
+                ). Pemindaian tetap mengikuti batas kedalaman dan jumlah halaman yang ditentukan crawler.
               </p>
             ) : (
               <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">

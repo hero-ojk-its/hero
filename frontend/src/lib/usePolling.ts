@@ -11,6 +11,8 @@ export interface UsePollingOptions<T> {
   maxDuration?: number;
   /** Apakah polling sedang aktif (default: true) */
   enabled?: boolean;
+  /** Key sesi/entitas agar polling di-reset bersih & tidak membocorkan cache lama saat berganti target */
+  resetKey?: string | number | null;
   /** Callback saat data mencapai status terminal */
   onSuccess?: (data: T) => void;
   /** Callback saat polling gagal mencapai terminal atau galat fatal */
@@ -36,15 +38,25 @@ export function usePolling<T>({
   interval = 2000,
   maxDuration = Number.POSITIVE_INFINITY,
   enabled = true,
+  resetKey,
   onSuccess,
   onError,
   maxConsecutiveErrors = 3,
 }: UsePollingOptions<T>): UsePollingResult<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [polledEntry, setPolledEntry] = useState<{
+    key: string | number | null | undefined;
+    value: T;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(enabled);
   const [isPolling, setIsPolling] = useState<boolean>(enabled);
-  const [isTerminalState, setIsTerminalState] = useState<boolean>(false);
-  const [error, setError] = useState<Error | null>(null);
+  const [terminalState, setTerminalState] = useState<{
+    key: string | number | null | undefined;
+    done: boolean;
+  }>({ key: undefined, done: false });
+  const [errorEntry, setErrorEntry] = useState<{
+    key: string | number | null | undefined;
+    value: Error;
+  } | null>(null);
   const [consecutiveErrors, setConsecutiveErrors] = useState<number>(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -53,17 +65,19 @@ export function usePolling<T>({
   const consecutiveErrorsRef = useRef<number>(0);
   const isStoppedRef = useRef<boolean>(!enabled);
 
-  // Keep latest function callbacks in refs to avoid restarting effect unnecessarily
+  // Keep latest function callbacks and resetKey in refs to avoid stale captures
   const fnRef = useRef(fn);
   const isTerminalRef = useRef(isTerminal);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
+  const resetKeyRef = useRef(resetKey);
 
   useEffect(() => {
     fnRef.current = fn;
     isTerminalRef.current = isTerminal;
     onSuccessRef.current = onSuccess;
     onErrorRef.current = onError;
+    resetKeyRef.current = resetKey;
   });
 
   const cleanup = useCallback(() => {
@@ -89,6 +103,8 @@ export function usePolling<T>({
   const executePoll = useCallback(async () => {
     if (isStoppedRef.current) return;
 
+    const activeKey = resetKeyRef.current;
+
     if (startTimeRef.current === 0) {
       startTimeRef.current = Date.now();
     }
@@ -96,7 +112,7 @@ export function usePolling<T>({
     // Cek batas waktu maksimum
     if (Date.now() - startTimeRef.current > maxDuration) {
       const timeoutErr = new Error(`Proses pemindaian melebihi batas waktu maksimum (${Math.round(maxDuration / 1000)} detik).`);
-      setError(timeoutErr);
+      setErrorEntry({ key: activeKey, value: timeoutErr });
       setIsPolling(false);
       setIsLoading(false);
       onErrorRef.current?.(timeoutErr);
@@ -110,16 +126,16 @@ export function usePolling<T>({
 
     try {
       const result = await fnRef.current(controller.signal);
-      if (isStoppedRef.current) return;
+      if (isStoppedRef.current || activeKey !== resetKeyRef.current) return;
 
-      setData(result);
-      setError(null);
+      setPolledEntry({ key: activeKey, value: result });
+      setErrorEntry(null);
       consecutiveErrorsRef.current = 0;
       setConsecutiveErrors(0);
       setIsLoading(false);
 
       if (isTerminalRef.current(result)) {
-        setIsTerminalState(true);
+        setTerminalState({ key: activeKey, done: true });
         setIsPolling(false);
         onSuccessRef.current?.(result);
         return;
@@ -130,7 +146,7 @@ export function usePolling<T>({
         void executePollRef.current();
       }, interval);
     } catch (err: unknown) {
-      if (isStoppedRef.current) return;
+      if (isStoppedRef.current || activeKey !== resetKeyRef.current) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
@@ -144,7 +160,7 @@ export function usePolling<T>({
 
       if (count >= maxConsecutiveErrors) {
         const errorObj = err instanceof Error ? err : new Error(String(err));
-        setError(errorObj);
+        setErrorEntry({ key: activeKey, value: errorObj });
         setIsPolling(false);
         setIsLoading(false);
         onErrorRef.current?.(errorObj);
@@ -166,10 +182,10 @@ export function usePolling<T>({
     isStoppedRef.current = false;
     consecutiveErrorsRef.current = 0;
     setConsecutiveErrors(0);
-    setError(null);
+    setErrorEntry(null);
     setIsLoading(true);
     setIsPolling(true);
-    setIsTerminalState(false);
+    setTerminalState({ key: resetKeyRef.current, done: false });
     startTimeRef.current = Date.now();
     void executePoll();
   }, [executePoll]);
@@ -177,7 +193,15 @@ export function usePolling<T>({
   useEffect(() => {
     if (enabled) {
       isStoppedRef.current = false;
+      consecutiveErrorsRef.current = 0;
       startTimeRef.current = Date.now();
+      void Promise.resolve().then(() => {
+        if (!isStoppedRef.current) {
+          setConsecutiveErrors(0);
+          setIsLoading(true);
+          setIsPolling(true);
+        }
+      });
       void executePoll();
     } else {
       isStoppedRef.current = true;
@@ -191,7 +215,11 @@ export function usePolling<T>({
     return () => {
       cleanup();
     };
-  }, [enabled, executePoll, cleanup]);
+  }, [enabled, executePoll, cleanup, resetKey]);
+
+  const data = polledEntry && polledEntry.key === resetKey ? polledEntry.value : null;
+  const error = errorEntry && errorEntry.key === resetKey ? errorEntry.value : null;
+  const isTerminalState = terminalState.done && terminalState.key === resetKey;
 
   return {
     data,

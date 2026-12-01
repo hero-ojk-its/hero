@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   FolderOpen, 
@@ -7,8 +7,11 @@ import {
   ArrowRight, 
   Loader2, 
   AlertCircle, 
+  AlertTriangle,
   RefreshCw, 
+  RotateCcw,
   Info, 
+  X,
   XCircle,
   FolderCheck
 } from 'lucide-react';
@@ -16,6 +19,7 @@ import {
   getFolderOptions,
   createScrapingSource,
   createScan,
+  type ScanCreate,
   getScan,
   cancelScan,
   getScanCandidates,
@@ -30,11 +34,12 @@ import {
   type KlasifikasiAkses
 } from '../../lib/ingestApi';
 import { usePolling } from '../../lib/usePolling';
+import { ErrorState } from '../../components/ErrorState';
 import CandidateTable from './components/CandidateTable';
 import NamingFormatPicker from './components/NamingFormatPicker';
 import PullResultSummary from './components/PullResultSummary';
 import JobHistory from './components/JobHistory';
-import { getStatusPindaiLabel } from './labels';
+import { getStatusPindaiLabel, formatIngestApiError } from './labels';
 
 export default function RealSyncTab() {
   // Steps: 1 (Config) -> 2 (Scanning & Candidate Selection) -> 3 (Pulling) -> 4 (Result)
@@ -57,8 +62,12 @@ export default function RealSyncTab() {
   // Scan Session state
   const [activeScanId, setActiveScanId] = useState<number | null>(null);
   const [manualScanSession, setManualScanSession] = useState<ScanSessionResponse | null>(null);
+  const [lastScanParams, setLastScanParams] = useState<ScanCreate | null>(null);
   const [isScanInitiating, setIsScanInitiating] = useState<boolean>(false);
+  const [isRetryingScan, setIsRetryingScan] = useState<boolean>(false);
   const [scanInitError, setScanInitError] = useState<string | null>(null);
+  const [scanActionError, setScanActionError] = useState<string | null>(null);
+  const isScanSubmittingRef = useRef<boolean>(false);
 
   // Candidate Table state (Step 2)
   const [candidates, setCandidates] = useState<CandidateResponse[]>([]);
@@ -165,6 +174,7 @@ export default function RealSyncTab() {
     isTerminal: isScanTerminal,
     interval: 2000,
     enabled: Boolean(activeScanId && step === 2),
+    resetKey: activeScanId,
     onSuccess: (data) => {
       setManualScanSession(data);
     },
@@ -194,6 +204,7 @@ export default function RealSyncTab() {
     isTerminal: isPullTerminal,
     interval: 2000,
     enabled: Boolean(activeScanId && step === 3 && isPullRunning),
+    resetKey: activeScanId,
     onSuccess: (data) => {
       setManualScanSession(data);
       if (data.status === 'selesai') {
@@ -211,7 +222,12 @@ export default function RealSyncTab() {
     maxConsecutiveErrors: 3,
   });
 
-  const scanSession = (step === 3 ? pullPolling.data : scanPolling.data) || manualScanSession;
+  const activeScanPollData = scanPolling.data?.id === activeScanId ? scanPolling.data : null;
+  const activePullPollData = pullPolling.data?.id === activeScanId ? pullPolling.data : null;
+  const scanSession =
+    step === 3 && isPullRunning
+      ? activePullPollData || manualScanSession
+      : manualScanSession || (step === 3 ? activePullPollData : activeScanPollData);
   const setScanSession = useCallback((session: ScanSessionResponse | null) => {
     setManualScanSession(session);
   }, []);
@@ -277,9 +293,12 @@ export default function RealSyncTab() {
       setScanInitError('Pilih salah satu folder lokal terlebih dahulu.');
       return;
     }
+    if (isScanSubmittingRef.current || isScanInitiating || isRetryingScan) return;
 
+    isScanSubmittingRef.current = true;
     setIsScanInitiating(true);
     setScanInitError(null);
+    setScanActionError(null);
     setRejectedSelections([]);
 
     try {
@@ -305,18 +324,80 @@ export default function RealSyncTab() {
         });
       }
 
-      // Buat sesi pemindaian baru
-      const res = await createScan({
+      const scanPayload: ScanCreate = {
         source_id: sourceId,
-      });
+      };
+      // Buat sesi pemindaian baru
+      const res = await createScan(scanPayload);
 
+      setLastScanParams(scanPayload);
+      setManualScanSession(null);
+      setCandidates([]);
+      setCandidateTotal(0);
+      setCandidateSkip(0);
+      setPullError(null);
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setScanInitError(msg || 'Gagal memulai pemindaian folder lokal.');
+      setScanInitError(
+        formatIngestApiError(err, 'Gagal memulai pemindaian folder lokal.')
+      );
     } finally {
+      isScanSubmittingRef.current = false;
       setIsScanInitiating(false);
+    }
+  };
+
+  // Retry Failed/Cancelled Scan using same folder source
+  const handleRetryScan = async () => {
+    if (isScanSubmittingRef.current || isRetryingScan || isScanInitiating) return;
+
+    const recoveredSourceId =
+      scanSession?.source_id ??
+      lastScanParams?.source_id ??
+      selectedFolder?.already_registered_source_id ??
+      null;
+
+    if (!recoveredSourceId) {
+      setScanActionError(
+        'Informasi sumber folder sebelumnya tidak tersedia. Silakan kembali ke konfigurasi untuk memilih folder.'
+      );
+      return;
+    }
+
+    const retryPayload: ScanCreate = {
+      source_id: recoveredSourceId,
+      ...(scanSession?.crawler_adapter ?? lastScanParams?.crawler_adapter
+        ? { crawler_adapter: scanSession?.crawler_adapter ?? lastScanParams?.crawler_adapter }
+        : {}),
+    };
+
+    isScanSubmittingRef.current = true;
+    setIsRetryingScan(true);
+    setScanActionError(null);
+
+    try {
+      const res = await createScan(retryPayload);
+
+      setLastScanParams(retryPayload);
+      setManualScanSession(null);
+      setCandidates([]);
+      setCandidateTotal(0);
+      setCandidateSkip(0);
+      setRejectedSelections([]);
+      setPullError(null);
+      setActiveScanId(res.scan_id);
+      setStep(2);
+    } catch (err: unknown) {
+      setScanActionError(
+        formatIngestApiError(
+          err,
+          'Gagal memindai ulang folder lokal. Silakan coba kembali atau kembali ke konfigurasi.'
+        )
+      );
+    } finally {
+      isScanSubmittingRef.current = false;
+      setIsRetryingScan(false);
     }
   };
 
@@ -453,11 +534,16 @@ export default function RealSyncTab() {
     setStep(1);
     setActiveScanId(null);
     setManualScanSession(null);
+    setLastScanParams(null);
+    setIsRetryingScan(false);
+    setScanActionError(null);
     setCandidates([]);
     setCandidateTotal(0);
     setCandidateSkip(0);
+    setRejectedSelections([]);
     setPullError(null);
     setIsPullRunning(false);
+    isScanSubmittingRef.current = false;
     refetchFolderOptions();
   };
 
@@ -757,9 +843,19 @@ export default function RealSyncTab() {
   // --------------------------------------------------------------------------
   if (step === 2) {
     const isScanReady = scanSession?.status === 'siap_dipilih';
-    const isScanning = scanSession?.status === 'memindai' || scanSession?.status === 'antrian';
+    const isScanning =
+      scanSession?.status === 'memindai' ||
+      scanSession?.status === 'antrian' ||
+      (!scanSession && !scanPolling.error);
     const isScanFailed = scanSession?.status === 'gagal';
     const isScanCancelled = scanSession?.status === 'dibatalkan';
+    const isZeroCandidateNotice = Boolean(
+      isScanReady &&
+        !isScanFailed &&
+        !isScanCancelled &&
+        (scanSession?.candidates_summary?.total ?? 0) === 0 &&
+        scanSession?.error_message
+    );
 
     return (
       <div className="space-y-6">
@@ -769,14 +865,14 @@ export default function RealSyncTab() {
             <div>
               <div className="flex items-center space-x-2">
                 <span className="font-bold text-gray-900 text-base">
-                  Pemindaian Folder: {selectedFolder?.name}
+                  Pemindaian Folder: {selectedFolder?.name || scanSession?.start_url || '-'}
                 </span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-gray-100 text-gray-700">
                   {getStatusPindaiLabel(scanSession?.status)}
                 </span>
               </div>
               <p className="text-xs text-gray-500 font-mono mt-1">
-                {selectedFolder?.path}
+                {selectedFolder?.path || scanSession?.start_url || ''}
               </p>
             </div>
 
@@ -785,14 +881,65 @@ export default function RealSyncTab() {
                 <button
                   type="button"
                   onClick={handleCancelScan}
-                  className="px-3.5 py-1.5 border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold rounded-lg transition-colors flex items-center"
+                  className="px-3.5 py-1.5 border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold rounded-lg transition-colors flex items-center cursor-pointer"
                 >
                   <XCircle size={14} className="mr-1.5" />
                   Batalkan Pemindaian
                 </button>
               )}
+
+              {(isScanFailed || isScanCancelled) && (
+                <button
+                  type="button"
+                  disabled={isRetryingScan || isScanInitiating}
+                  onClick={handleRetryScan}
+                  className="px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white text-xs font-semibold rounded-lg transition-colors flex items-center shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isRetryingScan ? (
+                    <Loader2 size={14} className="animate-spin mr-1.5" />
+                  ) : (
+                    <RotateCcw size={14} className="mr-1.5" />
+                  )}
+                  {isRetryingScan ? 'Memulai Ulang...' : 'Pindai Ulang'}
+                </button>
+              )}
             </div>
           </div>
+
+          {/* Galat aksi sesi (misal gagal memulai pindai ulang / 409) */}
+          {scanActionError && (
+            <div
+              role="alert"
+              className="my-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start justify-between gap-2 text-xs text-red-700"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                <span>{scanActionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanActionError(null)}
+                aria-label="Tutup pesan galat sesi"
+                className="p-0.5 text-red-500 hover:text-red-700 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* ErrorState bila koneksi polling gagal */}
+          {scanPolling.error && (
+            <div className="my-4">
+              <ErrorState
+                title="Gagal Terhubung ke Peladen"
+                message={formatIngestApiError(
+                  scanPolling.error,
+                  'Koneksi ke peladen terputus saat memantau pemindaian folder.'
+                )}
+                onRetry={scanPolling.retry}
+              />
+            </div>
+          )}
 
           {/* Banner Progres Pemindaian */}
           {isScanning && (
@@ -812,9 +959,23 @@ export default function RealSyncTab() {
             </div>
           )}
 
+          {/* Informasi Non-Fatal saat selesai dengan 0 kandidat (siap_dipilih) */}
+          {isZeroCandidateNotice && (
+            <div
+              role="status"
+              className="my-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start text-xs text-amber-900"
+            >
+              <AlertTriangle size={16} className="text-amber-600 mr-2.5 shrink-0 mt-0.5" />
+              <span>{scanSession?.error_message}</span>
+            </div>
+          )}
+
           {/* Banner Galat */}
-          {isScanFailed && (
-            <div className="my-5 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700">
+          {(isScanFailed || (!isScanReady && Boolean(scanSession?.error_message))) && (
+            <div
+              role="alert"
+              className="my-5 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700"
+            >
               <AlertCircle size={16} className="text-red-600 mr-2.5 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold text-sm">Pemindaian Gagal</p>
