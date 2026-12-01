@@ -35,7 +35,7 @@ from app.services.audit_service import (
     UPDATE_SOURCE,
     DELETE_SOURCE,
 )
-from app.services.folder_connector import _is_hidden, _is_temp_file
+from app.services.folder_connector import _is_hidden, hitung_pdf_langsung
 from app.services.naming_service import validate_naming_format, validate_naming_separator
 from app.services.source_runner import SourceRunner
 from app.crawlers.url_utils import guard_url, BlockedUrlError, normalisasi_url_sumber
@@ -328,14 +328,8 @@ def get_folder_options(
                 continue
             seen_paths.add(p_str)
 
-            pdf_count = 0
-            try:
-                pdf_count = sum(
-                    1 for f in resolved_entry.glob("*.pdf")
-                    if not _is_hidden(f) and not _is_temp_file(f.name)
-                )
-            except (PermissionError, OSError):
-                pass
+            # Aturan sama dengan list_pdf_files (ekstensi tanpa peduli huruf besar: `A.PDF` ikut dihitung).
+            pdf_count = hitung_pdf_langsung(resolved_entry)
 
             options.append(
                 FolderOptionItem(
@@ -375,14 +369,7 @@ def get_folder_options(
                     continue
                 seen_paths.add(sub_p_str)
 
-                sub_pdf_count = 0
-                try:
-                    sub_pdf_count = sum(
-                        1 for f in resolved_sub.glob("*.pdf")
-                        if not _is_hidden(f) and not _is_temp_file(f.name)
-                    )
-                except (PermissionError, OSError):
-                    pass
+                sub_pdf_count = hitung_pdf_langsung(resolved_sub)
 
                 options.append(
                     FolderOptionItem(
