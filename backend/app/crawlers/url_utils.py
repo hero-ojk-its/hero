@@ -16,6 +16,44 @@ import httpx
 
 from app.crawlers.base import BlockedUrlError
 
+# Halaman daftar regulasi OJK (paging __doPostBack) yang dipahami adapter sharepoint_postback.
+URL_DAFTAR_REGULASI_OJK = "https://ojk.go.id/id/regulasi/default.aspx"
+CATATAN_URL_REGULASI_OJK = "URL diarahkan ke halaman daftar regulasi (default.aspx)"
+CATATAN_URL_BINTANG = "Tanda bintang (*) di akhir URL dibuang karena tidak dipakai pemindai"
+_HOST_OJK = {"ojk.go.id", "www.ojk.go.id"}
+
+
+def normalisasi_url_sumber(url: Optional[str]) -> tuple:
+    """
+    Merapikan URL awal sumber situs web sebelum disimpan / dipindai. Mengembalikan (url_baru, catatan|None).
+    - Akhiran `*` / `/*` pada path dibuang (bintang tidak punya arti bagi crawler): `https://a.go.id/x/*` -> `https://a.go.id/x/`.
+    - ojk.go.id / www.ojk.go.id dengan path `/id/regulasi`, `/id/regulasi/`, `/id/regulasi/*` (huruf besar/kecil bebas)
+      -> URL_DAFTAR_REGULASI_OJK. Halaman `/id/regulasi/` dialihkan (HTTP 302) dan bukan halaman daftar, sehingga
+      adapter sharepoint_postback (yang tidak mengikuti redirect) tidak menemukan regulasi apa pun.
+    - URL lain dikembalikan apa adanya (hanya di-strip), termasuk default.aspx dan halaman detail regulasi.
+    """
+    if not url or not isinstance(url, str):
+        return url, None
+    asli = url.strip()
+    try:
+        parts = urlsplit(asli)
+    except ValueError:
+        return asli, None
+
+    catatan: Optional[str] = None
+    path = parts.path
+    if path.endswith("*"):
+        path = path.rstrip("*")
+        catatan = CATATAN_URL_BINTANG
+
+    host = (parts.hostname or "").lower()
+    if host in _HOST_OJK and path.rstrip("/").lower() == "/id/regulasi":
+        return URL_DAFTAR_REGULASI_OJK, CATATAN_URL_REGULASI_OJK
+
+    if catatan is None:
+        return asli, None
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment)), catatan
+
 
 def normalize_url(url: str) -> str:
     """

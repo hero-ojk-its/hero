@@ -304,6 +304,7 @@ class JdihApiCrawler:
                 )
 
                 resp = None
+                r_terakhir = None
                 for offset_attempt in range(3):
                     self._rate_limit(base_host)
                     try:
@@ -312,6 +313,7 @@ class JdihApiCrawler:
                         if r_try.status_code == 200:
                             resp = r_try
                             break
+                        r_terakhir = r_try
                         time.sleep(1.0)
                     except Exception as ex:
                         if offset_attempt == 2:
@@ -319,6 +321,17 @@ class JdihApiCrawler:
                         time.sleep(2.0)
 
                 if resp is None:
+                    # Jawaban terakhir bukan 200 (mis. 403 dari WAF): dulu berhenti tanpa alasan apa pun di `errors`.
+                    if r_terakhir is not None:
+                        c_marker = detect_captcha_or_waf(r_terakhir.status_code, r_terakhir.headers, r_terakhir.text)
+                        if c_marker:
+                            blocked = True
+                            errors.append(f"terblokir_captcha: Proteksi ({c_marker}) terdeteksi saat mengakses JDIH API.")
+                        else:
+                            errors.append(
+                                f"HTTP {r_terakhir.status_code} saat mengakses JDIH API pada offset {display_start} "
+                                "(3 kali percobaan)."
+                            )
                     break
 
                 c_marker = detect_captcha_or_waf(resp.status_code, resp.headers, resp.text)

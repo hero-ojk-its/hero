@@ -2,6 +2,7 @@
 Router: /api/v1/scraping-sources
 [US-12, US-16, FR-SCR-05] CRUD & eksekutor untuk mengelola sumber dokumen (situs web, folder lokal, OneDrive).
 """
+import logging
 from pathlib import Path
 from typing import List, Optional
 from urllib.parse import urlparse
@@ -37,8 +38,10 @@ from app.services.audit_service import (
 from app.services.folder_connector import _is_hidden, _is_temp_file
 from app.services.naming_service import validate_naming_format, validate_naming_separator
 from app.services.source_runner import SourceRunner
-from app.crawlers.url_utils import guard_url, BlockedUrlError
+from app.crawlers.url_utils import guard_url, BlockedUrlError, normalisasi_url_sumber
 from app.core.permissions import perlu_izin, Izin
+
+logger = logging.getLogger("hero")
 
 router = APIRouter(dependencies=[Depends(perlu_izin(Izin.SUMBER_KELOLA))])
 
@@ -71,6 +74,11 @@ def _validate_source_url_by_type(url_str: str, source_type: JenisSumber) -> str:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Format URL salah: {str(err)}",
             )
+        # Akhiran `/*` dibuang; halaman regulasi OJK diarahkan ke halaman daftar default.aspx.
+        url_rapi, catatan_url = normalisasi_url_sumber(valid_url)
+        if catatan_url:
+            logger.info("[Sumber] URL '%s' dinormalisasi menjadi '%s': %s.", valid_url, url_rapi, catatan_url)
+            valid_url = url_rapi
         try:
             guard_url(valid_url, allow_private=settings.crawl_allow_private_networks)
         except BlockedUrlError as bue:

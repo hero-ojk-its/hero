@@ -7,6 +7,7 @@ penarikan dokumen ke KB / ekspor folder ZIP, serta integrasi mode push.
 import hashlib
 import io
 import logging
+import ssl
 import time
 import zipfile
 from datetime import datetime, timezone, timedelta
@@ -15,6 +16,7 @@ from typing import Optional, List, Tuple, Dict
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
@@ -50,6 +52,8 @@ from app.crawlers.url_utils import (
     parse_onedrive_filename_metadata,
     determine_doc_kind,
     extract_regulation_year,
+    normalisasi_url_sumber,
+    URL_DAFTAR_REGULASI_OJK,
 )
 from app.services.folder_connector import list_pdf_files, FolderAccessError
 
@@ -83,6 +87,64 @@ from app.services.audit_service import (
 )
 
 logger = logging.getLogger("hero.scan")
+
+PESAN_SCAN_NOL_KANDIDAT = (
+    "Pemindaian selesai tetapi tidak menemukan dokumen PDF. Periksa alamat sumber "
+    f"(untuk regulasi OJK gunakan {URL_DAFTAR_REGULASI_OJK}) atau naikkan kedalaman."
+)
+
+
+def _ringkas_galat_crawler(errors: Optional[List[str]], blocked: bool) -> Optional[str]:
+    """Alasan singkat dari hasil crawler (tanpa traceback) untuk pesan pengguna; detail lengkap tetap di `errors`."""
+    if blocked:
+        return "situs sumber memblokir akses otomatis (proteksi captcha/WAF terdeteksi)"
+    for galat in errors or []:
+        teks = " ".join(str(galat).split())
+        if teks:
+            return teks if len(teks) <= 200 else teks[:197] + "..."
+    return None
+
+
+def pesan_scan_nol_kandidat(
+    catatan_url: Optional[str],
+    url_tersimpan: Optional[str],
+    url_pindai: Optional[str],
+    errors: Optional[List[str]] = None,
+    blocked: bool = False,
+) -> str:
+    """Pesan untuk scan yang selesai (siap_dipilih) dengan 0 kandidat; status tidak diubah."""
+    pesan = PESAN_SCAN_NOL_KANDIDAT
+    if catatan_url:
+        pesan += f" Catatan: {catatan_url} (alamat tersimpan: {url_tersimpan}; dipindai: {url_pindai})."
+    alasan = _ringkas_galat_crawler(errors, blocked)
+    if alasan:
+        pesan += f" Keterangan pemindai: {alasan}"
+        if not pesan.endswith("."):
+            pesan += "."
+    return pesan
+
+
+def pesan_gagal_pindai(exc: BaseException, url: Optional[str]) -> str:
+    """
+    Kalimat yang bisa dipahami pengguna untuk pemindaian yang gagal karena exception (status `gagal`).
+    Detail teknis (traceback) cukup di log server.
+    """
+    host = (urlsplit(url).hostname if url else None) or "situs sumber"
+    if isinstance(exc, BlockedUrlError):
+        return f"Pemindaian gagal: alamat sumber tidak dapat diakses. {exc}"
+    if isinstance(exc, CrawlerError):
+        return f"Pemindaian gagal: {exc}"
+    if isinstance(exc, httpx.TimeoutException):
+        return f"Pemindaian gagal: {host} tidak merespons dalam batas waktu. Coba lagi beberapa saat lagi."
+    if isinstance(exc, (httpx.HTTPError, ConnectionError, ssl.SSLError)):
+        return (
+            f"Pemindaian gagal: tidak dapat terhubung ke {host}. Periksa alamat sumber atau coba lagi nanti; "
+            "bila berulang, situs mungkin menolak akses dari server HERO."
+        )
+    return (
+        "Pemindaian gagal karena kesalahan tak terduga saat memproses hasil dari situs sumber. "
+        "Detail teknis tercatat di log server."
+    )
 
 
 def get_scan_service(db: Session = None) -> "ScanService":
@@ -182,10 +244,21 @@ class ScanService:
                 detail=f"Batas halaman (max_pages) harus berada dalam rentang 1-{settings.crawl_max_pages}.",
             )
 
+        # 3b. URL yang dipakai pemindaian (situs web): akhiran `/*` dibuang dan halaman regulasi OJK diarahkan
+        # ke default.aspx, agar sumber yang SUDAH tersimpan dengan `/id/regulasi/` ikut benar. URL sumber di DB
+        # tidak diubah; catatan disimpan di stats sesi dan pesan sumber.
+        url_pindai, catatan_url = source.url, None
+        if source.source_type == JenisSumber.situs_web:
+            url_pindai, catatan_url = normalisasi_url_sumber(source.url)
+            if catatan_url:
+                logger.info(
+                    f"[Scan] URL sumber '{source.name}' ({source.url}) dipindai sebagai {url_pindai}: {catatan_url}."
+                )
+
         # 4. Perlindungan SSRF sebelum sesi dibuat (hanya untuk URL situs web/OneDrive)
         if source.source_type in (JenisSumber.situs_web, JenisSumber.onedrive_public):
             try:
-                guard_url(source.url, allow_private=settings.crawl_allow_private_networks)
+                guard_url(url_pindai, allow_private=settings.crawl_allow_private_networks)
             except BlockedUrlError as bue:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -193,9 +266,12 @@ class ScanService:
                 )
 
         # 5. Buat entri ScanSession baru
+        stats_awal = {"max_pages": effective_max_pages}
+        if catatan_url:
+            stats_awal["catatan_url"] = catatan_url
         session = ScanSession(
             source_id=source.id,
-            start_url=source.url,
+            start_url=url_pindai,
             crawl_depth=effective_depth,
             mode=settings.crawler_backend,
             crawler_adapter=payload.crawler_adapter or source.crawler_adapter,
@@ -203,7 +279,7 @@ class ScanService:
             requested_by_user_id=actor_user_id,
             errors=[],
             blocked=False,
-            stats={"max_pages": effective_max_pages},
+            stats=stats_awal,
         )
         self.db.add(session)
         self.db.flush()
@@ -211,6 +287,8 @@ class ScanService:
         # Update last_run status pada ScrapingSource
         source.last_run_status = "berjalan"
         source.last_run_message = f"Memulai sesi pemindaian #{session.id} (depth={effective_depth})."
+        if catatan_url:
+            source.last_run_message += f" {catatan_url}: {url_pindai}."
 
         # Catat Audit Log
         record_audit(
@@ -250,6 +328,10 @@ class ScanService:
 
             source = db.query(ScrapingSource).filter(ScrapingSource.id == session.source_id).first() if session.source_id else None
             lock_key = session.source_id or scan_id
+            # Dibaca sebelum try: setelah rollback di blok except atribut ORM tidak boleh disentuh dulu,
+            # dan `stats` ditimpa hasil crawler di langkah 7.
+            url_pindai = session.start_url
+            catatan_url = (session.stats or {}).get("catatan_url")
 
             # Seluruh badan proses pemindaian termasuk perolehan kunci berada di dalam try/finally
             try:
@@ -536,14 +618,28 @@ class ScanService:
                 session.truncated = scan_res.truncated
                 session.errors = scan_res.errors
                 session.blocked = scan_res.blocked
-                session.stats = scan_res.stats
+                session.stats = {**(scan_res.stats or {}), "catatan_url": catatan_url} if catatan_url else scan_res.stats
                 session.scanned_at = datetime.now(timezone.utc)
                 session.status = StatusPindai.siap_dipilih
+
+                # 0 kandidat: status tetap siap_dipilih (tanpa nilai enum baru), tetapi pengguna diberi tahu
+                # lewat error_message sesi (ditampilkan halaman pindai) dan last_run_message sumber.
+                pesan_nol = None
+                if not session.candidates_total:
+                    pesan_nol = pesan_scan_nol_kandidat(
+                        catatan_url,
+                        source.url if source else None,
+                        url_pindai,
+                        scan_res.errors,
+                        scan_res.blocked,
+                    )
+                    session.error_message = pesan_nol
+                    logger.warning(f"[Scan] Sesi #{session.id}: 0 kandidat dari {url_pindai}; errors={scan_res.errors}")
 
                 if source:
                     source.last_run_at = datetime.now(timezone.utc)
                     source.last_run_status = "selesai"
-                    source.last_run_message = (
+                    source.last_run_message = pesan_nol or (
                         f"Dipindai: {session.pages_visited} halaman, {session.candidates_total} PDF "
                         f"(baru {session.candidates_new}, sudah ada {session.candidates_existing}, "
                         f"mungkin ada {session.candidates_uncertain})."
@@ -561,12 +657,13 @@ class ScanService:
                 # pernah tersimpan dan sesi menggantung di 'memindai' selamanya.
                 try:
                     db.rollback()
+                    pesan_gagal = pesan_gagal_pindai(exc, url_pindai)
                     session.status = StatusPindai.gagal
-                    session.error_message = str(exc)[:1000]
+                    session.error_message = pesan_gagal[:1000]
                     session.finished_at = datetime.now(timezone.utc)
                     if source:
                         source.last_run_status = "gagal"
-                        source.last_run_message = f"Gagal: {str(exc)[:500]}"
+                        source.last_run_message = pesan_gagal[:500]
                     db.commit()
                 except Exception as exc2:  # noqa: BLE001
                     logger.exception(f"[Scan] Gagal mencatat kegagalan sesi #{scan_id}: {exc2}")
