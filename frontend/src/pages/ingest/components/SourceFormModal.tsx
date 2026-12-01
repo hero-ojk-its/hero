@@ -204,7 +204,7 @@ export default function SourceFormModal({
               }}
               placeholder={
                 sourceType === 'situs_web'
-                  ? 'https://jdih.esdm.go.id'
+                  ? 'https://contoh.go.id/'
                   : 'https://oneojk-my.sharepoint.com/:f:/...'
               }
               className={`block w-full px-3.5 py-2.5 border rounded-lg text-sm transition-colors focus:outline-none focus:ring-2 font-mono ${
@@ -213,6 +213,15 @@ export default function SourceFormModal({
                   : 'border-gray-300 focus:ring-red-500/20 focus:border-red-500'
               }`}
             />
+            {sourceType === 'situs_web' && (
+              <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
+                Disarankan menggunakan URL halaman utama portal dan mengakhirinya dengan{' '}
+                <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/</code>{' '}
+                (contoh: <span className="font-mono text-gray-700">https://contoh.go.id/</span>)
+                agar halaman turunan di bawah jalur tersebut dapat dipindai sesuai batas kedalaman
+                dan jumlah halaman.
+              </p>
+            )}
             {urlError && (
               <p className="mt-1.5 text-xs text-red-600 font-semibold flex items-start">
                 <AlertCircle size={14} className="mr-1 shrink-0 mt-0.5" />

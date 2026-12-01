@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useId, useLayoutEffect } from 'react';
 import {
   Search,
   FileText,
@@ -12,6 +12,7 @@ import {
   FolderTree,
   ChevronLeft,
   ChevronRight,
+  Info,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppBreadcrumb from '../components/common/AppBreadcrumb';
@@ -551,47 +552,54 @@ export default function KnowledgeBase() {
 
       {/* Search and Filters Container */}
       <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-4">
-        {/* Search Bar */}
-        <div className="relative w-full">
-          <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none">
-            <Search className="w-5 h-5 text-gray-400" />
+        {/* Search Bar + Helper Text (UAT 1.2) */}
+        <div className="space-y-1.5">
+          <div className="relative w-full">
+            <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none">
+              <Search className="w-5 h-5 text-gray-400" />
+            </div>
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="w-full pl-11 pr-4 py-3 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-colors placeholder-gray-400 shadow-sm"
+              placeholder="Cari regulasi berdasarkan judul, nomor, atau bidang..."
+            />
           </div>
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="w-full pl-11 pr-4 py-3 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-colors placeholder-gray-400 shadow-sm"
-            placeholder="Cari regulasi berdasarkan judul, nomor, atau bidang..."
-          />
+          <p className="text-xs text-gray-500 pl-1">
+            Mencocokkan frasa kata kunci yang berurutan atau nomor regulasi pada judul, nomor,
+            jenis, dan isi dokumen (contoh: &quot;manajemen risiko&quot; atau &quot;11/POJK.03/2022&quot;).
+          </p>
         </div>
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-3 relative z-20">
           {/* Filter 1: Kategori (Tree / Navigasi Folder) */}
-          <div className="relative filter-dropdown-container">
-            <button
-              onClick={() => setOpenFilter(openFilter === 'Kategori' ? null : 'Kategori')}
-              disabled={categoryError}
-              className={`flex items-center gap-2 px-3.5 py-2 bg-white border rounded-lg text-sm font-medium transition-colors shadow-sm ${
-                categoryError
-                  ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
-                  : openFilter === 'Kategori'
-                  ? 'border-red-500 text-red-700 ring-2 ring-red-500/20'
-                  : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
-              }`}
-            >
-              <FolderTree className="w-4 h-4 text-gray-400" />
-              <span>{selectedKategori.name}</span>
-              {categoryError ? (
-                <span className="text-[10px] text-red-500 font-normal">(Gagal)</span>
-              ) : (
-                <ChevronDown
-                  className={`w-4 h-4 transition-transform ${
-                    openFilter === 'Kategori' ? 'rotate-180 text-red-500' : 'text-gray-400'
-                  }`}
-                />
-              )}
-            </button>
+          <div className="flex items-center gap-1">
+            <div className="relative filter-dropdown-container">
+              <button
+                onClick={() => setOpenFilter(openFilter === 'Kategori' ? null : 'Kategori')}
+                disabled={categoryError}
+                className={`flex items-center gap-2 px-3.5 py-2 bg-white border rounded-lg text-sm font-medium transition-colors shadow-sm ${
+                  categoryError
+                    ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
+                    : openFilter === 'Kategori'
+                    ? 'border-red-500 text-red-700 ring-2 ring-red-500/20'
+                    : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
+                }`}
+              >
+                <FolderTree className="w-4 h-4 text-gray-400" />
+                <span>{selectedKategori.name}</span>
+                {categoryError ? (
+                  <span className="text-[10px] text-red-500 font-normal">(Gagal)</span>
+                ) : (
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${
+                      openFilter === 'Kategori' ? 'rotate-180 text-red-500' : 'text-gray-400'
+                    }`}
+                  />
+                )}
+              </button>
 
             {openFilter === 'Kategori' && !categoryError && (
               <div className="absolute top-full left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-xl z-30 py-2 max-h-72 overflow-y-auto">
@@ -657,53 +665,64 @@ export default function KnowledgeBase() {
                 )}
               </div>
             )}
+            </div>
+            <FilterInfoTooltip
+              label="Filter Kategori"
+              description="Mengelompokkan dokumen berdasarkan struktur folder atau klasifikasi topik di Knowledge Base (misalnya sektor, tema, atau folder unggahan)."
+            />
           </div>
 
           {/* Filter 2: Jenis */}
-          <div className="relative filter-dropdown-container">
-            <button
-              onClick={() => setOpenFilter(openFilter === 'Jenis' ? null : 'Jenis')}
-              disabled={summaryError}
-              className={`flex items-center gap-2 px-3.5 py-2 bg-white border rounded-lg text-sm font-medium transition-colors shadow-sm ${
-                summaryError
-                  ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
-                  : openFilter === 'Jenis'
-                  ? 'border-red-500 text-red-700 ring-2 ring-red-500/20'
-                  : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
-              }`}
-            >
-              <span>{selectedJenis}</span>
-              {summaryError ? (
-                <span className="text-[10px] text-red-500 font-normal">(Gagal)</span>
-              ) : (
-                <ChevronDown
-                  className={`w-4 h-4 transition-transform ${
-                    openFilter === 'Jenis' ? 'rotate-180 text-red-500' : 'text-gray-400'
-                  }`}
-                />
-              )}
-            </button>
-
-            {openFilter === 'Jenis' && !summaryError && (
-              <div className="absolute top-full left-0 mt-2 w-52 bg-white border border-gray-200 rounded-xl shadow-xl z-30 py-2 max-h-60 overflow-y-auto">
-                {jenisOptions.map((option) => (
-                  <button
-                    key={option}
-                    onClick={() => {
-                      setSelectedJenis(option);
-                      setOpenFilter(null);
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center justify-between ${
-                      selectedJenis === option ? 'bg-red-50 text-red-700 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+          <div className="flex items-center gap-1">
+            <div className="relative filter-dropdown-container">
+              <button
+                onClick={() => setOpenFilter(openFilter === 'Jenis' ? null : 'Jenis')}
+                disabled={summaryError}
+                className={`flex items-center gap-2 px-3.5 py-2 bg-white border rounded-lg text-sm font-medium transition-colors shadow-sm ${
+                  summaryError
+                    ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
+                    : openFilter === 'Jenis'
+                    ? 'border-red-500 text-red-700 ring-2 ring-red-500/20'
+                    : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
+                }`}
+              >
+                <span>{selectedJenis}</span>
+                {summaryError ? (
+                  <span className="text-[10px] text-red-500 font-normal">(Gagal)</span>
+                ) : (
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${
+                      openFilter === 'Jenis' ? 'rotate-180 text-red-500' : 'text-gray-400'
                     }`}
-                  >
-                    <span>{option}</span>
-                    {selectedJenis === option && <CheckCircle className="w-4 h-4 text-red-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
+                  />
+                )}
+              </button>
+
+              {openFilter === 'Jenis' && !summaryError && (
+                <div className="absolute top-full left-0 mt-2 w-52 bg-white border border-gray-200 rounded-xl shadow-xl z-30 py-2 max-h-60 overflow-y-auto">
+                  {jenisOptions.map((option) => (
+                    <button
+                      key={option}
+                      onClick={() => {
+                        setSelectedJenis(option);
+                        setOpenFilter(null);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center justify-between ${
+                        selectedJenis === option ? 'bg-red-50 text-red-700 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      <span>{option}</span>
+                      {selectedJenis === option && <CheckCircle className="w-4 h-4 text-red-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <FilterInfoTooltip
+              label="Filter Jenis Regulasi"
+              description="Menyaring dokumen berdasarkan bentuk atau jenis produk hukumnya, seperti POJK, SEOJK, PDK, UU, atau PP."
+            />
           </div>
 
           {/* Filter 3: Tahun */}
@@ -1093,6 +1112,121 @@ export default function KnowledgeBase() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Tooltip informasi yang dapat diakses via hover, focus keyboard, maupun klik/tap
+ * untuk menjelaskan perbedaan antar filter di Knowledge Base.
+ */
+function FilterInfoTooltip({ label, description }: { label: string; description: string }) {
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isPinned, setIsPinned] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+
+  const isOpen = isHovered || isFocused || isPinned;
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleOutsidePointer = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsPinned(false);
+        setIsHovered(false);
+        setIsFocused(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPinned(false);
+        setIsHovered(false);
+        setIsFocused(false);
+      }
+    };
+
+    document.addEventListener('click', handleOutsidePointer);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('click', handleOutsidePointer);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    const el = tooltipRef.current;
+    if (!isOpen || !el) return;
+    el.style.transform = 'translateX(-50%)';
+    const rect = el.getBoundingClientRect();
+    const margin = 12;
+    let delta = 0;
+    if (rect.left < margin) {
+      delta = margin - rect.left;
+    } else if (rect.right > window.innerWidth - margin) {
+      delta = window.innerWidth - margin - rect.right;
+    }
+    if (delta !== 0) {
+      el.style.transform = `translateX(calc(-50% + ${Math.round(delta)}px))`;
+    }
+  }, [isOpen]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative inline-flex items-center"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      <button
+        type="button"
+        aria-label={`Informasi ${label}`}
+        aria-expanded={isOpen}
+        aria-describedby={isOpen ? tooltipId : undefined}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(':focus-visible')) {
+            setIsFocused(true);
+          }
+        }}
+        onBlur={(e) => {
+          if (!containerRef.current?.contains(e.relatedTarget as Node)) {
+            setIsFocused(false);
+          }
+        }}
+        onClick={() => {
+          setIsPinned((prev) => {
+            const next = !prev;
+            if (!next) {
+              setIsHovered(false);
+              setIsFocused(false);
+            }
+            return next;
+          });
+        }}
+        className={`p-1 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/30 cursor-pointer ${
+          isOpen
+            ? 'text-red-700 bg-red-50'
+            : 'text-gray-400 hover:text-gray-700 hover:bg-gray-200/60'
+        }`}
+      >
+        <Info className="w-4 h-4" aria-hidden="true" />
+      </button>
+
+      {isOpen && (
+        <div
+          ref={tooltipRef}
+          id={tooltipId}
+          role="tooltip"
+          style={{ transform: 'translateX(-50%)' }}
+          className="absolute left-1/2 top-full mt-2 w-64 max-w-[calc(100vw-24px)] bg-white border border-gray-200 rounded-xl shadow-lg p-3 text-xs leading-relaxed text-gray-600 z-40"
+        >
+          <p className="font-semibold text-gray-900 mb-1">{label}</p>
+          <p>{description}</p>
+        </div>
+      )}
     </div>
   );
 }
