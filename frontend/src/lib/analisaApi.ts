@@ -11,9 +11,10 @@
  *    - GET /api/v1/documents/{document_id}: Pengecekan status ekstraksi dan ketersediaan pasal
  */
 
-import { apiFetch, apiJson, apiFetchBlob, apiUpload, API_BASE_URL, buildQueryString } from './api';
+import { apiFetch, apiJson, apiFetchBlob, apiUpload, ApiError, API_BASE_URL, buildQueryString } from './api';
 import type { DocumentsResponse, DocumentItem, DocumentBlob } from './api';
 import { uploadManualPdf, type IngestUploadResponse, type UploadProgressEvent } from './ingestApi';
+import { formatUploadLimitErrorMessage, DEFAULT_MAX_UPLOAD_MB } from './configApi';
 import { labelAlasanGagal } from './labelStatus';
 export type { UploadProgressEvent };
 
@@ -288,6 +289,28 @@ export interface ExtractedMetadata {
   raw_preview?: string | null;
 }
 
+export interface PesanErrorUnggah {
+  judul: string;
+  deskripsi: string;
+  solusi: string;
+}
+
+/**
+ * Error khusus ketika item unggah PDF ditolak pada detail respons `/api/v1/ingest/upload-pdf`
+ * dengan `status: 'failed'`, agar `reason_code` asli backend tetap terbawa ke UI.
+ */
+export class UploadDraftError extends Error {
+  reasonCode: string | null;
+  backendMessage: string | null;
+
+  constructor(message: string, reasonCode?: string | null, backendMessage?: string | null) {
+    super(message);
+    this.name = 'UploadDraftError';
+    this.reasonCode = reasonCode ?? null;
+    this.backendMessage = backendMessage ?? null;
+  }
+}
+
 export interface UploadDraftResult {
   documentId: number;
   status: 'success' | 'duplicate';
@@ -403,7 +426,11 @@ export async function uploadDraftPdf(
       detail.message ||
       (detail.reason_code ? labelAlasanGagal(detail.reason_code) : null) ||
       'Gagal memproses berkas draf regulasi.';
-    throw new Error(`Unggah draf gagal: ${errorMsg}`);
+    throw new UploadDraftError(
+      `Unggah draf gagal: ${errorMsg}`,
+      detail.reason_code ?? null,
+      errorMsg
+    );
   }
 
   const documentId = detail.document_id ?? detail.duplicate_of_document_id ?? null;
@@ -1058,6 +1085,298 @@ export async function getDocumentAnalysisRuns(
 ): Promise<AnalysisRunsListResponse> {
   const qs = kind ? `?kind=${kind}` : '';
   return apiFetch<AnalysisRunsListResponse>(`/api/v1/documents/${documentId}/analisa/riwayat${qs}`, { signal });
+}
+
+// ============================================================================
+// 13. Validasi Berkas PDF & Pemetaan Pesan Galat Unggah Draf (UAT 2.2)
+// ============================================================================
+
+/**
+ * Memeriksa keberadaan header standar '%PDF-' pada 1.024 byte pertama berkas,
+ * selaras dengan validasi magic bytes di backend (`file_validation.py`).
+ */
+export async function periksaHeaderPdf(file: File): Promise<boolean> {
+  if (typeof file.slice !== 'function') {
+    return true;
+  }
+  try {
+    const headerBuffer = await file.slice(0, 1024).arrayBuffer();
+    const bytes = new Uint8Array(headerBuffer);
+    // Cari urutan byte '%PDF-' -> [0x25, 0x50, 0x44, 0x46, 0x2d]
+    for (let i = 0; i <= bytes.length - 5; i++) {
+      if (
+        bytes[i] === 0x25 &&
+        bytes[i + 1] === 0x50 &&
+        bytes[i + 2] === 0x44 &&
+        bytes[i + 3] === 0x46 &&
+        bytes[i + 4] === 0x2d
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Menyaring pesan mentah backend agar tidak menampilkan stack trace, JSON,
+ * atau detail exception internal kepada pengguna.
+ */
+function sanitasiPesanBackend(teks: unknown): string | null {
+  if (typeof teks !== 'string') return null;
+  const bersih = teks.trim();
+  if (!bersih) return null;
+  if (
+    /traceback|exception|stack|syntaxerror|typeerror|sqlalchemy|pydantic|file "|line \d+|^\s*[[{]/i.test(
+      bersih
+    )
+  ) {
+    return null;
+  }
+  return bersih;
+}
+
+/**
+ * Memetakan kode alasan penolakan berkas resmi dari backend (`FileRejectCode` / `REASON_CODE_MAP`)
+ * ke pesan terstruktur (judul, deskripsi, solusi).
+ */
+export function pesanErrorDariKodeBerkas(
+  reasonCode: string | null | undefined,
+  maxUploadMb: number = DEFAULT_MAX_UPLOAD_MB
+): PesanErrorUnggah | null {
+  if (!reasonCode) return null;
+  switch (reasonCode.trim().toLowerCase()) {
+    case 'format_tidak_didukung':
+      return {
+        judul: 'Berkas tidak dapat diproses',
+        deskripsi: 'Pastikan berkas yang diunggah merupakan dokumen peraturan dalam format PDF.',
+        solusi: 'Periksa kembali file yang dipilih, lalu unggah ulang dokumen PDF peraturan yang sesuai.',
+      };
+    case 'berkas_kosong':
+      return {
+        judul: 'Berkas tidak dapat diproses',
+        deskripsi: 'Berkas yang dipilih kosong (0 byte) sehingga tidak memiliki isi naskah peraturan.',
+        solusi: 'Periksa kembali file yang dipilih, lalu unggah ulang dokumen PDF peraturan yang utuh dan tidak kosong.',
+      };
+    case 'ukuran_melebihi_batas':
+      return {
+        judul: 'Ukuran berkas melebihi batas',
+        deskripsi: formatUploadLimitErrorMessage(maxUploadMb),
+        solusi: 'Kompres ukuran berkas PDF Anda atau pilih berkas yang lebih kecil dari batas maksimal, lalu unggah ulang.',
+      };
+    case 'pdf_rusak':
+      return {
+        judul: 'Berkas PDF rusak atau tidak dapat dibaca',
+        deskripsi: 'Struktur berkas PDF rusak, tidak lengkap, atau tidak memiliki halaman yang valid.',
+        solusi: 'Unduh ulang berkas PDF peraturan asli atau ekspor ulang sebagai PDF yang utuh, lalu unggah kembali.',
+      };
+    case 'pdf_terenkripsi':
+      return {
+        judul: 'Berkas PDF terkunci kata sandi',
+        deskripsi: 'Berkas PDF dilindungi kata sandi sehingga isi peraturan tidak dapat diekstrak oleh sistem.',
+        solusi: 'Hapus proteksi kata sandi pada berkas PDF terlebih dahulu, lalu unggah ulang dokumen tersebut.',
+      };
+    case 'teks_kosong':
+    case 'teks_kosong_ocr':
+      return {
+        judul: 'Teks peraturan tidak ditemukan dalam berkas',
+        deskripsi: 'Sistem tidak menemukan teks peraturan yang dapat diproses dari dokumen PDF ini.',
+        solusi: 'Pastikan berkas merupakan dokumen PDF peraturan yang terbaca jelas (bukan berkas kosong atau pindaian buram), lalu unggah ulang.',
+      };
+    case 'kategori_tidak_ditemukan':
+      return {
+        judul: 'Kategori dokumen tidak ditemukan',
+        deskripsi: 'Kategori tujuan yang dipilih tidak tersedia pada pangkalan data.',
+        solusi: 'Muat ulang halaman lalu coba unggah kembali, atau hubungi administrator sistem.',
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Memeriksa apakah error dari `/extract-metadata` secara spesifik menandakan
+ * berkas PDF tidak valid/terenkripsi/terlalu besar (berbeda dari kasus offline
+ * atau PDF hasil pindai yang hanya gagal dibaca metadatanya).
+ */
+export function deteksiGalatValidasiEkstraksiMetadata(
+  err: unknown,
+  maxUploadMb: number = DEFAULT_MAX_UPLOAD_MB
+): PesanErrorUnggah | null {
+  if (!(err instanceof ApiError)) return null;
+
+  if (err.status === 413) {
+    return pesanErrorDariKodeBerkas('ukuran_melebihi_batas', maxUploadMb);
+  }
+
+  const rawDetail = typeof err.detail === 'string' ? err.detail : err.message;
+  const lower = rawDetail.toLowerCase();
+
+  if (err.status === 400 && lower.includes('harus berupa berkas pdf')) {
+    return pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb);
+  }
+
+  if (err.status === 422) {
+    if (lower.includes('terenkripsi') || lower.includes('kata sandi')) {
+      return pesanErrorDariKodeBerkas('pdf_terenkripsi', maxUploadMb);
+    }
+    if (lower.includes('berkas pdf rusak') || lower.includes('tidak memiliki halaman')) {
+      return pesanErrorDariKodeBerkas('pdf_rusak', maxUploadMb);
+    }
+    if (lower.includes('bukan pdf yang valid') || lower.includes('hanya berkas pdf yang diterima')) {
+      return pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb);
+    }
+    if (lower.includes('kosong (0 byte)')) {
+      return pesanErrorDariKodeBerkas('berkas_kosong', maxUploadMb);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Menyusun pesan error unggah draf yang komunikatif, aman, dan berorientasi solusi.
+ * Tidak menganggap semua HTTP 400/422/500 sebagai galat format berkas.
+ */
+export function pesanGalatUnggahDraf(
+  err: unknown,
+  maxUploadMb: number = DEFAULT_MAX_UPLOAD_MB
+): PesanErrorUnggah {
+  if (err instanceof UploadDraftError) {
+    const terpetakan = pesanErrorDariKodeBerkas(err.reasonCode, maxUploadMb);
+    if (terpetakan) return terpetakan;
+
+    return {
+      judul: 'Gagal memproses berkas',
+      deskripsi: 'Peladen belum berhasil menyelesaikan pemrosesan berkas yang diunggah.',
+      solusi: 'Silakan coba unggah ulang beberapa saat lagi atau hubungi administrator apabila kendala berlanjut.',
+    };
+  }
+
+  if (err instanceof ApiError) {
+    const detailObj =
+      err.detail && typeof err.detail === 'object' && !Array.isArray(err.detail)
+        ? (err.detail as Record<string, unknown>)
+        : null;
+    const kode = typeof detailObj?.code === 'string' ? detailObj.code : null;
+
+    const terpetakanDariKode = pesanErrorDariKodeBerkas(kode, maxUploadMb);
+    if (terpetakanDariKode) return terpetakanDariKode;
+
+    if (err.status === 0) {
+      return {
+        judul: 'Tidak dapat terhubung ke peladen',
+        deskripsi: 'Koneksi ke peladen backend terputus atau peladen belum merespons saat mengunggah berkas.',
+        solusi: 'Periksa koneksi jaringan Anda dan pastikan layanan backend aktif, lalu coba kembali.',
+      };
+    }
+
+    if (err.status === 401) {
+      return {
+        judul: 'Sesi autentikasi berakhir',
+        deskripsi: 'Anda belum masuk atau sesi login Anda sudah tidak aktif.',
+        solusi: 'Silakan masuk kembali ke akun Anda, lalu ulangi proses unggah berkas.',
+      };
+    }
+
+    if (err.status === 403) {
+      return {
+        judul: 'Akses unggah tidak diizinkan',
+        deskripsi: 'Akun atau peran Anda tidak memiliki izin untuk mengunggah dokumen regulasi.',
+        solusi: 'Hubungi administrator sistem apabila Anda memerlukan hak akses pengunggahan dokumen.',
+      };
+    }
+
+    if (err.status === 413) {
+      const batas =
+        typeof detailObj?.batas_mb === 'number' && detailObj.batas_mb > 0
+          ? detailObj.batas_mb
+          : maxUploadMb;
+      return pesanErrorDariKodeBerkas('ukuran_melebihi_batas', batas)!;
+    }
+
+    if (err.status === 422) {
+      if (kode === 'draft_publik_butuh_persetujuan') {
+        const msgBersih = sanitasiPesanBackend(detailObj?.message);
+        return {
+          judul: 'Persetujuan publikasi diperlukan',
+          deskripsi:
+            msgBersih ||
+            'Dokumen draft kajian memerlukan data persetujuan publikasi sebelum dapat diunggah.',
+          solusi: 'Lengkapi informasi persetujuan publikasi atau hubungi administrator untuk pengaturan akses dokumen.',
+        };
+      }
+
+      const rawText =
+        typeof detailObj?.message === 'string'
+          ? detailObj.message
+          : typeof err.detail === 'string'
+          ? err.detail
+          : '';
+      const lower = rawText.toLowerCase();
+
+      // Hanya klasifikasikan sebagai galat file jika pesan validasi spesifik merujuk ke PDF
+      if (lower.includes('bukan pdf') || lower.includes('ekstensi .pdf') || lower.includes('berkas pdf')) {
+        return pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb)!;
+      }
+
+      if (
+        lower.includes('tanggal') ||
+        lower.includes('category_id') ||
+        lower.includes('metadata per-dokumen') ||
+        Array.isArray(err.detail)
+      ) {
+        const msgBersih = sanitasiPesanBackend(rawText);
+        return {
+          judul: 'Data formulir belum sesuai',
+          deskripsi: msgBersih || 'Sebagian isian metadata dokumen belum sesuai dengan format yang diminta.',
+          solusi: 'Periksa kembali kolom judul, nomor regulasi, dan tanggal kajian, lalu coba kirim ulang.',
+        };
+      }
+
+      return {
+        judul: 'Permintaan tidak dapat divalidasi',
+        deskripsi: 'Berkas atau data formulir yang dikirimkan belum memenuhi ketentuan validasi sistem.',
+        solusi: 'Periksa kembali berkas PDF dan seluruh isian formulir, lalu coba ulang. Jika kendala berlanjut, hubungi administrator.',
+      };
+    }
+
+    if (err.status === 400) {
+      const rawText = typeof err.detail === 'string' ? err.detail : String(detailObj?.message ?? '');
+      const lower = rawText.toLowerCase();
+      if (lower.includes('harus berupa berkas pdf')) {
+        return pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb)!;
+      }
+      if (lower.includes('tidak ada file yang diunggah')) {
+        return {
+          judul: 'Berkas belum dipilih',
+          deskripsi: 'Tidak ada berkas yang diterima oleh peladen pada permintaan unggah ini.',
+          solusi: 'Pilih kembali berkas PDF peraturan Anda, lalu klik tombol Mulai Analisis Regulasi.',
+        };
+      }
+      return {
+        judul: 'Permintaan unggah tidak dapat diproses',
+        deskripsi: sanitasiPesanBackend(rawText) || 'Permintaan unggah tidak memenuhi syarat yang diharapkan peladen.',
+        solusi: 'Periksa kembali berkas dan isian Anda, lalu coba unggah ulang atau hubungi administrator.',
+      };
+    }
+
+    if (err.status >= 500) {
+      return {
+        judul: 'Terjadi gangguan pada peladen',
+        deskripsi: 'Peladen mengalami kendala teknis internal saat memproses permintaan Anda.',
+        solusi: 'Tunggu beberapa saat lalu coba kembali. Jika gangguan terus berulang, hubungi administrator sistem.',
+      };
+    }
+  }
+
+  return {
+    judul: 'Gagal memproses permintaan',
+    deskripsi: 'Terjadi kendala yang tidak terduga saat memproses permintaan unggah berkas.',
+    solusi: 'Silakan coba kembali beberapa saat lagi atau hubungi administrator sistem jika masalah berlanjut.',
+  };
 }
 
 export type { DocumentsResponse, DocumentItem, DocumentBlob };

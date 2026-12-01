@@ -305,6 +305,12 @@ export default function SummaryView({
     };
   }, []);
 
+  // Handler menutup panel/tampilan Naskah (Desktop & Mobile) tanpa mengubah state analisis
+  const handleCloseNaskah = useCallback(() => {
+    setShowNaskahPanel(false);
+    setMobileActiveTab('summary');
+  }, []);
+
   // 4. Lompat ke Pasal Tertentu di Panel Kiri dengan Smooth Scroll & Highlight
   const handleJumpToPasal = useCallback((pasalStr: string) => {
     // Alihkan otomatis tab mobile ke naskah jika sedang di layar kecil
@@ -1231,34 +1237,47 @@ export default function SummaryView({
         </div>
       </div>
 
-      {/* 2. Switcher Tab Mobile / Tablet (< 1024px) */}
-      <div className="flex lg:hidden bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setMobileActiveTab('naskah')}
-          className={`flex-1 py-2 rounded-lg flex items-center justify-center gap-2 transition cursor-pointer ${
-            mobileActiveTab === 'naskah' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-          }`}
-        >
-          <FileText size={15} />
-          <span>Naskah Regulasi</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileActiveTab('summary')}
-          className={`flex-1 py-2 rounded-lg flex items-center justify-center gap-2 transition cursor-pointer ${
-            mobileActiveTab === 'summary' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-          }`}
-        >
-          <Sparkles size={15} className="text-red-700" />
-          <span>Hasil Summary</span>
-        </button>
+      {/* 2. Switcher Tab Mobile / Tablet (< 1024px) - Satu bar sticky tanpa celah saat scroll */}
+      <div className="sticky -top-8 z-30 lg:hidden bg-white pt-2 pb-2 -mx-1 px-1">
+        <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 text-[11px] sm:text-xs font-semibold shadow-xs">
+          <button
+            type="button"
+            onClick={() => setMobileActiveTab('naskah')}
+            className={`flex-1 py-2 px-2 rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+              mobileActiveTab === 'naskah' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <FileText size={14} className="shrink-0" />
+            <span>Naskah Regulasi</span>
+          </button>
+          {mobileActiveTab === 'naskah' ? (
+            <button
+              type="button"
+              onClick={handleCloseNaskah}
+              className="flex-1 py-2 px-2 rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap text-red-700 hover:text-red-800 hover:bg-red-50 transition cursor-pointer"
+              title="Tutup tampilan Naskah dan kembali ke Hasil Summary"
+              aria-label="Tutup tampilan Naskah"
+            >
+              <X size={14} className="shrink-0" />
+              <span>Tutup Naskah</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileActiveTab('summary')}
+              className="flex-1 py-2 px-2 rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap bg-white text-gray-900 shadow-xs transition cursor-pointer"
+            >
+              <Sparkles size={14} className="text-red-700 shrink-0" />
+              <span>Hasil Summary</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 3. Area Utama Dua Panel (Resizable Desktop) */}
       <div
         ref={containerRef}
-        className="relative flex flex-col lg:flex-row gap-0 bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden min-h-[680px]"
+        className="relative flex flex-col lg:flex-row gap-0 bg-white rounded-xl shadow-xs border border-gray-200 overflow-clip min-h-[680px]"
       >
         {/* ============================================================== */}
         {/* PANEL KIRI: NASKAH REGULASI (~50% atau collapse kanan-ke-kiri) */}
@@ -1270,21 +1289,21 @@ export default function SummaryView({
             pointerEvents: isDesktop && !showNaskahPanel ? 'none' : 'auto',
             borderRightWidth: isDesktop && showNaskahPanel ? '1px' : '0px',
           }}
-          className={`flex flex-col bg-gray-50/40 min-w-0 overflow-hidden border-gray-200 transition-all duration-300 ease-in-out ${
+          className={`flex flex-col bg-gray-50/40 min-w-0 overflow-clip border-gray-200 transition-all duration-300 ease-in-out ${
             mobileActiveTab !== 'naskah' ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="w-full h-full flex flex-col min-w-[360px] lg:min-w-[400px] max-w-full">
-            {/* Header Panel Kiri: Switcher Naskah Teks vs PDF Asli */}
-            <div className="p-3.5 sm:p-4 bg-white border-b border-gray-200 flex items-center justify-between gap-3 shrink-0">
-            <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold text-gray-900 truncate">Naskah Regulasi</h2>
-              <p className="text-[11px] text-gray-500 truncate">
-                {docStatus?.articles?.length
-                  ? `${docStatus.articles.length} ${isDocDiktum ? 'Diktum' : 'Pasal'} Terindeks`
-                  : 'Naskah draf regulasi'}
-              </p>
-            </div>
+          <div className="w-full h-full flex flex-col min-w-0 lg:min-w-[400px] max-w-full">
+            {/* Header Panel Kiri: Switcher Naskah Teks vs PDF Asli (Sticky flush di desktop) */}
+            <div className="lg:sticky lg:-top-8 lg:z-20 p-3.5 sm:p-4 bg-white border-b border-gray-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xs sm:text-sm font-bold text-gray-900 truncate">Naskah Regulasi</h2>
+                <p className="text-[11px] text-gray-500 truncate">
+                  {docStatus?.articles?.length
+                    ? `${docStatus.articles.length} ${isDocDiktum ? 'Diktum' : 'Pasal'} Terindeks`
+                    : 'Naskah draf regulasi'}
+                </p>
+              </div>
 
             <div className="flex items-center gap-2">
               {/* Switcher Teks vs PDF */}
@@ -1435,8 +1454,8 @@ export default function SummaryView({
             mobileActiveTab !== 'summary' ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          {/* Header Panel Kanan: Judul & Toggle AI */}
-          <div className="p-3.5 sm:p-4 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/50 shrink-0">
+          {/* Header Panel Kanan: Judul & Toggle AI (Sticky flush di desktop agar Sembunyikan Naskah selalu terjangkau) */}
+          <div className="lg:sticky lg:-top-8 lg:z-20 p-3.5 sm:p-4 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50 shrink-0">
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold text-gray-900 truncate">Ringkasan & Key Takeaways</h2>
               <div className="flex items-center gap-2 mt-0.5">
