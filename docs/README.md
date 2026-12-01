@@ -42,6 +42,7 @@
 | **25** | **[MoM Weekly Update #9](25-mom-weekly-update-09.md)** | PM | Final | — |
 | **26** | **[Rangkuman Detail Weekly #9](26-rangkuman-weekly-update-09.md)** | PM | Final | — |
 | **27** | **[MoM Weekly Update #10](27-mom-weekly-update-10.md)** | PM | Final | — |
+| **28** | **[MoM Weekly Update #11](28-mom-weekly-update-11.md)** | PM | Final | Link rekaman |
 
 ### Template Operasional
 
