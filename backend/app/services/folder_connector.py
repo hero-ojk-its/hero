@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import logging
 import os
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional
 
 logger = logging.getLogger("hero")
 
@@ -50,10 +50,13 @@ def list_pdf_files(
     root: Path,
     recursive: bool = True,
     max_files: int = 5000,
+    statistik: Optional[Dict[str, int]] = None,
 ) -> List[FolderEntry]:
     """
     Pindai direktori untuk menemukan semua berkas .pdf (case-insensitive).
-    
+    `statistik` (opsional): bila diberikan, diisi `non_pdf` = jumlah berkas non-PDF yang diabaikan
+    (berkas tersembunyi/sementara tidak dihitung).
+
     Aturan:
     - Hanya berkas .pdf yang diambil; berkas lain diabaikan diam-diam.
     - Lewati berkas/folder tersembunyi (awalan . atau atribut hidden) dan berkas sementara (~$*, *.tmp).
@@ -72,6 +75,8 @@ def list_pdf_files(
         raise FolderAccessError(f"Folder '{root}' tidak ditemukan atau bukan sebuah direktori.")
 
     entries: List[FolderEntry] = []
+    if statistik is not None:
+        statistik["non_pdf"] = 0
 
     def scan_dir(dir_path: Path):
         try:
@@ -118,6 +123,8 @@ def list_pdf_files(
                                 mtime=mtime_dt,
                             )
                         )
+                    elif statistik is not None:
+                        statistik["non_pdf"] += 1
             except (PermissionError, OSError) as exc:
                 logger.warning("[FolderConnector] Gagal memproses berkas '%s': %s", item_path, exc)
                 continue
@@ -138,3 +145,15 @@ def list_pdf_files(
         entries = entries[:max_files]
 
     return entries
+
+
+def hitung_pdf_langsung(folder: Path) -> int:
+    """
+    Jumlah PDF langsung di `folder` (tanpa subfolder) dengan aturan yang SAMA dengan list_pdf_files:
+    ekstensi tanpa peduli huruf besar, berkas tersembunyi/sementara diabaikan, symlink keluar folder tidak dihitung.
+    Folder tidak terbaca -> 0.
+    """
+    try:
+        return len(list_pdf_files(folder, recursive=False))
+    except FolderAccessError:
+        return 0

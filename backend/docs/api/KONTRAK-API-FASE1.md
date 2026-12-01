@@ -250,6 +250,7 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 }
 ```
 <!-- /AUTO:source_create_local_response -->
+- **Opsi folder (`GET /api/v1/scraping-sources/folder-options`):** `pdf_count` = jumlah PDF langsung di folder itu dengan aturan yang sama dengan pemindaian folder: ekstensi tanpa peduli huruf besar (`A.PDF` ikut dihitung), berkas tersembunyi (`.…`) dan sementara (`~$…`, `*.tmp`) diabaikan.
 
 ### 2.3 Daftar Sumber Dokumen
 - **Method & Path:** `GET /api/v1/scraping-sources/`
@@ -387,6 +388,11 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 <!-- /AUTO:scan_detail_response -->
 - **URL yang dipindai:** saat sesi dimulai, URL sumber situs web dinormalisasi dengan aturan 2.1 (sumber lama yang tersimpan dengan `/id/regulasi/` ikut dipindai dari `default.aspx`). URL tersimpan di sumber **tidak** diubah; `start_url` sesi memuat URL yang benar-benar dipindai, dan `stats.catatan_url` memuat catatan normalisasi (mis. `"URL diarahkan ke halaman daftar regulasi (default.aspx)"`) bila ada. Catatan yang sama ditambahkan ke `last_run_message` sumber saat sesi dimulai.
 - **Scan selesai dengan 0 kandidat:** status tetap `siap_dipilih`, tetapi `error_message` sesi dan `last_run_message` sumber berisi: `"Pemindaian selesai tetapi tidak menemukan dokumen PDF. Periksa alamat sumber (untuk regulasi OJK gunakan https://ojk.go.id/id/regulasi/default.aspx) atau naikkan kedalaman."`, ditambah `Catatan: …` bila URL dinormalisasi dan `Keterangan pemindai: …` (galat pertama dari `errors`, atau keterangan terblokir captcha/WAF) bila ada. `last_run_status` sumber tetap `"selesai"`. Scan dengan kandidat > 0 tidak berubah (`error_message: null`).
+  - Kalimat pembuka sama untuk semua jenis sumber; saran di atas khusus **situs web**. Untuk jenis lain:
+    - **folder lokal:** `"Pemindaian selesai tetapi tidak menemukan dokumen PDF. Folder '<nama relatif terhadap akar LOCAL_SOURCE_ROOTS>' tidak berisi berkas PDF. Tambahkan berkas PDF ke folder tersebut lalu pindai ulang."` + `"Ada N berkas non-PDF yang diabaikan."` bila ada (path absolut server tidak ditampilkan);
+    - **OneDrive:** `"Pemindaian selesai tetapi tidak menemukan dokumen PDF. Tidak ditemukan PDF pada tautan OneDrive. Pastikan tautan dibagikan untuk 'Siapa pun yang memiliki tautan', dan bila PDF berada di subfolder, naikkan kedalaman pemindaian."` + `Keterangan pemindai: …`. Tautan yang dialihkan ke halaman masuk Microsoft dicatat di `errors` sebagai `"Tautan OneDrive tidak publik atau sudah kedaluwarsa (diarahkan ke halaman masuk Microsoft)."`.
+  - **OneDrive — subfolder di luar kedalaman:** `stats.subfolder_tidak_ditelusuri` = jumlah subfolder pada batas kedalaman yang tidak dibuka isinya (`stats.kedalaman_maks` = kedalaman yang dipakai). Bila > 0: pada 0 kandidat ditambahkan ke pesan di atas `"Ada N subfolder yang tidak ditelusuri karena kedalaman = K."`; pada kandidat > 0 `error_message` tetap `null` dan kalimat yang sama hanya ditambahkan di akhir `last_run_message` sumber.
+- **Pemulihan saat server dimulai ulang:** sesi `memindai`/`menarik` serta sesi `antrian` (kecuali mode `push`, yang menunggu diklaim crawler eksternal) ditandai `gagal` dengan `error_message` `"Dihentikan karena server dimulai ulang."`; sumbernya `last_run_status: "gagal"` dengan `last_run_message` yang sama. Pemulihan berkala (sesi tanpa aktivitas > `SCAN_STUCK_MINUTES`) hanya untuk `memindai`/`menarik`.
 - **Scan gagal (`status: "gagal"`):** `error_message` dan `last_run_message` berisi kalimat untuk pengguna, mis. `"Pemindaian gagal: tidak dapat terhubung ke jdih.ojk.go.id. …"`, `"Pemindaian gagal: jdih.ojk.go.id tidak merespons dalam batas waktu. …"`, atau `"Pemindaian gagal karena kesalahan tak terduga … Detail teknis tercatat di log server."`. Traceback/pesan exception mentah hanya di log server. Rincian galat per halaman tetap di `errors[]`.
 
 ### 3.3 Mengambil Daftar Kandidat Berkas

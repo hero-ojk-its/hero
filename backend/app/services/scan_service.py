@@ -88,10 +88,43 @@ from app.services.audit_service import (
 
 logger = logging.getLogger("hero.scan")
 
+PEMBUKA_SCAN_NOL_KANDIDAT = "Pemindaian selesai tetapi tidak menemukan dokumen PDF."
+# Saran untuk sumber situs web (teks #260, tidak berubah).
 PESAN_SCAN_NOL_KANDIDAT = (
-    "Pemindaian selesai tetapi tidak menemukan dokumen PDF. Periksa alamat sumber "
+    f"{PEMBUKA_SCAN_NOL_KANDIDAT} Periksa alamat sumber "
     f"(untuk regulasi OJK gunakan {URL_DAFTAR_REGULASI_OJK}) atau naikkan kedalaman."
 )
+SARAN_NOL_ONEDRIVE = (
+    "Tidak ditemukan PDF pada tautan OneDrive. Pastikan tautan dibagikan untuk 'Siapa pun yang memiliki tautan', "
+    "dan bila PDF berada di subfolder, naikkan kedalaman pemindaian."
+)
+
+
+def kalimat_subfolder_tidak_ditelusuri(jumlah: int, kedalaman: Optional[int]) -> str:
+    return f"Ada {jumlah} subfolder yang tidak ditelusuri karena kedalaman = {kedalaman}."
+
+
+def nama_folder_relatif(path_folder: Optional[str]) -> str:
+    """
+    Nama folder sumber relatif terhadap akar LOCAL_SOURCE_ROOTS yang memuatnya (mis. `peraturan/internal`), agar path
+    absolut server tidak tampil ke pengguna. Folder di luar akar / tidak terbaca -> nama folder terakhir saja.
+    """
+    if not path_folder:
+        return "-"
+    try:
+        folder = Path(path_folder).resolve()
+    except (OSError, ValueError):
+        return Path(path_folder).name or "-"
+    for akar in (r.strip() for r in (settings.local_source_roots or "").split(";")):
+        if not akar:
+            continue
+        try:
+            akar_res = Path(akar).resolve()
+            rel = folder.relative_to(akar_res).as_posix()
+        except (OSError, ValueError):
+            continue
+        return akar_res.name if rel in ("", ".") else rel
+    return folder.name or "-"
 
 
 def _ringkas_galat_crawler(errors: Optional[List[str]], blocked: bool) -> Optional[str]:
@@ -111,11 +144,34 @@ def pesan_scan_nol_kandidat(
     url_pindai: Optional[str],
     errors: Optional[List[str]] = None,
     blocked: bool = False,
+    *,
+    jenis_sumber: Optional[JenisSumber] = None,
+    jumlah_non_pdf: int = 0,
+    subfolder_tidak_ditelusuri: int = 0,
+    kedalaman: Optional[int] = None,
 ) -> str:
-    """Pesan untuk scan yang selesai (siap_dipilih) dengan 0 kandidat; status tidak diubah."""
-    pesan = PESAN_SCAN_NOL_KANDIDAT
-    if catatan_url:
-        pesan += f" Catatan: {catatan_url} (alamat tersimpan: {url_tersimpan}; dipindai: {url_pindai})."
+    """
+    Pesan untuk scan yang selesai (siap_dipilih) dengan 0 kandidat; status tidak diubah.
+    Pembuka sama untuk semua jenis sumber; sarannya per jenis:
+    - situs web (bawaan): teks #260 (saran default.aspx OJK) + catatan normalisasi URL;
+    - folder lokal: nama folder relatif terhadap akar (bukan path absolut) + jumlah berkas non-PDF yang diabaikan;
+    - OneDrive: tautan "Siapa pun yang memiliki tautan" / kedalaman + jumlah subfolder yang tidak ditelusuri.
+    """
+    if jenis_sumber == JenisSumber.folder_lokal:
+        pesan = (
+            f"{PEMBUKA_SCAN_NOL_KANDIDAT} Folder '{nama_folder_relatif(url_tersimpan)}' tidak berisi berkas PDF. "
+            "Tambahkan berkas PDF ke folder tersebut lalu pindai ulang."
+        )
+        if jumlah_non_pdf:
+            pesan += f" Ada {jumlah_non_pdf} berkas non-PDF yang diabaikan."
+    elif jenis_sumber == JenisSumber.onedrive_public:
+        pesan = f"{PEMBUKA_SCAN_NOL_KANDIDAT} {SARAN_NOL_ONEDRIVE}"
+    else:
+        pesan = PESAN_SCAN_NOL_KANDIDAT
+        if catatan_url:
+            pesan += f" Catatan: {catatan_url} (alamat tersimpan: {url_tersimpan}; dipindai: {url_pindai})."
+    if subfolder_tidak_ditelusuri:
+        pesan += " " + kalimat_subfolder_tidak_ditelusuri(subfolder_tidak_ditelusuri, kedalaman)
     alasan = _ringkas_galat_crawler(errors, blocked)
     if alasan:
         pesan += f" Keterangan pemindai: {alasan}"
@@ -371,10 +427,12 @@ class ScanService:
                 if source and source.source_type == JenisSumber.folder_lokal:
                     session.crawler_name = "local_folder"
                     try:
+                        statistik_folder: Dict[str, int] = {}
                         folder_entries = list_pdf_files(
                             Path(source.url),
                             recursive=source.recursive,
                             max_files=settings.local_source_max_files_per_run,
+                            statistik=statistik_folder,
                         )
                     except FolderAccessError as fae:
                         session.status = StatusPindai.gagal
@@ -495,10 +553,24 @@ class ScanService:
                     session.scanned_at = datetime.now(timezone.utc)
                     session.status = StatusPindai.siap_dipilih
 
+                    # 0 PDF: status tetap siap_dipilih; pesan di error_message sesi + last_run_message sumber
+                    # (aturan sama dengan cabang 3b). Path absolut server tidak ditampilkan.
+                    pesan_nol_folder = None
+                    if c_total == 0:
+                        pesan_nol_folder = pesan_scan_nol_kandidat(
+                            None,
+                            source.url,
+                            source.url,
+                            jenis_sumber=JenisSumber.folder_lokal,
+                            jumlah_non_pdf=statistik_folder.get("non_pdf", 0),
+                        )
+                        session.error_message = pesan_nol_folder
+                        logger.warning(f"[Scan] Sesi #{session.id}: folder lokal sumber #{source.id} tanpa PDF.")
+
                     if source:
                         source.last_run_at = datetime.now(timezone.utc)
                         source.last_run_status = "selesai"
-                        source.last_run_message = (
+                        source.last_run_message = pesan_nol_folder or (
                             f"Dipindai folder lokal: {c_total} PDF "
                             f"(baru {c_new}, sudah ada {c_exist}, mungkin ada {c_uncert})."
                         )
@@ -624,6 +696,12 @@ class ScanService:
 
                 # 0 kandidat: status tetap siap_dipilih (tanpa nilai enum baru), tetapi pengguna diberi tahu
                 # lewat error_message sesi (ditampilkan halaman pindai) dan last_run_message sumber.
+                jenis_sumber = source.source_type if source else None
+                if crawler.name == "onedrive_share":
+                    jenis_sumber = JenisSumber.onedrive_public
+                subfolder_terlewat = int((scan_res.stats or {}).get("subfolder_tidak_ditelusuri") or 0)
+                kedalaman_pindai = (scan_res.stats or {}).get("kedalaman_maks") or session.crawl_depth
+
                 pesan_nol = None
                 if not session.candidates_total:
                     pesan_nol = pesan_scan_nol_kandidat(
@@ -632,6 +710,9 @@ class ScanService:
                         url_pindai,
                         scan_res.errors,
                         scan_res.blocked,
+                        jenis_sumber=jenis_sumber,
+                        subfolder_tidak_ditelusuri=subfolder_terlewat,
+                        kedalaman=kedalaman_pindai,
                     )
                     session.error_message = pesan_nol
                     logger.warning(f"[Scan] Sesi #{session.id}: 0 kandidat dari {url_pindai}; errors={scan_res.errors}")
@@ -644,6 +725,12 @@ class ScanService:
                         f"(baru {session.candidates_new}, sudah ada {session.candidates_existing}, "
                         f"mungkin ada {session.candidates_uncertain})."
                     )
+                    # Kandidat > 0 tetapi ada subfolder yang tidak ditelusuri: cukup di last_run_message
+                    # (error_message tetap kosong agar tidak tampil sebagai kotak galat).
+                    if not pesan_nol and subfolder_terlewat:
+                        source.last_run_message += " " + kalimat_subfolder_tidak_ditelusuri(
+                            subfolder_terlewat, kedalaman_pindai
+                        )
 
                 db.commit()
                 logger.info(f"[Scan] Sesi #{session.id} selesai dipindai: {session.candidates_total} kandidat ditemukan.")
@@ -1606,13 +1693,20 @@ class ScanService:
 def recover_stuck_scan_sessions(db: Session, stuck_minutes: int = 15, is_startup: bool = False) -> int:
     """
     Memulihkan sesi pemindaian dan job penarikan yang macet saat startup server atau batas waktu terlampaui.
-    - is_startup=True: memulihkan semua sesi 'memindai' / 'menarik' yang tidak punya proses hidup.
+    - is_startup=True: memulihkan semua sesi 'memindai' / 'menarik' yang tidak punya proses hidup, serta sesi
+      'antrian' non-push (tugas latarnya ikut hilang saat proses berhenti, sehingga sesi tidak akan pernah jalan
+      dan mengunci sumber). Sesi 'antrian' bermode push tidak disentuh: ia menunggu diklaim crawler eksternal.
     - is_startup=False: memulihkan sesi tanpa pembaruan (updated_at) selama > stuck_minutes (default 15 menit).
     """
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=stuck_minutes)
-    query = db.query(ScanSession).filter(
-        ScanSession.status.in_([StatusPindai.memindai, StatusPindai.menarik])
-    )
+    status_macet = ScanSession.status.in_([StatusPindai.memindai, StatusPindai.menarik])
+    if is_startup:
+        antrian_non_push = (ScanSession.status == StatusPindai.antrian) & (
+            func.coalesce(ScanSession.mode, "") != "push"
+        )
+        query = db.query(ScanSession).filter(status_macet | antrian_non_push)
+    else:
+        query = db.query(ScanSession).filter(status_macet)
     if not is_startup:
         last_active = func.coalesce(ScanSession.updated_at, ScanSession.started_at, ScanSession.created_at)
         query = query.filter(last_active < cutoff)

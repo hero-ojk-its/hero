@@ -43,6 +43,16 @@ logger = logging.getLogger("hero.crawler.onedrive_share")
 # Folder sistem SharePoint yang harus diabaikan saat crawling
 IGNORED_SP_FOLDERS = {"_w", "forms", "item", "_t", "_catalogs", "_layouts", "_vti_bin"}
 
+# Tautan berbagi yang tidak publik / kedaluwarsa dialihkan ke halaman masuk Microsoft (respons akhir HTTP 200).
+HOST_MASUK_MICROSOFT = {"login.microsoftonline.com", "login.live.com", "login.microsoft.com"}
+PESAN_TAUTAN_TIDAK_PUBLIK = (
+    "Tautan OneDrive tidak publik atau sudah kedaluwarsa (diarahkan ke halaman masuk Microsoft)."
+)
+
+
+class TautanTidakPublikError(CrawlerError):
+    """Tautan berbagi berakhir di halaman masuk Microsoft (bukan folder publik)."""
+
 
 class OneDriveShareCrawler:
     """Crawler adapter untuk folder OneDrive for Business / SharePoint yang dibagikan publik."""
@@ -115,6 +125,10 @@ class OneDriveShareCrawler:
         final_url = str(resp.url)
         parsed = urlsplit(final_url)
 
+        # Dideteksi dari URL akhir respons yang sudah ada (tanpa permintaan tambahan).
+        if (parsed.hostname or "").lower() in HOST_MASUK_MICROSOFT:
+            raise TautanTidakPublikError(PESAN_TAUTAN_TIDAK_PUBLIK)
+
         # 1. Ekstrak site base URL
         site_match = re.match(r"(https?://[^/]+/personal/[^/]+)", final_url)
         if site_match:
@@ -159,6 +173,7 @@ class OneDriveShareCrawler:
         truncated = False
         blocked = False
         non_pdf_links = 0
+        subfolder_tidak_ditelusuri = 0
 
         max_depth = max(1, min(depth or 10, 15))
 
@@ -168,10 +183,11 @@ class OneDriveShareCrawler:
                 OneDriveShareCrawler._shared_cookies = dict(client.cookies)
                 OneDriveShareCrawler._shared_origin_url = url
             except Exception as ex:
+                galat = str(ex) if isinstance(ex, TautanTidakPublikError) else f"Gagal menginisialisasi sesi OneDrive: {ex}"
                 return ScanResult(
                     candidates=[],
                     pages_visited=0,
-                    errors=[f"Gagal menginisialisasi sesi OneDrive: {ex}"],
+                    errors=[galat],
                     truncated=False,
                     blocked=False,
                     stats={"duration_seconds": round(time.time() - start_time, 2)},
@@ -292,28 +308,33 @@ class OneDriveShareCrawler:
                 if progress:
                     progress(len(visited_folders), len(candidates_map))
 
-                # 2. Ambil subfolder jika belum melebihi batas kedalaman
-                if cur_depth < max_depth:
-                    enc_folder = quote(folder_path, safe="")
-                    folders_api = f"{site_base}/_api/web/GetFolderByServerRelativeUrl('{enc_folder}')/Folders"
-                    try:
-                        self.requests_count += 1
-                        sub_resp = client.get(folders_api, headers=api_headers)
-                        if sub_resp.status_code == 200:
-                            sub_folders_data = sub_resp.json().get("d", {}).get("results", [])
-                            for sub in sub_folders_data:
-                                s_name = sub.get("Name", "")
-                                s_rel_url = sub.get("ServerRelativeUrl", "")
-                                if not s_name or not s_rel_url:
-                                    continue
-                                if s_name.lower() in IGNORED_SP_FOLDERS or s_name.startswith("."):
-                                    continue
+                # 2. Ambil daftar subfolder. Di bawah batas kedalaman: subfolder dimasukkan antrean.
+                # Pada batas kedalaman: daftar diambil HANYA untuk menghitung subfolder yang tidak ditelusuri
+                # (isinya tidak dibuka), agar pengguna tahu ada PDF yang mungkin terlewat.
+                ditelusuri = cur_depth < max_depth
+                enc_folder = quote(folder_path, safe="")
+                folders_api = f"{site_base}/_api/web/GetFolderByServerRelativeUrl('{enc_folder}')/Folders"
+                try:
+                    self.requests_count += 1
+                    sub_resp = client.get(folders_api, headers=api_headers)
+                    if sub_resp.status_code == 200:
+                        sub_folders_data = sub_resp.json().get("d", {}).get("results", [])
+                        for sub in sub_folders_data:
+                            s_name = sub.get("Name", "")
+                            s_rel_url = sub.get("ServerRelativeUrl", "")
+                            if not s_name or not s_rel_url:
+                                continue
+                            if s_name.lower() in IGNORED_SP_FOLDERS or s_name.startswith("."):
+                                continue
 
-                                next_rel_path = posixpath.join(rel_path_prefix, s_name) if rel_path_prefix else s_name
-                                if s_rel_url not in visited_folders:
-                                    queue.append((s_rel_url, next_rel_path, cur_depth + 1))
-                    except Exception as sub_err:
-                        logger.debug(f"Gagal membaca subfolder di '{folder_path}': {sub_err}")
+                            if not ditelusuri:
+                                subfolder_tidak_ditelusuri += 1
+                                continue
+                            next_rel_path = posixpath.join(rel_path_prefix, s_name) if rel_path_prefix else s_name
+                            if s_rel_url not in visited_folders:
+                                queue.append((s_rel_url, next_rel_path, cur_depth + 1))
+                except Exception as sub_err:
+                    logger.debug(f"Gagal membaca subfolder di '{folder_path}': {sub_err}")
 
             if len(visited_folders) >= max_pages and queue:
                 truncated = True
@@ -340,6 +361,8 @@ class OneDriveShareCrawler:
             "pages_visited": len(visited_folders),
             "requests_made": self.requests_count,
             "non_pdf_links": non_pdf_links,
+            "subfolder_tidak_ditelusuri": subfolder_tidak_ditelusuri,
+            "kedalaman_maks": max_depth,
             "duration_seconds": duration_sec,
         }
 
