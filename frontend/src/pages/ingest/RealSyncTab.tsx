@@ -127,9 +127,6 @@ export default function RealSyncTab() {
       .then((cats) => {
         if (!mounted) return;
         setCategories(cats);
-        if (cats.length > 0) {
-          setSelectedCategoryId((prev) => (prev === null ? cats[0].id : prev));
-        }
       })
       .catch((err) => console.warn('Gagal memuat kategori:', err));
 
@@ -679,13 +676,16 @@ export default function RealSyncTab() {
                   {/* Kategori Target di Knowledge Base */}
                   <div>
                     <label className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider">
-                      Kategori Target Knowledge Base <span className="text-red-600">*</span>
+                      Kategori Target Knowledge Base
                     </label>
                     <select
                       value={selectedCategoryId ?? ''}
-                      onChange={(e) => setSelectedCategoryId(Number(e.target.value))}
+                      onChange={(e) =>
+                        setSelectedCategoryId(e.target.value ? Number(e.target.value) : null)
+                      }
                       className="block w-full py-2.5 px-3 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
                     >
+                      <option value="">Semua Kategori (Otomatis)</option>
                       {categories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -693,7 +693,7 @@ export default function RealSyncTab() {
                       ))}
                     </select>
                     <p className="text-xs text-gray-500 mt-1">
-                      Folder/koleksi tujuan penempatan dokumen di repositori Knowledge Base.
+                      Penempatan otomatis ke struktur folder Knowledge Base.
                     </p>
                   </div>
                 </div>
@@ -918,7 +918,7 @@ export default function RealSyncTab() {
 
             <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl">
               <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Kategori Target</span>
-              <span className="font-bold text-sm text-gray-900 mt-1 block">{targetCat?.name || 'Default'}</span>
+              <span className="font-bold text-sm text-gray-900 mt-1 block">{targetCat?.name || 'Otomatis / Root'}</span>
               <span className="text-xs text-gray-500 mt-0.5 block">Klasifikasi: {accessClassification === 'publik' ? 'Publik' : 'Non-Publik'}</span>
             </div>
 
