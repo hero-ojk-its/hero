@@ -10,7 +10,9 @@ import {
   Loader2, 
   Layers,
   Power,
-  FolderOpen
+  FolderOpen,
+  AlertCircle,
+  RotateCcw
 } from 'lucide-react';
 import type { ScrapingSourceResponse } from '../../../lib/ingestApi';
 import { JENIS_SUMBER_LABELS } from '../labels';
@@ -24,6 +26,8 @@ interface SourcePickerProps {
   onDeleteSourceClick: (source: ScrapingSourceResponse) => void;
   onToggleActiveClick: (source: ScrapingSourceResponse) => void;
   isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export default function SourcePicker({
@@ -35,6 +39,8 @@ export default function SourcePicker({
   onDeleteSourceClick,
   onToggleActiveClick,
   isLoading = false,
+  error = null,
+  onRetry,
 }: SourcePickerProps) {
   const [filterActiveOnly, setFilterActiveOnly] = useState(false);
 
@@ -105,7 +111,7 @@ export default function SourcePicker({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
         <div>
           <label className="block text-sm font-semibold text-gray-900">
             Pilih Sumber Regulasi Terdaftar <span className="text-red-600">*</span>
@@ -114,9 +120,9 @@ export default function SourcePicker({
             Pilih situs web portal atau OneDrive terdaftar untuk dipindai dokumennya.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {scrapingSources.length > 0 && (
-            <label className="flex items-center text-xs text-gray-600 cursor-pointer mr-2 select-none">
+            <label className="flex items-center text-xs text-gray-600 cursor-pointer mr-1 select-none">
               <input
                 type="checkbox"
                 checked={filterActiveOnly}
@@ -129,7 +135,7 @@ export default function SourcePicker({
           <button
             type="button"
             onClick={onAddSourceClick}
-            className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors shadow-sm"
+            className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors shadow-sm cursor-pointer"
           >
             <Plus size={14} className="mr-1" />
             Tambah Sumber
@@ -142,7 +148,26 @@ export default function SourcePicker({
           <Loader2 size={24} className="animate-spin text-red-600 mr-2" />
           <span className="text-sm text-gray-600 font-medium">Memuat daftar sumber...</span>
         </div>
-      ) : displayedSources.length === 0 ? (
+      ) : error ? (
+        <div
+          role="alert"
+          className="text-center p-6 sm:p-8 bg-red-50/60 rounded-xl border border-red-200"
+        >
+          <AlertCircle size={30} className="mx-auto text-red-500 mb-2" />
+          <p className="text-sm font-semibold text-red-900">Gagal memuat daftar sumber scraping</p>
+          <p className="text-xs text-red-700 mt-1 max-w-md mx-auto">{error}</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg transition-colors cursor-pointer"
+            >
+              <RotateCcw size={13} className="mr-1.5" />
+              Coba Lagi
+            </button>
+          )}
+        </div>
+      ) : scrapingSources.length === 0 ? (
         <div className="text-center p-8 bg-gray-50/70 rounded-xl border-2 border-dashed border-gray-200">
           <Globe size={32} className="mx-auto text-gray-400 mb-2" />
           <p className="text-sm font-medium text-gray-700">Belum ada sumber terdaftar</p>
@@ -152,10 +177,24 @@ export default function SourcePicker({
           <button
             type="button"
             onClick={onAddSourceClick}
-            className="mt-4 inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg transition-colors"
+            className="mt-4 inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg transition-colors cursor-pointer"
           >
             <Plus size={14} className="mr-1.5" />
             Daftarkan Sumber Baru
+          </button>
+        </div>
+      ) : displayedSources.length === 0 ? (
+        <div className="text-center p-6 bg-gray-50/70 rounded-xl border border-gray-200">
+          <p className="text-sm font-medium text-gray-700">Tidak ada sumber berstatus aktif</p>
+          <p className="text-xs text-gray-500 mt-1">
+            Seluruh sumber terdaftar saat ini dalam keadaan nonaktif.
+          </p>
+          <button
+            type="button"
+            onClick={() => setFilterActiveOnly(false)}
+            className="mt-3 inline-flex items-center px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors cursor-pointer"
+          >
+            Tampilkan Semua Sumber ({scrapingSources.length})
           </button>
         </div>
       ) : (
@@ -167,13 +206,13 @@ export default function SourcePicker({
               <div
                 key={source.id}
                 onClick={() => onSelectSource(source)}
-                className={`group relative p-4 rounded-xl border transition-all cursor-pointer ${
+                className={`group relative p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer ${
                   isSelected
                     ? 'border-red-600 bg-red-50/30 ring-1 ring-red-600 shadow-sm'
                     : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/50'
                 } ${!source.is_active ? 'opacity-70 bg-gray-50/60' : ''}`}
               >
-                <div className="flex items-start justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="flex items-start space-x-3 min-w-0 flex-1">
                     <div
                       className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${getSourceIconBg(
@@ -186,7 +225,7 @@ export default function SourcePicker({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-gray-900 truncate">
+                        <span className="font-bold text-sm text-gray-900 break-words">
                           {source.name}
                         </span>
                         <span
@@ -207,11 +246,11 @@ export default function SourcePicker({
                         </span>
                       </div>
 
-                      <p className="text-xs text-gray-500 font-mono truncate mt-1">
+                      <p className="text-xs text-gray-500 font-mono break-all mt-1">
                         {source.url || source.address}
                       </p>
 
-                      <div className="flex items-center gap-4 text-[11px] text-gray-500 mt-2">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 mt-2">
                         <span className="flex items-center">
                           <Clock size={12} className="mr-1 text-gray-400" />
                           Terakhir: {formatDate(source.last_run_at)}
@@ -234,7 +273,7 @@ export default function SourcePicker({
                   </div>
 
                   {/* Actions & Selection radio */}
-                  <div className="flex items-center space-x-2 ml-4 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-end space-x-2 sm:ml-4 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       title={source.is_active ? 'Nonaktifkan sumber' : 'Aktifkan sumber'}

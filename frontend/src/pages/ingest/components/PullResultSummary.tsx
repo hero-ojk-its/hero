@@ -6,7 +6,8 @@ import {
   ArrowRight, 
   RotateCcw, 
   FileText, 
-  Loader2
+  Loader2,
+  AlertTriangle
 } from 'lucide-react';
 import type { CandidateResponse } from '../../../lib/ingestApi';
 import { downloadScanZip } from '../../../lib/ingestApi';
@@ -61,22 +62,44 @@ export default function PullResultSummary({
   };
 
   const isZip = destination === 'unduh_folder';
+  const isEmptyResult = displayItems.length === 0;
+  const allFailed = !isEmptyResult && successCount === 0 && duplicateCount === 0 && failedCount > 0;
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
       {/* Header Banner */}
       <div className="text-center py-6 border-b border-gray-100">
-        <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3 shadow-inner">
-          <CheckCircle size={32} className="stroke-[2.5]" />
+        <div
+          className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3 shadow-inner ${
+            allFailed || isEmptyResult
+              ? 'bg-amber-100 text-amber-600'
+              : 'bg-emerald-100 text-emerald-600'
+          }`}
+        >
+          {allFailed || isEmptyResult ? (
+            <AlertTriangle size={30} className="stroke-[2.2]" />
+          ) : (
+            <CheckCircle size={32} className="stroke-[2.5]" />
+          )}
         </div>
-        <h3 className="text-xl font-bold text-gray-900">Penarikan Dokumen Berhasil</h3>
+        <h3 className="text-xl font-bold text-gray-900">
+          {isEmptyResult
+            ? 'Penarikan Selesai Tanpa Dokumen'
+            : allFailed
+            ? 'Penarikan Selesai dengan Kegagalan'
+            : 'Penarikan Dokumen Berhasil'}
+        </h3>
         <p className="text-sm text-gray-600 mt-1 max-w-md mx-auto">
-          {isZip
+          {isEmptyResult
+            ? 'Tidak ada dokumen hasil penarikan yang tercatat pada sesi ini.'
+            : allFailed
+            ? 'Seluruh dokumen yang dipilih gagal diproses. Silakan tinjau rincian pesan kesalahan di bawah.'
+            : isZip
             ? 'Dokumen terpilih telah dipaketkan ke dalam berkas arsip ZIP sesuai format penamaan standar.'
             : 'Dokumen terpilih telah berhasil dimasukkan ke basis pengetahuan Knowledge Base HERO.'}
         </p>
 
-        {isZip && (
+        {isZip && !isEmptyResult && successCount > 0 && (
           <div className="mt-4">
             <button
               type="button"
@@ -138,53 +161,59 @@ export default function PullResultSummary({
         </h4>
 
         <div className="border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-100 max-h-[360px] overflow-y-auto">
-          {displayItems.map((item) => {
-            const outcome = item.pull_outcome || (isZip ? 'diunduh' : 'berhasil');
-            const isSuccess = outcome === 'berhasil' || outcome === 'diunduh';
-            const isDuplicate = outcome === 'duplikat';
+          {displayItems.length === 0 ? (
+            <div className="p-6 text-center text-xs text-gray-500">
+              Tidak ada rincian berkas hasil penarikan untuk ditampilkan.
+            </div>
+          ) : (
+            displayItems.map((item) => {
+              const outcome = item.pull_outcome || (isZip ? 'diunduh' : 'berhasil');
+              const isSuccess = outcome === 'berhasil' || outcome === 'diunduh';
+              const isDuplicate = outcome === 'duplikat';
 
-            return (
-              <div
-                key={item.id}
-                className="p-3.5 hover:bg-gray-50/50 transition-colors flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-gray-900 truncate">
-                    {item.document_title || item.filename}
+              return (
+                <div
+                  key={item.id}
+                  className="p-3.5 hover:bg-gray-50/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-gray-900 break-words">
+                      {item.document_title || item.filename}
+                    </div>
+                    <div className="text-[11px] text-gray-500 font-mono truncate mt-0.5">
+                      {item.filename}
+                    </div>
+                    {item.message && (
+                      <div className="text-[11px] text-gray-600 mt-0.5">{item.message}</div>
+                    )}
                   </div>
-                  <div className="text-[11px] text-gray-500 font-mono truncate mt-0.5">
-                    {item.filename}
-                  </div>
-                  {item.message && (
-                    <div className="text-[11px] text-gray-600 mt-0.5">{item.message}</div>
-                  )}
-                </div>
 
-                <div className="flex items-center space-x-3 shrink-0">
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                      isSuccess
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : isDuplicate
-                        ? 'bg-gray-100 text-gray-700 border-gray-200'
-                        : 'bg-red-50 text-red-700 border-red-200'
-                    }`}
-                  >
-                    {HASIL_TARIK_LABELS[outcome] || outcome}
-                  </span>
-
-                  {item.document_id ? (
-                    <a
-                      href={`#/knowledge/detail/${item.document_id}`}
-                      className="inline-flex items-center text-xs font-semibold text-red-700 hover:text-red-800 transition-colors"
+                  <div className="flex items-center space-x-3 shrink-0">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                        isSuccess
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : isDuplicate
+                          ? 'bg-gray-100 text-gray-700 border-gray-200'
+                          : 'bg-red-50 text-red-700 border-red-200'
+                      }`}
                     >
-                      Lihat Dokumen <ExternalLink size={12} className="ml-1" />
-                    </a>
-                  ) : null}
+                      {HASIL_TARIK_LABELS[outcome] || outcome}
+                    </span>
+
+                    {item.document_id ? (
+                      <a
+                        href={`#/knowledge/detail/${item.document_id}`}
+                        className="inline-flex items-center text-xs font-semibold text-red-700 hover:text-red-800 transition-colors"
+                      >
+                        Lihat Dokumen <ExternalLink size={12} className="ml-1" />
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
 

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { X, Globe, Cloud, Loader2, AlertCircle } from 'lucide-react';
 import type { ScrapingSourceResponse, ScrapingSourceCreate, ScrapingSourceUpdate } from '../../../lib/ingestApi';
 import { ApiError } from '../../../lib/api';
+import { formatIngestApiError } from '../labels';
 
 interface SourceFormModalProps {
   isOpen: boolean;
@@ -9,6 +10,45 @@ interface SourceFormModalProps {
   onSubmit: (data: ScrapingSourceCreate | ScrapingSourceUpdate) => Promise<void>;
   initialData?: ScrapingSourceResponse | null;
   mode?: 'create' | 'edit';
+}
+
+function validateSourceUrlClient(
+  rawUrl: string,
+  sourceType: 'situs_web' | 'onedrive_public'
+): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return 'Alamat URL sumber wajib diisi.';
+  if (/\s/.test(trimmed)) return 'URL tidak boleh mengandung spasi.';
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return 'Format URL tidak valid. Pastikan diawali http:// atau https:// dan memiliki domain yang benar.';
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'URL harus diawali dengan protokol http:// atau https://.';
+  }
+  if (!parsed.hostname || !parsed.hostname.includes('.')) {
+    return 'URL harus memiliki domain yang valid (misal: https://contoh.go.id/).';
+  }
+
+  if (sourceType === 'onedrive_public') {
+    if (parsed.protocol !== 'https:') {
+      return 'URL OneDrive Publik harus menggunakan protokol https://.';
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host !== 'onedrive.live.com' &&
+      host !== '1drv.ms' &&
+      !host.endsWith('.sharepoint.com')
+    ) {
+      return 'Host URL OneDrive harus berupa onedrive.live.com, 1drv.ms, atau *.sharepoint.com.';
+    }
+  }
+
+  return null;
 }
 
 export default function SourceFormModal({
@@ -33,25 +73,41 @@ export default function SourceFormModal({
   const [nameError, setNameError] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmittingRef.current) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
+
     setUrlError(null);
     setNameError(null);
     setGeneralError(null);
 
-    // Client-side quick check
     if (!name.trim()) {
-      setNameError('Nama sumber wajib diisi');
-      return;
-    }
-    if (!url.trim()) {
-      setUrlError('URL sumber wajib diisi');
+      setNameError('Nama sumber wajib diisi.');
       return;
     }
 
+    const clientUrlErr = validateSourceUrlClient(url, sourceType);
+    if (clientUrlErr) {
+      setUrlError(clientUrlErr);
+      return;
+    }
+
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const payload: ScrapingSourceCreate = {
@@ -68,39 +124,54 @@ export default function SourceFormModal({
       await onSubmit(payload);
       onClose();
     } catch (err: unknown) {
+      const readableMsg = formatIngestApiError(
+        err,
+        mode === 'edit'
+          ? 'Gagal memperbarui sumber regulasi. Silakan coba kembali.'
+          : 'Gagal menambahkan sumber regulasi. Silakan coba kembali.'
+      );
+
       if (err instanceof ApiError) {
-        const msg = err.message || '';
         const detailStr = typeof err.detail === 'string' ? err.detail : '';
-        const combined = `${msg} ${detailStr}`.toLowerCase();
+        const combined = `${err.message || ''} ${detailStr}`.toLowerCase();
 
         if (
           combined.includes('url') ||
           combined.includes('alamat') ||
           combined.includes('terdaftar') ||
-          combined.includes('protokol')
+          combined.includes('protokol') ||
+          combined.includes('domain') ||
+          combined.includes('host') ||
+          combined.includes('ssrf') ||
+          combined.includes('onedrive')
         ) {
-          setUrlError(err.message);
+          setUrlError(readableMsg);
         } else if (combined.includes('nama') || combined.includes('name')) {
-          setNameError(err.message);
+          setNameError(readableMsg);
         } else {
-          setGeneralError(err.message);
+          setGeneralError(readableMsg);
         }
       } else {
-        const errorMsg = err instanceof Error ? err.message : String(err);
-        setGeneralError(errorMsg);
+        setGeneralError(readableMsg);
       }
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="source-form-modal-title"
+      className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-sm flex items-start sm:items-center justify-center p-4"
+    >
+      <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-gray-100 animate-in fade-in zoom-in-95 duration-200 my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50/50">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-gray-100 bg-gray-50/50 sticky top-0 z-10">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">
+            <h3 id="source-form-modal-title" className="text-lg font-bold text-gray-900">
               {mode === 'edit' ? 'Ubah Sumber Regulasi' : 'Tambah Sumber Regulasi'}
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
@@ -109,15 +180,17 @@ export default function SourceFormModal({
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+            aria-label="Tutup modal sumber"
+            className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition-colors disabled:opacity-50 cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="p-5 sm:p-6 space-y-5">
           {generalError && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-start text-xs text-red-700">
               <AlertCircle size={16} className="text-red-500 mr-2 shrink-0 mt-0.5" />
@@ -158,11 +231,15 @@ export default function SourceFormModal({
             <label className="block text-sm font-medium text-gray-900 mb-1.5">
               Jenis Sumber <span className="text-red-600">*</span>
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setSourceType('situs_web')}
-                className={`flex items-center justify-center p-3 rounded-lg border text-sm font-medium transition-all ${
+                disabled={isSubmitting}
+                onClick={() => {
+                  setSourceType('situs_web');
+                  if (urlError) setUrlError(null);
+                }}
+                className={`flex items-center justify-center p-3 rounded-lg border text-sm font-medium transition-all disabled:opacity-50 cursor-pointer ${
                   sourceType === 'situs_web'
                     ? 'border-red-600 bg-red-50/50 text-red-700 ring-1 ring-red-600'
                     : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
@@ -173,8 +250,12 @@ export default function SourceFormModal({
               </button>
               <button
                 type="button"
-                onClick={() => setSourceType('onedrive_public')}
-                className={`flex items-center justify-center p-3 rounded-lg border text-sm font-medium transition-all ${
+                disabled={isSubmitting}
+                onClick={() => {
+                  setSourceType('onedrive_public');
+                  if (urlError) setUrlError(null);
+                }}
+                className={`flex items-center justify-center p-3 rounded-lg border text-sm font-medium transition-all disabled:opacity-50 cursor-pointer ${
                   sourceType === 'onedrive_public'
                     ? 'border-red-600 bg-red-50/50 text-red-700 ring-1 ring-red-600'
                     : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
@@ -188,13 +269,18 @@ export default function SourceFormModal({
 
           {/* URL Sumber */}
           <div>
-            <div className="flex justify-between mb-1">
-              <label className="block text-sm font-medium text-gray-900">
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+              <label htmlFor="source-url-input" className="block text-sm font-medium text-gray-900">
                 Alamat URL Sumber <span className="text-red-600">*</span>
               </label>
-              <span className="text-xs text-gray-400">Harus diawali http:// atau https://</span>
+              <span className="text-xs text-gray-400">
+                {sourceType === 'onedrive_public'
+                  ? 'Wajib diawali https://'
+                  : 'Harus diawali http:// atau https://'}
+              </span>
             </div>
             <input
+              id="source-url-input"
               type="text"
               required
               value={url}
@@ -213,17 +299,22 @@ export default function SourceFormModal({
                   : 'border-gray-300 focus:ring-red-500/20 focus:border-red-500'
               }`}
             />
-            {sourceType === 'situs_web' && (
+            {sourceType === 'situs_web' ? (
               <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
-                Disarankan menggunakan URL halaman utama portal dan mengakhirinya dengan{' '}
+                Gunakan URL halaman utama sumber dan akhiri dengan{' '}
                 <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/</code>{' '}
-                (contoh: <span className="font-mono text-gray-700">https://contoh.go.id/</span>)
-                agar halaman turunan di bawah jalur tersebut dapat dipindai sesuai batas kedalaman
-                dan jumlah halaman.
+                agar halaman turunan di bawah jalur tersebut dapat dipindai (contoh:{' '}
+                <span className="font-mono text-gray-700">https://contoh.go.id/</span>). Pemindaian
+                tetap mengikuti batas kedalaman dan jumlah halaman yang ditentukan crawler.
+              </p>
+            ) : (
+              <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
+                Masukkan tautan berbagi folder publik OneDrive atau SharePoint yang valid dan
+                berawalan <span className="font-mono text-gray-700">https://</span>.
               </p>
             )}
             {urlError && (
-              <p className="mt-1.5 text-xs text-red-600 font-semibold flex items-start">
+              <p role="alert" className="mt-1.5 text-xs text-red-600 font-semibold flex items-start">
                 <AlertCircle size={14} className="mr-1 shrink-0 mt-0.5" />
                 <span>{urlError}</span>
               </p>
@@ -231,7 +322,7 @@ export default function SourceFormModal({
           </div>
 
           {/* Kedalaman Crawling & Klasifikasi Akses */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-900 mb-1">
                 Kedalaman Crawling
