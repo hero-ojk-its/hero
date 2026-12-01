@@ -48,13 +48,14 @@ def get_cached_result(
     document_id: int,
     kind: JenisAnalisa,
     mode: ModeAnalisa,
-    params_hash: str,
+    params_hash: Optional[str],
     expected_fingerprint: Optional[str] = None,
 ) -> Optional[AnalysisResult]:
     """
     Mencari hasil analisa tersimpan di database:
     - Bila expected_fingerprint diberikan, hanya mengembalikan hasil bila fingerprint cocok (cache hit segar).
     - Bila expected_fingerprint None, mengembalikan hasil tersimpan terbaru apa pun fingerprint-nya (fallback saat ML mati).
+    - Bila params_hash None, parameter diabaikan (fallback harmonisasi saat korpus sudah berubah).
     """
     query = (
         db.query(AnalysisResult)
@@ -62,9 +63,10 @@ def get_cached_result(
             AnalysisResult.document_id == document_id,
             AnalysisResult.kind == kind,
             AnalysisResult.mode == mode,
-            AnalysisResult.params_hash == params_hash,
         )
     )
+    if params_hash is not None:
+        query = query.filter(AnalysisResult.params_hash == params_hash)
     if expected_fingerprint is not None:
         query = query.filter(
             AnalysisResult.source_fingerprint == expected_fingerprint,

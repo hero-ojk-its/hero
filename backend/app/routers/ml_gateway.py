@@ -1149,12 +1149,16 @@ async def post_ml_harmonisasi(
     if ml_exc is not None:
         duration_ms = int((time.perf_counter() - start_time) * 1000)
         if ml_exc.status_code in (status.HTTP_503_SERVICE_UNAVAILABLE, status.HTTP_504_GATEWAY_TIMEOUT):
+            # params_hash harmonisasi = hash SELURUH daftar korpus yang diizinkan, jadi berubah setiap
+            # ada dokumen baru terindeks. Untuk fallback (ML mati) itu membuat hasil tersimpan tak
+            # pernah ditemukan dan layar kosong (insiden 1 Des 2026). Tanpa pembatasan korpus oleh
+            # pengguna, pakai hasil terakhir draft ini; rujukannya tetap disaring allowed_ids di bawah.
             fallback = get_cached_result(
                 db,
                 document_id=document_id,
                 kind=kind,
                 mode=mode,
-                params_hash=params_hash,
+                params_hash=params_hash if body is not None else None,
                 expected_fingerprint=None,
             )
             if fallback:
