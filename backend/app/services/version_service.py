@@ -67,6 +67,22 @@ def is_doc_accessible(doc: Document, user: Optional[Any] = None) -> bool:
 is_accessible = is_doc_accessible
 
 
+# Status dari situs sumber yang lebih kuat daripada tanggal berlaku (aturan 5a).
+_STATUS_TIDAK_DITIMPA_TANGGAL = (StatusKeberlakuan.dicabut, StatusKeberlakuan.diubah)
+
+
+def _tanggal_boleh_menimpa(doc: Document) -> bool:
+    """Apakah aturan 5a (tanggal berlaku) boleh menentukan status dokumen ini?"""
+    if doc.status_source not in (None, "relasi", "tanggal_berlaku", "sumber"):
+        return False
+    if (
+        doc.status_source in (None, "sumber")
+        and doc.status_keberlakuan in _STATUS_TIDAK_DITIMPA_TANGGAL
+    ):
+        return False
+    return True
+
+
 def recompute_status(
     db: Session,
     documents: Union[Sequence[Document], Document, None] = None,
@@ -87,6 +103,11 @@ def recompute_status(
     7. Selain itu -> biarkan.
 
     Ketentuan khusus:
+    - Aturan 5a TIDAK menimpa status 'dicabut'/'diubah' yang datang dari situs sumber
+      (status_source 'sumber' atau kosong). Tanggal berlaku hanya membuktikan peraturan
+      pernah mulai berlaku, bukan bahwa ia belum dicabut. Sebelum perbaikan ini, setiap
+      ekstraksi ulang yang mengisi effective_date mengubah status 'dicabut' dari JDIH
+      menjadi 'berlaku' (146 -> 27 dokumen dicabut, audit Data/ML 1 Des 2026).
     - Dokumen lampiran (is_attachment=True) hanya menjalankan aturan 5a.
     - Dokumen tanpa identity_key tetap menjalankan aturan 5a (relasi tidak relevan).
     """
@@ -123,10 +144,7 @@ def recompute_status(
 
         if is_attachment:
             # Dokumen lampiran: hanya menjalankan aturan tanggal berlaku
-            if (
-                doc.status_source in (None, "relasi", "tanggal_berlaku", "sumber")
-                and doc.effective_date
-            ):
+            if _tanggal_boleh_menimpa(doc) and doc.effective_date:
                 if doc.effective_date <= today:
                     target_status = StatusKeberlakuan.berlaku
                     target_source = "tanggal_berlaku"
@@ -180,7 +198,7 @@ def recompute_status(
                 rule_matched = "lapisan_data"
             elif (
                 len(in_rels) == 0
-                and doc.status_source in (None, "relasi", "tanggal_berlaku", "sumber")
+                and _tanggal_boleh_menimpa(doc)
                 and doc.effective_date
             ):
                 # 5a. Tidak ada relasi masuk, dan status_source in {None, relasi, tanggal_berlaku},

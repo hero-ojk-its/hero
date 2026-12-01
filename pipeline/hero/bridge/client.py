@@ -247,6 +247,14 @@ class BackendClient:
         sisipan = "?reset_percobaan=true" if reset_percobaan else ""
         return self._json("POST", f"/api/v1/internal/extraction/requeue/{document_id}{sisipan}")
 
+    def sync_relations(self, body: dict[str, Any]) -> dict[str, Any]:
+        """``POST /internal/relations`` — graf relasi + status node (lihat ``bridge/relasi.py``)."""
+        sambung, baca = self.s.request_timeout
+        # Satu permintaan menghitung ulang status ratusan dokumen: beri waktu baca lega.
+        baca = None if baca is None else max(baca, 300.0)
+        return self._json("POST", "/api/v1/internal/relations", json=body,
+                          timeout=(sambung, baca))
+
     def close(self) -> None:
         self.http.close()
 
