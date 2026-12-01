@@ -23,12 +23,12 @@ from hero.graph.identity import RegRef, canonical_ref
 # "Peraturan Otoritas Jasa Keuangan Nomor 14 Tahun 2023", "POJK Nomor 1/POJK.05/2016",
 # "Undang-Undang Nomor 4 Tahun 2023", "Surat Edaran OJK Nomor 25/SEOJK.05/2019".
 _REF = re.compile(
-    r"((?:Peraturan|Undang-Undang|Surat\s+Edaran|Keputusan|POJK|SEOJK|PADK|UU)\b"
+    r"((?:Peraturan|Undang\s*-?\s*Undang|Surat\s+Edaran|Keputusan|POJK|SEOJK|PADK|UU)\b"
     r"[^;:()]{0,140}?\bNomor\s+[\w./-]+(?:\s+Tahun\s+\d{4})?)",
     re.IGNORECASE)
 _PENERBIT = re.compile(r"^\s*(?:Peraturan|Surat\s+Edaran|Keputusan)\s+((?:[A-Z][\w.]*\s+(?:dan\s+)?){1,5}?)Nomor\s+"
                        r"([\w./-]+)\s+Tahun\s+(\d{4})", re.IGNORECASE)
-_JENIS = re.compile(r"\b(?:Peraturan|Undang-Undang|Surat\s+Edaran|Keputusan|POJK|SEOJK|PADK|UU)\b",
+_JENIS = re.compile(r"\b(?:Peraturan|Undang\s*-?\s*Undang|Surat\s+Edaran|Keputusan|POJK|SEOJK|PADK|UU)\b",
                     re.IGNORECASE)
 _SELF = re.compile(r"\b(?:ini|tersebut)\b", re.IGNORECASE)
 

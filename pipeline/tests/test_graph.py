@@ -168,3 +168,14 @@ def test_riwayat_jdih_menurunkan_status_dan_pencabutan_yang_disusul_perubahan_di
     build_graph(conn)
     node = conn.execute("SELECT status, status_bukti FROM graph_node WHERE key='POJK|1|2015'").fetchone()
     assert node["status"] == "dicabut_sebagian" and "dibaca sebagian" in node["status_bukti"]
+
+
+def test_rujukan_undangundang_tanpa_tanda_hubung_tetap_terbaca():
+    """Teks lama (sebelum #204) menyatukan "Undang-\\nUndang" → "UndangUndang"; 840 rujukan di
+    graf server tak terbaca karenanya (1 Des 2026). Identitas harus tetap dikenali."""
+    from hero.graph.identity import canonical_ref
+
+    assert canonical_ref("UndangUndang Nomor 40 Tahun 2007").key == "UU|40|2007"
+    assert canonical_ref("Undang Undang Nomor 21 Tahun 2011").key == "UU|21|2011"
+    assert canonical_ref("UndangUndang Dasar Negara Republik Indonesia Tahun 1945").jenis == "UUD"
+    assert canonical_ref("Peraturan Pemerintah Pengganti UndangUndang Nomor 1 Tahun 2020").key == "PERPU|1|2020"
