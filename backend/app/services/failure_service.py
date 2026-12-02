@@ -86,6 +86,12 @@ REASON_CODE_MAP = {
         False,
         StatusTindakLanjut.belum_ditangani,
     ),
+    "bukan_dokumen_regulasi": (
+        JenisKegagalan.format_tidak_didukung,
+        False,
+        False,
+        StatusTindakLanjut.belum_ditangani,
+    ),
     "duplikat": (
         JenisKegagalan.duplikat,
         False,

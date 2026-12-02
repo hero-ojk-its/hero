@@ -650,12 +650,21 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
         "reason": "metadata_belum_cukup",
         "category_path": null,
         "standardized_filename": "POJK 10 Tahun 2026 Bank Umum_NA_2026_Perbankan.pdf"
+      },
+      "peringatan": {
+        "kode": "teks_tidak_terbaca",
+        "pesan": "Teks berkas tidak terbaca (kemungkinan hasil pindaian). Metadata dan analisa mungkin tidak lengkap."
       }
     }
   ]
 }
 ```
 <!-- /AUTO:upload_pdf_response -->
+- **Validasi isi berkas** (env `VALIDASI_ISI_REGULASI`, bawaan `true`; `false` = tidak diperiksa): berlaku untuk unggahan manual (`job_type=unggah_manual`, bawaan), untuk `corpus_eksisting` maupun `draft_kajian`. Berkas dari scraping/sinkron/tarik tidak diperiksa. Yang dinilai adalah teks 5 halaman awal + halaman terakhir:
+  - **Teks tidak terbaca** (kurang dari 20 kata, mis. hasil pindaian, atau huruf hasil pemetaan font yang rusak): berkas **diterima** (`status: "success"`) dengan `peringatan: {"kode": "teks_tidak_terbaca", "pesan": "Teks berkas tidak terbaca (kemungkinan hasil pindaian). Metadata dan analisa mungkin tidak lengkap."}`.
+  - **Lolos** (`peringatan: null`) bila memenuhi salah satu: (A) frasa jenis (PERATURAN, SURAT EDARAN, KEPUTUSAN, UNDANG-UNDANG, …) atau nomor regulasi, **dan** penanda struktur (`Pasal N`, `BAB` romawi, Menimbang, Mengingat, Memutuskan, butir romawi `I. …`); (B) jenis regulasi spesifik (mis. "Peraturan Otoritas Jasa Keuangan") **dan** nomor regulasi (abstrak/FAQ resmi tanpa Pasal); (C) Catatan Dinas/Nota Dinas: frasa "CATATAN DINAS"/"NOTA DINAS" atau nomor `CD-…/…/YYYY`/`ND-…/…/YYYY` (mis. `CD-250/MS.141/2024`), **dan** penanda kop (Yth, Dari, Hal, Perihal, Sifat, Lampiran).
+  - **Selain itu ditolak** per berkas: `status: "failed"`, `reason_code: "bukan_dokumen_regulasi"`, `label_alasan: "Bukan dokumen peraturan"`, `error` berisi penyebab dan solusi. Bentuk respons, HTTP 200, dan catatan `ingest_failures` sama dengan `pdf_rusak` (tidak bisa diulang, tanpa karantina); isi berkas tidak dicatat.
+- **Pratinjau metadata** (`POST /api/v1/documents/extract-metadata`, alias `/api/v1/ingest/extract-metadata`): tidak menolak karena isi; field tambahan `peringatan_isi` = `"bukan_dokumen_regulasi"` | `"teks_tidak_terbaca"` | `null` (tidak ada peringatan, atau validasi isi nonaktif).
 
 ### 6.2 Sinkronisasi Folder Lokal
 - **Method & Path:** `POST /api/v1/scraping-sources/{source_id}/run`
@@ -1468,6 +1477,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
   - `format_tidak_didukung`: Berkas bukan format PDF yang valid.
   - `pdf_rusak`: Berkas PDF rusak, corrupt, stream terputus, atau tidak memiliki halaman valid (`FileRejectCode.pdf_rusak`).
   - `pdf_terenkripsi`: Berkas PDF dilindungi kata sandi pengguna / user password (`FileRejectCode.pdf_terenkripsi`).
+  - `bukan_dokumen_regulasi`: Unggahan manual yang teksnya terbaca tetapi tanpa penanda dokumen peraturan maupun Catatan/Nota Dinas (`FileRejectCode.bukan_dokumen_regulasi`; lihat 6.1).
   - `teks_kosong`: Ekstraksi teks reguler menghasilkan teks kosong atau hanya spasi (perlu tinjauan manual atau proses ulang OCR).
   - `teks_kosong_ocr`: Ekstraksi OCR tidak menghasilkan teks (kemungkinan hasil pindai buram).
   - `ocr_timeout`: Batas waktu eksekusi worker OCR terlampaui.

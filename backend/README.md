@@ -156,6 +156,7 @@ curl https://<API_DOMAIN>/health
 | | `POSTGRES_DB` | `hero_db` | Nama database utama |
 | **Storage** | `STORAGE_PATH` | `./storage` | Root path direktori penyimpanan dokumen lokal |
 | | `MAX_UPLOAD_SIZE_MB` | `100` | Batas maksimum ukuran unggahan PDF (MB) |
+| | `VALIDASI_ISI_REGULASI` | `true` | Tolak unggahan manual yang jelas bukan dokumen peraturan atau Catatan/Nota Dinas (`bukan_dokumen_regulasi`) |
 | **Sumber Dokumen** | `LOCAL_SOURCE_ROOTS` | `./sources` | Direktori sumber berkas lokal/OneDrive yang diizinkan |
 | **Crawler Web** | `CRAWLER_BACKEND` | `simple_http` | Backend crawling (`simple_http`, `push`, `external_module`) |
 | | `CRAWLER_MODULE` | `null` | Modul kustom crawler jika backend `external_module` |

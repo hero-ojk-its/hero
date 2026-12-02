@@ -9797,6 +9797,18 @@
               }
             ],
             "title": "Raw Preview"
+          },
+          "peringatan_isi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peringatan Isi",
+            "description": "bukan_dokumen_regulasi | teks_tidak_terbaca; null = tidak ada peringatan atau VALIDASI_ISI_REGULASI nonaktif"
           }
         },
         "type": "object",
@@ -10970,6 +10982,17 @@
               }
             ],
             "title": "Placement"
+          },
+          "peringatan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeringatanIsiResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Peringatan isi untuk berkas yang diterima (status tetap success); null = tidak ada"
           }
         },
         "type": "object",
@@ -12183,6 +12206,27 @@
         ],
         "title": "PeranPengguna",
         "description": "Peran pengguna sistem HERO sesuai dokumen 08 §PERAN."
+      },
+      "PeringatanIsiResponse": {
+        "properties": {
+          "kode": {
+            "type": "string",
+            "title": "Kode",
+            "description": "Kode peringatan, mis. teks_tidak_terbaca"
+          },
+          "pesan": {
+            "type": "string",
+            "title": "Pesan",
+            "description": "Kalimat untuk pengguna"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kode",
+          "pesan"
+        ],
+        "title": "PeringatanIsiResponse",
+        "description": "Peringatan untuk berkas yang tetap diterima."
       },
       "PersetujuanPublikIn": {
         "properties": {

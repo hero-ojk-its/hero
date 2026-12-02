@@ -28,6 +28,7 @@ class FileRejectCode(str, enum.Enum):
     ukuran_melebihi_batas = "ukuran_melebihi_batas"
     pdf_rusak = "pdf_rusak"
     pdf_terenkripsi = "pdf_terenkripsi"
+    bukan_dokumen_regulasi = "bukan_dokumen_regulasi"  # isi terbaca tetapi tanpa penanda regulasi (unggah manual)
 
 
 class FileValidationError(Exception):

@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     storage_path: str = "./storage"
     max_upload_mb: int = 25
     max_fetch_mb: int = 100
+    # Tolak unggahan manual yang jelas bukan peraturan atau Catatan/Nota Dinas (app/services/isi_regulasi_service.py)
+    validasi_isi_regulasi: bool = True
 
     # Naming & Category Placement (Langkah 3)
     naming_template: str = "{nomor} {judul} {tahun}"

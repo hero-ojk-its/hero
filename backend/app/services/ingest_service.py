@@ -29,9 +29,17 @@ from app.models.job_ingest import JobIngest
 from app.services.audit_service import record_audit, UPLOAD_DOCUMENT, PUBLIKASI_DRAFT
 from app.services.file_validation import (
     FileFingerprint,
+    FileRejectCode,
     FileValidationError,
     fingerprint,
     validate_pdf,
+)
+from app.services.isi_regulasi_service import (
+    KODE_BUKAN_REGULASI,
+    KODE_TEKS_TIDAK_TERBACA,
+    PESAN_BUKAN_REGULASI,
+    PESAN_TEKS_TIDAK_TERBACA,
+    nilai_isi_pdf,
 )
 from app.services.naming_service import NamingInput, build_standard_filename
 from app.services.storage_service import StorageService, get_storage_service
@@ -75,6 +83,7 @@ class IngestOptions:
     naming_format: Optional[List[str]] = None
     naming_separator: Optional[str] = None
     persetujuan_publik: Optional[Dict[str, Any]] = None
+    periksa_isi: bool = False  # tolak berkas yang jelas bukan regulasi; hanya diisi endpoint unggah manual
 
 
 @dataclass
@@ -237,9 +246,16 @@ class IngestService:
         Fungsi ini TIDAK AKAN me-raise exception; setiap kesalahan ditangkap dan
         dikembalikan dalam bentuk ItemResult dengan outcome 'duplicate' atau 'failed'.
         """
-        # 1. Validasi berkas PDF
+        # 1. Validasi berkas PDF (bentuk, lalu isi untuk unggahan manual)
+        peringatan: Optional[Dict[str, str]] = None
         try:
             pdf_info = validate_pdf(item.filename, item.content, self.max_upload_bytes)
+            if options.periksa_isi:
+                kode_isi = nilai_isi_pdf(item.content).kode
+                if kode_isi == KODE_BUKAN_REGULASI:
+                    raise FileValidationError(FileRejectCode.bukan_dokumen_regulasi, PESAN_BUKAN_REGULASI)
+                if kode_isi == KODE_TEKS_TIDAK_TERBACA:
+                    peringatan = {"kode": kode_isi, "pesan": PESAN_TEKS_TIDAK_TERBACA}
         except FileValidationError as val_err:
             result = ItemResult(
                 filename=item.filename,
@@ -585,6 +601,7 @@ class IngestService:
                     "title": doc.title,
                     "regulation_number": doc.regulation_number,
                     "placement": placement_extra,
+                    "peringatan": peringatan,
                 },
             )
 
