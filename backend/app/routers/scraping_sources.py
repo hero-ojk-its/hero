@@ -38,7 +38,7 @@ from app.services.audit_service import (
 from app.services.folder_connector import _is_hidden, hitung_pdf_langsung
 from app.services.naming_service import validate_naming_format, validate_naming_separator
 from app.services.source_runner import SourceRunner
-from app.crawlers.url_utils import guard_url, BlockedUrlError, normalisasi_url_sumber
+from app.crawlers.url_utils import guard_url, BlockedUrlError, normalisasi_url_sumber, url_untuk_log
 from app.core.permissions import perlu_izin, Izin
 
 logger = logging.getLogger("hero")
@@ -77,7 +77,12 @@ def _validate_source_url_by_type(url_str: str, source_type: JenisSumber) -> str:
         # Akhiran `/*` dibuang; halaman regulasi OJK diarahkan ke halaman daftar default.aspx.
         url_rapi, catatan_url = normalisasi_url_sumber(valid_url)
         if catatan_url:
-            logger.info("[Sumber] URL '%s' dinormalisasi menjadi '%s': %s.", valid_url, url_rapi, catatan_url)
+            logger.info(
+                "[Sumber] URL '%s' dinormalisasi menjadi '%s': %s.",
+                url_untuk_log(valid_url),
+                url_untuk_log(url_rapi),
+                catatan_url,
+            )
             valid_url = url_rapi
         try:
             guard_url(valid_url, allow_private=settings.crawl_allow_private_networks)

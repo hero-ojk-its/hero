@@ -138,6 +138,7 @@ curl https://<API_DOMAIN>/health
 |---|---|---|---|
 | **Aplikasi** | `APP_ENV` | `development` / `production` | Mode lingkungan aplikasi |
 | | `APP_PORT` | `8000` | Port aplikasi di dalam container |
+| | `LOG_LEVEL` | `INFO` | Level log aplikasi (logger `hero` dan turunannya, ke stderr): `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. Nilai tidak sah → `INFO` + peringatan. Tidak memengaruhi log Uvicorn, SQLAlchemy, httpx |
 | | `API_DOMAIN` | `localhost` | Domain publik untuk reverse proxy Caddy & CORS |
 | | `UVICORN_WORKERS` | `1` | Jumlah worker Uvicorn (1 disarankan untuk in-process task) |
 | | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | IP reverse proxy yang dipercaya untuk X-Forwarded-For |

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     # App
     app_env: str = "development"
     app_port: int = 8000
+    log_level: str = "INFO"  # level logger aplikasi `hero`: DEBUG | INFO | WARNING | ERROR | CRITICAL
     app_version: str = APP_VERSION
     secret_key: str = "change-me"
     internal_api_key: str = "change-me-internal-key"

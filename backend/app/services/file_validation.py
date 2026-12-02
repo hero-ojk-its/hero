@@ -179,8 +179,8 @@ def validate_pdf(filename: str, content: bytes, max_bytes: int) -> PdfInfo:
     except FileValidationError:
         raise
     except Exception as exc:
-        err_detail = str(exc).strip()
-        logger.info("PDF rusak atau tidak bisa dibuka: %s", err_detail)
+        # Pesan galat pypdf bisa memuat potongan isi berkas: cukup jenis galat dan ukurannya.
+        logger.info("PDF rusak atau tidak bisa dibuka: %s (%d byte)", type(exc).__name__, size)
         raise FileValidationError(
             code=FileRejectCode.pdf_rusak,
             message="Berkas PDF rusak atau tidak lengkap sehingga tidak bisa dibuka. Unduh ulang atau minta berkas aslinya.",
