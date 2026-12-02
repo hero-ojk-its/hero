@@ -50,6 +50,7 @@ import type {
 import { potongJudul } from '../lib/kemiripanApi';
 import { usePolling } from '../lib/usePolling';
 import { ErrorState } from '../components/ErrorState';
+import { PeringatanIsiAlert } from '../components/PeringatanIsiAlert';
 import { ApiError, isApiConfigured } from '../lib/api';
 import {
   getAppKonfigurasi,
@@ -103,6 +104,10 @@ export default function AnalisaRegulasi() {
     text: string;
     type: MetadataExtractionStatus;
   } | null>(null);
+  // Peringatan isi dari pratinjau /extract-metadata (KONTRAK §6.1); tidak memblokir unggah
+  const [peringatanIsi, setPeringatanIsi] = useState<string | null>(null);
+  // Peringatan isi pada hasil unggah yang tetap sukses (mis. teks_tidak_terbaca)
+  const [peringatanUnggah, setPeringatanUnggah] = useState<{ kode: string; pesan: string } | null>(null);
   const [autoExtractedFields, setAutoExtractedFields] = useState<Set<MetadataAutoFieldKey>>(
     () => new Set()
   );
@@ -421,6 +426,7 @@ export default function AnalisaRegulasi() {
     setReleaseDate('');
     setDetectedYear(null);
     setExtractionNote(null);
+    setPeringatanIsi(null);
     setAutoExtractedFields(new Set());
     if (clearManualEdits) {
       manualEditedFieldsRef.current = new Set();
@@ -461,6 +467,7 @@ export default function AnalisaRegulasi() {
       resetDraftMetadata(true);
     } else {
       setExtractionNote(null);
+      setPeringatanIsi(null);
     }
 
     const cleanBase = file.name.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ');
@@ -523,6 +530,7 @@ export default function AnalisaRegulasi() {
       }
 
       setAutoExtractedFields(nextAutoFields);
+      setPeringatanIsi(extracted.peringatan_isi?.trim() || null);
 
       if (normalized.status === 'success') {
         setExtractionNote({
@@ -700,6 +708,7 @@ export default function AnalisaRegulasi() {
     setUploadProgress(null);
     setPollingTimeoutOccurred(false);
     setPollingError(null);
+    setPeringatanUnggah(null);
     isExplicitCancelRef.current = false;
 
     if (uploadAbortControllerRef.current) {
@@ -756,6 +765,7 @@ export default function AnalisaRegulasi() {
 
       const docId = result.documentId;
       setUploadedDocumentId(docId);
+      setPeringatanUnggah(result.peringatan ?? null);
       saveStoredAnalisaWorkspace({ documentId: docId, mode: selectedMode, stage: 'summary' });
       setIsUploading(false);
       setUploadProgress(null);
@@ -1309,6 +1319,15 @@ export default function AnalisaRegulasi() {
             </div>
           )}
 
+          {peringatanUnggah?.kode && uploadedDocumentId && !isUploading && (
+            <PeringatanIsiAlert
+              kode={peringatanUnggah.kode}
+              pesan={peringatanUnggah.pesan}
+              konteks="hasil"
+              testId="analisa-hasil-peringatan"
+            />
+          )}
+
           {/* Status Kegagalan Terminal */}
           {documentPolling.data && isDocumentProcessingFailed(documentPolling.data) && (
             <ErrorState
@@ -1625,6 +1644,15 @@ export default function AnalisaRegulasi() {
                   </div>
                 )}
 
+                {!isExtractingMetadata && selectedFile && peringatanIsi && (
+                  <PeringatanIsiAlert
+                    kode={peringatanIsi}
+                    konteks="pratinjau"
+                    className="md:col-span-2"
+                    testId="analisa-peringatan-isi"
+                  />
+                )}
+
                 {/* Judul Draf */}
                 <div className="md:col-span-2">
                   <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
@@ -1782,6 +1810,18 @@ export default function AnalisaRegulasi() {
         </div>
 
         {/* Tombol Aksi Mulai Analisis */}
+        {peringatanIsi === 'bukan_dokumen_regulasi' && selectedFile && !isExtractingMetadata && (
+          <div
+            role="alert"
+            data-testid="analisa-peringatan-isi-sebelum-unggah"
+            className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center text-amber-800 text-xs font-medium"
+          >
+            <AlertTriangle size={16} className="text-amber-600 mr-2.5 shrink-0" />
+            <span>
+              <strong>Perhatian:</strong> Berkas ini terdeteksi bukan dokumen peraturan dan kemungkinan besar akan ditolak saat diunggah.
+            </span>
+          </div>
+        )}
         <div className="pt-2 flex items-center justify-end">
           <button
             id="btn-submit-analisa-draft"

@@ -128,6 +128,7 @@ export const JENIS_KEGAGALAN_LABELS: Record<string, string> = {
 const ALASAN_GAGAL_LABELS: Record<string, string> = {
   pdf_rusak: 'PDF rusak / tidak bisa dibuka',
   pdf_terenkripsi: 'PDF terkunci kata sandi',
+  bukan_dokumen_regulasi: 'Bukan dokumen peraturan',
   teks_kosong: 'Teks tidak terbaca',
   teks_kosong_ocr: 'OCR tidak menghasilkan teks',
   berkas_kosong: 'Berkas kosong',
@@ -140,6 +141,29 @@ const ALASAN_GAGAL_LABELS: Record<string, string> = {
 export function labelJenisKegagalan(jenis: unknown): string {
   if (typeof jenis !== 'string' || jenis.trim() === '') return '-';
   return JENIS_KEGAGALAN_LABELS[jenis.trim()] ?? formatKodeTakDikenal(jenis);
+}
+
+/**
+ * Kode peringatan isi berkas dari validasi isi unggahan manual (KONTRAK-API-FASE1 §6.1):
+ * - `peringatan.kode` pada hasil unggah berkas yang tetap sukses (mis. `teks_tidak_terbaca`)
+ * - `peringatan_isi` pada pratinjau `/extract-metadata`
+ */
+export type KodePeringatanIsi = 'bukan_dokumen_regulasi' | 'teks_tidak_terbaca';
+
+const PERINGATAN_ISI_LABELS: Record<KodePeringatanIsi, string> = {
+  bukan_dokumen_regulasi: 'Bukan dokumen peraturan',
+  teks_tidak_terbaca: 'Teks tidak terbaca',
+};
+
+export function isKodePeringatanIsi(kode: unknown): kode is KodePeringatanIsi {
+  return typeof kode === 'string' && Object.prototype.hasOwnProperty.call(PERINGATAN_ISI_LABELS, kode);
+}
+
+/** Label peringatan isi; kode baru yang belum dikenal tetap dibuat terbaca */
+export function labelPeringatanIsi(kode: unknown): string {
+  if (typeof kode !== 'string' || kode.trim() === '') return 'Peringatan';
+  const k = kode.trim();
+  return isKodePeringatanIsi(k) ? PERINGATAN_ISI_LABELS[k] : formatKodeTakDikenal(k);
 }
 
 /** Label reason_code; kode tak dikenal (mis. kode baru dari worker) dibuat terbaca, tidak tampil mentah */
