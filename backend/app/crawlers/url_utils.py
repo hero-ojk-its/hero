@@ -14,7 +14,7 @@ from urllib.parse import urlsplit, urlunsplit, quote, unquote, urljoin
 
 import httpx
 
-from app.crawlers.base import BlockedUrlError
+from app.crawlers.base import BlockedUrlError, FetchTooLargeError
 
 # Halaman daftar regulasi OJK (paging __doPostBack) yang dipahami adapter sharepoint_postback.
 URL_DAFTAR_REGULASI_OJK = "https://ojk.go.id/id/regulasi/default.aspx"
@@ -229,6 +229,27 @@ def pasang_guard_url(
         "response": list(hooks.get("response", [])),
     }
     return client
+
+
+def baca_isi_terbatas(resp: httpx.Response, max_bytes: int) -> bytes:
+    """
+    Baca isi respons streaming dan tutup. Melempar FetchTooLargeError begitu melewati `max_bytes`, sehingga berkas
+    raksasa tidak sempat dimuat utuh ke memori (sebelumnya ukuran baru diperiksa setelah seluruh isi dimuat).
+    """
+    try:
+        panjang = resp.headers.get("content-length", "")
+        if panjang.isdigit() and not resp.headers.get("content-encoding") and int(panjang) > max_bytes:
+            raise FetchTooLargeError(f"Ukuran berkas ({panjang} bytes) melebihi batas maksimal {max_bytes} bytes.")
+        potongan = []
+        total = 0
+        for blok in resp.iter_bytes(chunk_size=65536):
+            total += len(blok)
+            if total > max_bytes:
+                raise FetchTooLargeError(f"Ukuran berkas ({total} bytes) melebihi batas maksimal {max_bytes} bytes.")
+            potongan.append(blok)
+        return b"".join(potongan)
+    finally:
+        resp.close()
 
 
 def extract_filename_from_cd(cd_header: Optional[str]) -> Optional[str]:

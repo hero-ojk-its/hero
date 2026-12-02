@@ -254,6 +254,7 @@ class SourceRunner:
             effective_naming_separator = naming_separator if naming_separator is not None else (source.default_naming_separator if source else None)
 
             for entry in pdf_files:
+                content = item = None  # lepas isi berkas sebelumnya sebelum membaca berikutnya
                 # Cek apakah berkas sudah ada di source_files dan tidak berubah
                 src_file = (
                     db.query(SourceFile)

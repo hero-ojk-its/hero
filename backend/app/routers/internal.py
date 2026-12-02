@@ -20,8 +20,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.memori import catat_memori
 from app.database import get_db
-from app.models.document import Document
+from app.models.document import Document, tanpa_teks_besar
 from app.models.article import Article
 from app.models.ingest_failure import IngestFailure
 from app.models.job_ingest import JobIngest
@@ -1370,6 +1371,7 @@ def recompute_documents_status(
     """
     query = (
         db.query(Document)
+        .options(*tanpa_teks_besar())
         .filter(
             Document.is_active == True,  # noqa: E712
             Document.effective_date.isnot(None),
@@ -1394,6 +1396,7 @@ def recompute_documents_status(
         commit=False,
     )
     db.commit()
+    catat_memori(f"recompute status ({diperiksa} dok)")
 
     return {
         "diperiksa": diperiksa,

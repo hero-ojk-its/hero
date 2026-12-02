@@ -9,7 +9,7 @@ import logging
 from typing import Any, Callable, Dict, Optional, Set
 
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models.analysis_run import AnalysisRun
 from app.models.document import Document
@@ -154,7 +154,8 @@ def get_analysis_runs_list(
     # server_default now() = waktu AWAL transaksi, sehingga run dari permintaan yang menunggu layanan analisa
     # bisa bercap waktu lebih awal daripada run yang disimpan sebelumnya oleh permintaan lain.
     runs = (
-        query.order_by(AnalysisRun.id.desc())
+        query.options(defer(AnalysisRun.result))  # jawaban mentah ML (bisa beberapa MB per run) tidak dipakai di daftar
+        .order_by(AnalysisRun.id.desc())
         .offset(skip)
         .limit(limit)
         .all()

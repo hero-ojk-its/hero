@@ -35,7 +35,7 @@ from app.models.enums import (
     KlasifikasiAkses,
     PeranDokumen,
 )
-from app.models.document import Document
+from app.models.document import Document, tanpa_teks_besar
 from app.models.job_ingest import JobIngest
 from app.models.scraping_source import ScrapingSource
 from app.models.scan_session import ScanSession
@@ -45,6 +45,7 @@ from app.models.ingest_failure import IngestFailure
 from app.crawlers.base import BlockedUrlError, FetchTooLargeError, CrawlerError, FetchedFile
 from app.crawlers.generic_html import SimpleHttpCrawler
 from app.crawlers.registry import get_crawler
+from app.core.memori import catat_memori
 from app.services.column_fit import clip_to_columns
 from app.crawlers.url_utils import (
     normalize_url,
@@ -69,7 +70,7 @@ from app.schemas.scan import (
     ScanSummaryCount,
     InternalCandidatesBatchIn,
 )
-from app.services.file_validation import sanitize_filename, validate_pdf, FileValidationError
+from app.services.file_validation import sanitize_filename, sha256_berkas, validate_pdf, FileValidationError
 from app.services.storage_service import get_storage_service
 from app.services.ingest_service import IngestService, IngestItem, IngestOptions, DocumentMetadataInput, ItemOutcome
 from app.services.naming_service import (
@@ -451,8 +452,7 @@ class ScanService:
 
                     for entry in folder_entries:
                         try:
-                            f_bytes = entry.absolute_path.read_bytes()
-                            f_hash = hashlib.sha256(f_bytes).hexdigest()
+                            f_hash = sha256_berkas(entry.absolute_path)
                         except Exception as e:
                             logger.warning(f"Gagal membaca file {entry.absolute_path}: {e}")
                             continue
@@ -757,6 +757,7 @@ class ScanService:
                     db.rollback()
 
             finally:
+                catat_memori(f"sesi scan #{scan_id}")
                 if lock_conn is not None:
                     try:
                         if lock_acquired and lock_key is not None:
@@ -795,14 +796,14 @@ class ScanService:
 
         # 1. Batch query 1: Ambil dokumen berdasarkan URL
         urls = [c.url for c in candidates]
-        matching_url_docs = db.query(Document).filter(Document.source_url.in_(urls)).all()
+        matching_url_docs = db.query(Document).options(*tanpa_teks_besar()).filter(Document.source_url.in_(urls)).all()
         url_doc_map = {normalize_url(d.source_url): d for d in matching_url_docs if d.source_url}
 
         # 2. Batch query 2: Ambil dokumen berdasarkan ukuran file
         sizes = [c.size_bytes for c in candidates if c.size_bytes is not None]
         size_doc_map: Dict[int, List[Tuple[str, str, Document]]] = {}
         if sizes:
-            matching_size_docs = db.query(Document).filter(Document.file_size_bytes.in_(sizes)).all()
+            matching_size_docs = db.query(Document).options(*tanpa_teks_besar()).filter(Document.file_size_bytes.in_(sizes)).all()
             for d in matching_size_docs:
                 if d.file_size_bytes:
                     orig_clean = sanitize_filename(d.original_filename or "").lower()
@@ -1149,8 +1150,9 @@ class ScanService:
                     if session.cancel_requested:
                         break
 
-                    # 1. Unduh atau baca berkas
-                    fetched = None
+                    # 1. Unduh atau baca berkas. Lepas dulu isi berkas sebelumnya: `item`/`f_bytes` memegangnya,
+                    # sehingga tanpa ini dua berkas besar berada di memori sekaligus.
+                    fetched = item = f_bytes = None
                     if (source and source.source_type == JenisSumber.folder_lokal) or cand.size_source == "local":
                         try:
                             local_path = None
@@ -1379,6 +1381,8 @@ class ScanService:
                 db.commit()
 
             finally:
+                fetched = item = f_bytes = None
+                catat_memori(f"job tarik sesi #{scan_id}")
                 if lock_conn is not None:
                     try:
                         if lock_acquired and lock_key is not None:

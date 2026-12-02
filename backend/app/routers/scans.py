@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import get_db
 from app.routers.auth import get_current_user
 from app.models.enums import StatusPindai, StatusKandidat, TujuanTarik, StatusJobIngest
+from app.models.document import tanpa_teks_besar
 from app.models.scan_session import ScanSession
 from app.models.scan_candidate import ScanCandidate
 from app.models.job_ingest import JobIngest
@@ -31,6 +32,7 @@ from app.schemas.scan import (
     ScanSelectionResponse,
     ScanPullRequest,
 )
+from app.core.memori import catat_memori
 from app.core.permissions import perlu_izin, Izin
 
 router = APIRouter(
@@ -237,7 +239,7 @@ def list_scan_candidates(
 
     query = (
         db.query(ScanCandidate)
-        .options(joinedload(ScanCandidate.match_document))
+        .options(joinedload(ScanCandidate.match_document).options(*tanpa_teks_besar()))
         .filter(ScanCandidate.scan_id == scan_id)
     )
 
@@ -398,6 +400,7 @@ def download_scan_export_zip(
 
     svc = ScanService(db)
     zip_buffer = svc.build_export_zip(scan_id, actor_user_id=actor_user_id, ip_address=client_ip)
+    catat_memori(f"ekspor ZIP sesi #{scan_id}")
 
     return StreamingResponse(
         zip_buffer,
