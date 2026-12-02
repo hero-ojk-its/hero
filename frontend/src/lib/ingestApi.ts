@@ -64,8 +64,20 @@ export interface CandidateQueryParams {
 // 1. Scraping Sources API (/api/v1/scraping-sources/)
 // ============================================================================
 
-export async function getScrapingSources(signal?: AbortSignal): Promise<ScrapingSourceResponse[]> {
-  return apiFetch<ScrapingSourceResponse[]>('/api/v1/scraping-sources/', { signal });
+export interface ScrapingSourceQueryParams {
+  is_active?: boolean;
+  source_type?: JenisSumber;
+}
+
+export async function getScrapingSources(
+  paramsOrSignal?: ScrapingSourceQueryParams | AbortSignal,
+  signal?: AbortSignal
+): Promise<ScrapingSourceResponse[]> {
+  if (paramsOrSignal instanceof AbortSignal) {
+    return apiFetch<ScrapingSourceResponse[]>('/api/v1/scraping-sources/', { signal: paramsOrSignal });
+  }
+  const qs = paramsOrSignal ? buildQueryString(paramsOrSignal as Record<string, unknown>) : '';
+  return apiFetch<ScrapingSourceResponse[]>(`/api/v1/scraping-sources/${qs}`, { signal });
 }
 
 /**
