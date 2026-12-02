@@ -102,11 +102,9 @@ def link_attachment(db: Session, doc: Document) -> bool:
     if parent:
         doc.parent_document_id = parent.id
         logger.info(
-            "Lampiran ID #%s ('%s') berhasil ditautkan ke induk ID #%s ('%s')",
+            "Lampiran ID #%s berhasil ditautkan ke induk ID #%s",
             doc.id,
-            doc.title,
             parent.id,
-            parent.title,
         )
         return True
 
@@ -141,11 +139,9 @@ def link_pending_children(db: Session, parent_doc: Document) -> int:
         child.parent_document_id = parent_doc.id
         count += 1
         logger.info(
-            "Lampiran ID #%s ('%s') ditautkan otomatis ke induk baru ID #%s ('%s')",
+            "Lampiran ID #%s ditautkan otomatis ke induk baru ID #%s",
             child.id,
-            child.title,
             parent_doc.id,
-            parent_doc.title,
         )
 
     return count

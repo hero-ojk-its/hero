@@ -100,6 +100,31 @@ def normalize_url(url: str) -> str:
     return urlunsplit((scheme, netloc, normalized_path, query, ""))
 
 
+def url_untuk_log(url: Optional[str]) -> str:
+    """
+    URL yang aman ditulis ke log: tanpa user:sandi, query, dan fragment (bisa memuat token). Untuk tautan berbagi
+    OneDrive/SharePoint hanya host, karena path-nya sendiri adalah kunci akses (dan memuat nama akun).
+    """
+    try:
+        p = urlsplit(url or "")
+        host = (p.hostname or "").lower()
+        port = f":{p.port}" if p.port else ""
+    except ValueError:
+        return "(URL tidak valid)"
+    if host.endswith("sharepoint.com") or host in ("1drv.ms", "onedrive.live.com"):
+        return f"{p.scheme}://{host}/…"
+    return f"{p.scheme}://{host}{port}{p.path}"
+
+
+def galat_untuk_log(galat: Optional[str]) -> str:
+    """
+    Teks galat crawler yang aman ditulis ke log: URL disamarkan (url_untuk_log) dan path server (mis.
+    `/personal/<akun>/…` atau path tautan berbagi) dipotong sampai akhir teks. Galat lengkap tetap di `errors` sesi.
+    """
+    teks = re.sub(r"https?://[^\s'\"<>]+", lambda m: url_untuk_log(m.group(0)), str(galat or ""))
+    return re.sub(r"(?<=[\s'\"(])/\S.*", "/…", teks, flags=re.DOTALL)
+
+
 def is_pdf_link(url: str, link_text: str = "") -> bool:
     """
     Memeriksa apakah URL atau teks tautan merujuk ke berkas PDF.

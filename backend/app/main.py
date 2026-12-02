@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError, OperationalError
 
 from app.config import settings, APP_VERSION
+from app.core.log_aplikasi import konfigurasi_log
 from app.database import seed_initial_categories, SessionLocal
 from app.responses import Utf8JSONResponse
 
@@ -28,6 +29,7 @@ from app.routers.users import router as users_router
 from app.routers.konfigurasi import router as konfigurasi_router
 
 logger = logging.getLogger("hero")
+konfigurasi_log()
 
 
 def check_storage_writable(storage_path: str) -> bool:

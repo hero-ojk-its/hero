@@ -54,6 +54,8 @@ from app.crawlers.url_utils import (
     determine_doc_kind,
     extract_regulation_year,
     normalisasi_url_sumber,
+    galat_untuk_log,
+    url_untuk_log,
     URL_DAFTAR_REGULASI_OJK,
 )
 from app.services.folder_connector import list_pdf_files, FolderAccessError
@@ -309,7 +311,8 @@ class ScanService:
             url_pindai, catatan_url = normalisasi_url_sumber(source.url)
             if catatan_url:
                 logger.info(
-                    f"[Scan] URL sumber '{source.name}' ({source.url}) dipindai sebagai {url_pindai}: {catatan_url}."
+                    f"[Scan] URL sumber #{source.id} ({url_untuk_log(source.url)}) dipindai sebagai "
+                    f"{url_untuk_log(url_pindai)}: {catatan_url}."
                 )
 
         # 4. Perlindungan SSRF sebelum sesi dibuat (hanya untuk URL situs web/OneDrive)
@@ -715,7 +718,10 @@ class ScanService:
                         kedalaman=kedalaman_pindai,
                     )
                     session.error_message = pesan_nol
-                    logger.warning(f"[Scan] Sesi #{session.id}: 0 kandidat dari {url_pindai}; errors={scan_res.errors}")
+                    logger.warning(
+                        f"[Scan] Sesi #{session.id}: 0 kandidat dari {url_untuk_log(url_pindai)}; "
+                        f"errors={[galat_untuk_log(g) for g in scan_res.errors or []]}"
+                    )
 
                 if source:
                     source.last_run_at = datetime.now(timezone.utc)

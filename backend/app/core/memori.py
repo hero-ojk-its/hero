@@ -4,7 +4,7 @@ Catatan pemakaian memori proses di log (awalan `[Memori]`) agar OOM bisa dilacak
 
 Hanya angka RSS dan nama kegiatan/ID yang dicatat: tanpa nama berkas, isi berkas, atau data pengguna.
 Tanpa paket tambahan: RSS dibaca dari /proc/self/statm dan puncaknya dari resource.getrusage (Linux).
-Di platform lain pencatatan dilewati diam-diam.
+Di platform lain pencatatan dilewati diam-diam. Level dan handler mengikuti logger `hero` (app/core/log_aplikasi.py).
 """
 import logging
 import os
@@ -13,19 +13,6 @@ from typing import Optional, Tuple
 logger = logging.getLogger("hero.memori")
 
 _MB = 1024 * 1024
-
-
-def _siapkan_logger() -> None:
-    """
-    Uvicorn tidak memasang handler pada root, sehingga level efektif logger "hero" adalah WARNING dan INFO tidak
-    pernah keluar. Logger ini diberi level INFO sendiri, dan handler stderr HANYA bila belum ada handler lain di
-    atasnya (agar tidak dobel bila logging aplikasi kelak dikonfigurasi). Level logger lain tidak diubah.
-    """
-    logger.setLevel(logging.INFO)
-    if not logger.hasHandlers():
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-        logger.addHandler(handler)
 
 
 def baca_rss_mb() -> Optional[Tuple[float, float]]:
@@ -48,7 +35,6 @@ def catat_memori(kegiatan: str) -> None:
         angka = baca_rss_mb()
         if angka is None:
             return
-        _siapkan_logger()
         logger.info("[Memori] %s selesai: rss=%.0f MB puncak=%.0f MB", kegiatan, angka[0], angka[1])
     except Exception:
         pass

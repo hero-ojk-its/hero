@@ -352,7 +352,7 @@ class OneDriveShareCrawler:
                     errors.append(f"Pemindaian OneDrive dihentikan: alamat tidak diizinkan ({be}).")
                     break
                 except Exception as sub_err:
-                    logger.debug(f"Gagal membaca subfolder di '{folder_path}': {sub_err}")
+                    logger.debug(f"Gagal membaca subfolder (kedalaman {cur_depth}): {type(sub_err).__name__}")
 
             if len(visited_folders) >= max_pages and queue:
                 truncated = True

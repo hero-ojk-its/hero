@@ -34,6 +34,7 @@ from app.crawlers.base import (
 )
 from app.crawlers.url_utils import (
     normalize_url,
+    url_untuk_log,
     is_pdf_link,
     guard_url,
     detect_captcha_or_waf,
@@ -293,7 +294,7 @@ class GenericHtmlCrawler:
                 if cl and cl.isdigit() and int(cl) > 0:
                     return int(cl), filename, "head", final_url
         except Exception as e:
-            logger.debug(f"HEAD request gagal untuk {url}: {e}")
+            logger.debug(f"HEAD request gagal untuk {url_untuk_log(url)}: {e}")
 
         # 2. Fallback GET dengan header Range: bytes=0-0 (streaming, tanpa download isi)
         try:
@@ -325,7 +326,7 @@ class GenericHtmlCrawler:
             else:
                 range_resp.close()
         except Exception as e:
-            logger.debug(f"Range request gagal untuk {url}: {e}")
+            logger.debug(f"Range request gagal untuk {url_untuk_log(url)}: {e}")
 
         return None, None, "unknown", final_url
 
@@ -422,7 +423,7 @@ class GenericHtmlCrawler:
                 page_body = resp.text
                 page_hash = hashlib.sha256(page_body.encode("utf-8")).hexdigest()
                 if page_hash in visited_page_hashes:
-                    logger.debug(f"Halaman duplikat/loop terdeteksi ({page_url}), mengabaikan tautan.")
+                    logger.debug(f"Halaman duplikat/loop terdeteksi ({url_untuk_log(page_url)}), mengabaikan tautan.")
                     continue
                 visited_page_hashes.add(page_hash)
 
@@ -528,7 +529,7 @@ class GenericHtmlCrawler:
                             source_path=cand.source_path,
                         )
                     except Exception as probe_err:
-                        logger.debug(f"Size probe gagal untuk {cand_url}: {probe_err}")
+                        logger.debug(f"Size probe gagal untuk {url_untuk_log(cand_url)}: {probe_err}")
                         continue
 
         duration_sec = round(time.time() - start_time, 2)
