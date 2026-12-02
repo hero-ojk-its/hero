@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { 
   getFolderOptions,
+  getScrapingSources,
   createScrapingSource,
   createScan,
   type ScanCreate,
@@ -27,19 +28,81 @@ import {
   startScanPull,
   getCategories,
   type FolderOptionItem,
+  type ScrapingSourceResponse,
   type CategoryDetailResponse,
   type ScanSessionResponse,
   type CandidateResponse,
   type RejectedSelection,
   type KlasifikasiAkses
 } from '../../lib/ingestApi';
+import { ApiError } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
 import { ErrorState } from '../../components/ErrorState';
 import CandidateTable from './components/CandidateTable';
 import NamingFormatPicker from './components/NamingFormatPicker';
 import PullResultSummary from './components/PullResultSummary';
 import JobHistory from './components/JobHistory';
-import { getStatusPindaiLabel, formatIngestApiError } from './labels';
+import { getStatusPindaiLabel, formatIngestApiError, KLASIFIKASI_AKSES_LABELS } from './labels';
+
+const MIN_ONEDRIVE_CRAWL_DEPTH = 1;
+const MAX_ONEDRIVE_CRAWL_DEPTH = 5;
+const DEFAULT_ONEDRIVE_CRAWL_DEPTH = 3;
+
+function clampCrawlDepth(depth: number): number {
+  if (!Number.isFinite(depth)) return DEFAULT_ONEDRIVE_CRAWL_DEPTH;
+  return Math.min(MAX_ONEDRIVE_CRAWL_DEPTH, Math.max(MIN_ONEDRIVE_CRAWL_DEPTH, Math.trunc(depth)));
+}
+
+function normalizeOneDriveUrlForMatch(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const normOrigin = `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}`;
+    const normPath = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${normOrigin}${normPath}${parsed.search}${parsed.hash}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
+function parseExistingSourceIdFromError(message: string): number | null {
+  const match = message.match(/\bID\s+(\d+)\b/i);
+  if (!match || !match[1]) return null;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function isAlreadyRegisteredUrlError(err: unknown, formattedMessage: string): boolean {
+  if (!(err instanceof ApiError) || err.status !== 400) return false;
+  return /sudah terdaftar|already registered|sudah digunakan/i.test(formattedMessage);
+}
+
+function matchExistingOneDriveSource(
+  sources: ScrapingSourceResponse[],
+  targetUrl: string,
+  hintedId: number | null
+): ScrapingSourceResponse | null {
+  const oneDriveSources = sources.filter((s) => s.source_type === 'onedrive_public');
+  if (hintedId !== null) {
+    const byId = oneDriveSources.find((s) => s.id === hintedId);
+    if (byId) return byId;
+  }
+
+  const trimmedTarget = targetUrl.trim();
+  const byExactUrl = oneDriveSources.find(
+    (s) => s.url.trim() === trimmedTarget || (s.address || '').trim() === trimmedTarget
+  );
+  if (byExactUrl) return byExactUrl;
+
+  const normalizedTarget = normalizeOneDriveUrlForMatch(trimmedTarget);
+  return (
+    oneDriveSources.find(
+      (s) =>
+        normalizeOneDriveUrlForMatch(s.url) === normalizedTarget ||
+        (s.address ? normalizeOneDriveUrlForMatch(s.address) === normalizedTarget : false)
+    ) || null
+  );
+}
 
 export default function RealSyncTab() {
   // Steps: 1 (Config) -> 2 (Scanning & Candidate Selection) -> 3 (Pulling) -> 4 (Result)
@@ -52,6 +115,15 @@ export default function RealSyncTab() {
   const [isLoadingFolders, setIsLoadingFolders] = useState<boolean>(true);
   const [foldersError, setFoldersError] = useState<string | null>(null);
 
+  // OneDrive inline form state (default crawl_depth=3, default classification='non_publik')
+  const [oneDriveName, setOneDriveName] = useState<string>('');
+  const [oneDriveUrl, setOneDriveUrl] = useState<string>('');
+  const [oneDriveCrawlDepth, setOneDriveCrawlDepth] = useState<number>(DEFAULT_ONEDRIVE_CRAWL_DEPTH);
+  const [oneDriveAccessClassification, setOneDriveAccessClassification] =
+    useState<KlasifikasiAkses>('non_publik');
+  const [activeOneDriveSource, setActiveOneDriveSource] = useState<ScrapingSourceResponse | null>(null);
+  const [oneDriveDuplicateNotice, setOneDriveDuplicateNotice] = useState<string | null>(null);
+
   // Configuration state
   const [accessClassification, setAccessClassification] = useState<KlasifikasiAkses>('publik');
   const [categories, setCategories] = useState<CategoryDetailResponse[]>([]);
@@ -61,13 +133,17 @@ export default function RealSyncTab() {
 
   // Scan Session state
   const [activeScanId, setActiveScanId] = useState<number | null>(null);
+  const [activeScanSourceType, setActiveScanSourceType] = useState<'folder' | 'onedrive'>('folder');
   const [manualScanSession, setManualScanSession] = useState<ScanSessionResponse | null>(null);
   const [lastScanParams, setLastScanParams] = useState<ScanCreate | null>(null);
   const [isScanInitiating, setIsScanInitiating] = useState<boolean>(false);
   const [isRetryingScan, setIsRetryingScan] = useState<boolean>(false);
+  const [isCancellingScan, setIsCancellingScan] = useState<boolean>(false);
   const [scanInitError, setScanInitError] = useState<string | null>(null);
   const [scanActionError, setScanActionError] = useState<string | null>(null);
   const isScanSubmittingRef = useRef<boolean>(false);
+  const isSelectionSubmittingRef = useRef<boolean>(false);
+  const isPullSubmittingRef = useRef<boolean>(false);
 
   // Candidate Table state (Step 2)
   const [candidates, setCandidates] = useState<CandidateResponse[]>([]);
@@ -79,12 +155,15 @@ export default function RealSyncTab() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [isLoadingCandidates, setIsLoadingCandidates] = useState<boolean>(false);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
   const [isUpdatingSelection, setIsUpdatingSelection] = useState<boolean>(false);
   const [rejectedSelections, setRejectedSelections] = useState<RejectedSelection[]>([]);
 
   // Pulling execution state (Step 3)
   const [isPullInitiating, setIsPullInitiating] = useState<boolean>(false);
   const [isPullRunning, setIsPullRunning] = useState<boolean>(false);
+  const [pullStatusMessage, setPullStatusMessage] = useState<string | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
 
   // --------------------------------------------------------------------------
@@ -210,10 +289,25 @@ export default function RealSyncTab() {
       if (data.status === 'selesai') {
         setIsPullRunning(false);
         // Load all final candidates with pull outcome
-        getScanCandidates(data.id, { limit: 100 }).then((res) => {
-          setCandidates(res.items || []);
-          setStep(4);
-        });
+        getScanCandidates(data.id, { selected: true, limit: 200 })
+          .then((res) => {
+            if (res.items && res.items.length > 0) {
+              setCandidates(res.items);
+            }
+            setStep(4);
+          })
+          .catch((err) => {
+            console.warn('Gagal memuat rincian hasil penarikan:', err);
+            setStep(4);
+          });
+      } else if (data.status === 'gagal' || data.status === 'dibatalkan') {
+        setIsPullRunning(false);
+        setPullError(
+          data.error_message ||
+            (data.status === 'dibatalkan'
+              ? 'Penarikan dokumen dibatalkan sebelum selesai.'
+              : 'Penarikan dokumen gagal atau dibatalkan sebelum selesai.')
+        );
       }
     },
     onError: (err) => {
@@ -235,9 +329,23 @@ export default function RealSyncTab() {
   // --------------------------------------------------------------------------
   // 4. Load Candidates when scan session is ready
   // --------------------------------------------------------------------------
+  const resetScanSessionState = useCallback(() => {
+    setManualScanSession(null);
+    setCandidates([]);
+    setCandidateTotal(0);
+    setCandidateSkip(0);
+    setCandidateError(null);
+    setSelectionError(null);
+    setRejectedSelections([]);
+    setPullError(null);
+    setPullStatusMessage(null);
+    setIsPullRunning(false);
+  }, []);
+
   const loadCandidates = useCallback(async () => {
     if (!activeScanId) return;
     setIsLoadingCandidates(true);
+    setCandidateError(null);
     try {
       const res = await getScanCandidates(activeScanId, {
         skip: candidateSkip,
@@ -248,8 +356,13 @@ export default function RealSyncTab() {
       });
       setCandidates(res.items || []);
       setCandidateTotal(res.total || 0);
-    } catch (err) {
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
       console.warn('Gagal memuat kandidat:', err);
+      setCandidateError(
+        formatIngestApiError(err, 'Gagal memuat daftar kandidat dari peladen.')
+      );
     } finally {
       setIsLoadingCandidates(false);
     }
@@ -260,87 +373,239 @@ export default function RealSyncTab() {
     const status = scanSession?.status;
     if (status !== 'siap_dipilih' && status !== 'selesai' && status !== 'dibatalkan') return;
 
+    const controller = new AbortController();
     let mounted = true;
-    getScanCandidates(activeScanId, {
-      skip: candidateSkip,
-      limit: candidateLimit,
-      match_status: matchTab === 'all' ? undefined : matchTab,
-      doc_kind: docKindFilter === 'all' ? undefined : docKindFilter,
-      q: debouncedSearch.trim() || undefined,
-    })
+    void Promise.resolve().then(() => {
+      if (!mounted) return;
+      setIsLoadingCandidates(true);
+      setCandidateError(null);
+    });
+
+    getScanCandidates(
+      activeScanId,
+      {
+        skip: candidateSkip,
+        limit: candidateLimit,
+        match_status: matchTab === 'all' ? undefined : matchTab,
+        doc_kind: docKindFilter === 'all' ? undefined : docKindFilter,
+        q: debouncedSearch.trim() || undefined,
+      },
+      controller.signal
+    )
       .then((res) => {
         if (!mounted) return;
         setCandidates(res.items || []);
         setCandidateTotal(res.total || 0);
         setIsLoadingCandidates(false);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (!mounted) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (err instanceof Error && err.name === 'AbortError') return;
         console.warn('Gagal memuat kandidat:', err);
+        setCandidateError(
+          formatIngestApiError(err, 'Gagal memuat daftar kandidat dari peladen.')
+        );
         setIsLoadingCandidates(false);
       });
 
     return () => {
       mounted = false;
+      controller.abort();
     };
   }, [activeScanId, step, scanSession?.status, candidateSkip, candidateLimit, matchTab, docKindFilter, debouncedSearch]);
 
   // --------------------------------------------------------------------------
   // Start Scan Flow (Step 1 -> 2)
   // --------------------------------------------------------------------------
+  const resolveOneDriveSource = async (
+    name: string,
+    url: string,
+    depth: number
+  ): Promise<ScrapingSourceResponse | null> => {
+    const normalizedInput = normalizeOneDriveUrlForMatch(url);
+
+    // Jika URL sama dengan sumber OneDrive yang baru dicocokkan sebelumnya, segarkan dari backend
+    if (
+      activeOneDriveSource &&
+      normalizeOneDriveUrlForMatch(activeOneDriveSource.url) === normalizedInput
+    ) {
+      const oneDriveList = await getScrapingSources({ source_type: 'onedrive_public' });
+      const refreshed = matchExistingOneDriveSource(
+        oneDriveList,
+        url,
+        activeOneDriveSource.id
+      );
+      if (refreshed) {
+        setActiveOneDriveSource(refreshed);
+        if (!refreshed.is_active) {
+          setScanInitError(
+            `Sumber OneDrive terdaftar "${refreshed.name}" (ID #${refreshed.id}) sedang berstatus nonaktif. Aktifkan sumber tersebut terlebih dahulu di tab Scraping URL sebelum memindai.`
+          );
+          return null;
+        }
+        return refreshed;
+      }
+    }
+
+    try {
+      const created = await createScrapingSource({
+        name,
+        url,
+        source_type: 'onedrive_public',
+        crawl_depth: depth,
+        recursive: true,
+        default_access_classification: oneDriveAccessClassification,
+        default_document_role: 'corpus_eksisting',
+        default_naming_format: namingFormat.length > 0 ? namingFormat : undefined,
+        default_naming_separator: namingSeparator || ' ',
+        is_active: true,
+      });
+      setActiveOneDriveSource(created);
+      return created;
+    } catch (err: unknown) {
+      const backendMsg = formatIngestApiError(
+        err,
+        'Gagal mendaftarkan sumber OneDrive.'
+      );
+
+      if (!isAlreadyRegisteredUrlError(err, backendMsg)) {
+        setScanInitError(backendMsg);
+        return null;
+      }
+
+      // HTTP 400 URL sudah terdaftar: ambil daftar sumber OneDrive dan cocokkan sumber yang tepat
+      const existingSources = await getScrapingSources({ source_type: 'onedrive_public' });
+      const hintedId = parseExistingSourceIdFromError(backendMsg);
+      const matched = matchExistingOneDriveSource(existingSources, url, hintedId);
+
+      if (!matched) {
+        setScanInitError(
+          `${backendMsg} Sumber OneDrive Publik yang cocok tidak ditemukan di daftar sumber terdaftar.`
+        );
+        return null;
+      }
+
+      setActiveOneDriveSource(matched);
+      setOneDriveDuplicateNotice(
+        `URL ini sudah terdaftar pada sumber "${matched.name}" (ID #${matched.id}). Sistem menggunakan sumber yang sudah tersedia tanpa membuat duplikasi.`
+      );
+
+      if (!matched.is_active) {
+        setScanInitError(
+          `Sumber OneDrive terdaftar "${matched.name}" (ID #${matched.id}) sedang berstatus nonaktif sehingga tidak dapat dipindai. Aktifkan sumber tersebut terlebih dahulu di tab Scraping URL.`
+        );
+        return null;
+      }
+
+      return matched;
+    }
+  };
+
   const handleStartScan = async () => {
-    if (!selectedFolder) {
-      setScanInitError('Pilih salah satu folder lokal terlebih dahulu.');
+    if (isScanSubmittingRef.current || isScanInitiating || isRetryingScan) return;
+
+    setScanInitError(null);
+    setScanActionError(null);
+    setOneDriveDuplicateNotice(null);
+
+    if (sourceType === 'folder') {
+      if (!selectedFolder) {
+        setScanInitError('Pilih salah satu folder lokal terlebih dahulu.');
+        return;
+      }
+
+      isScanSubmittingRef.current = true;
+      setIsScanInitiating(true);
+      setRejectedSelections([]);
+
+      try {
+        let sourceId = selectedFolder.already_registered_source_id;
+
+        // US-16 / TC-05: Bila folder belum terdaftar, buat sumber scraping bertipe folder_lokal
+        if (!sourceId) {
+          const newSource = await createScrapingSource({
+            name: selectedFolder.name,
+            url: selectedFolder.path,
+            source_type: 'folder_lokal',
+            default_access_classification: accessClassification,
+            default_document_role: 'corpus_eksisting',
+            recursive: true,
+            is_active: true,
+            default_naming_format: namingFormat.length > 0 ? namingFormat : undefined,
+            default_naming_separator: namingSeparator || ' ',
+          });
+          sourceId = newSource.id;
+          setSelectedFolder({
+            ...selectedFolder,
+            already_registered_source_id: sourceId,
+          });
+        }
+
+        const scanPayload: ScanCreate = {
+          source_id: sourceId,
+        };
+        const res = await createScan(scanPayload);
+
+        setActiveScanSourceType('folder');
+        setDocKindFilter('utama');
+        setLastScanParams(scanPayload);
+        resetScanSessionState();
+        setActiveScanId(res.scan_id);
+        setStep(2);
+      } catch (err: unknown) {
+        setScanInitError(
+          formatIngestApiError(err, 'Gagal memulai pemindaian folder lokal.')
+        );
+      } finally {
+        isScanSubmittingRef.current = false;
+        setIsScanInitiating(false);
+      }
       return;
     }
-    if (isScanSubmittingRef.current || isScanInitiating || isRetryingScan) return;
+
+    // OneDrive Public Flow
+    const trimmedName = oneDriveName.trim();
+    const trimmedUrl = oneDriveUrl.trim();
+    if (!trimmedName) {
+      setScanInitError('Nama sumber OneDrive wajib diisi.');
+      return;
+    }
+    if (!trimmedUrl) {
+      setScanInitError('URL OneDrive wajib diisi.');
+      return;
+    }
+
+    const validDepth = clampCrawlDepth(oneDriveCrawlDepth);
+    if (validDepth !== oneDriveCrawlDepth) {
+      setOneDriveCrawlDepth(validDepth);
+    }
 
     isScanSubmittingRef.current = true;
     setIsScanInitiating(true);
-    setScanInitError(null);
-    setScanActionError(null);
     setRejectedSelections([]);
 
     try {
-      let sourceId = selectedFolder.already_registered_source_id;
-
-      // US-16 / TC-05: Bila folder belum terdaftar, buat sumber scraping bertipe folder_lokal
-      if (!sourceId) {
-        const newSource = await createScrapingSource({
-          name: selectedFolder.name,
-          url: selectedFolder.path,
-          source_type: 'folder_lokal',
-          default_access_classification: accessClassification,
-          default_document_role: 'corpus_eksisting',
-          recursive: true,
-          is_active: true,
-          default_naming_format: namingFormat.length > 0 ? namingFormat : undefined,
-          default_naming_separator: namingSeparator || ' ',
-        });
-        sourceId = newSource.id;
-        setSelectedFolder({
-          ...selectedFolder,
-          already_registered_source_id: sourceId,
-        });
+      const targetSource = await resolveOneDriveSource(trimmedName, trimmedUrl, validDepth);
+      if (!targetSource) {
+        return;
       }
 
       const scanPayload: ScanCreate = {
-        source_id: sourceId,
+        source_id: targetSource.id,
+        crawl_depth: validDepth,
       };
-      // Buat sesi pemindaian baru
       const res = await createScan(scanPayload);
 
+      setActiveScanSourceType('onedrive');
+      setDocKindFilter('all');
       setLastScanParams(scanPayload);
-      setManualScanSession(null);
-      setCandidates([]);
-      setCandidateTotal(0);
-      setCandidateSkip(0);
-      setPullError(null);
+      resetScanSessionState();
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
       setScanInitError(
-        formatIngestApiError(err, 'Gagal memulai pemindaian folder lokal.')
+        formatIngestApiError(err, 'Gagal memulai pemindaian sumber OneDrive.')
       );
     } finally {
       isScanSubmittingRef.current = false;
@@ -348,29 +613,48 @@ export default function RealSyncTab() {
     }
   };
 
-  // Retry Failed/Cancelled Scan using same folder source
+  // Retry Failed/Cancelled/Zero-Candidate Scan using same source & parameters
   const handleRetryScan = async () => {
     if (isScanSubmittingRef.current || isRetryingScan || isScanInitiating) return;
 
     const recoveredSourceId =
       scanSession?.source_id ??
       lastScanParams?.source_id ??
-      selectedFolder?.already_registered_source_id ??
+      (activeScanSourceType === 'onedrive'
+        ? activeOneDriveSource?.id
+        : selectedFolder?.already_registered_source_id) ??
       null;
 
     if (!recoveredSourceId) {
       setScanActionError(
-        'Informasi sumber folder sebelumnya tidak tersedia. Silakan kembali ke konfigurasi untuk memilih folder.'
+        'Informasi sumber sebelumnya tidak tersedia. Silakan kembali ke konfigurasi untuk memilih sumber.'
       );
       return;
     }
 
-    const retryPayload: ScanCreate = {
-      source_id: recoveredSourceId,
-      ...(scanSession?.crawler_adapter ?? lastScanParams?.crawler_adapter
-        ? { crawler_adapter: scanSession?.crawler_adapter ?? lastScanParams?.crawler_adapter }
-        : {}),
-    };
+    const isOneDriveSession =
+      activeScanSourceType === 'onedrive' ||
+      typeof lastScanParams?.crawl_depth === 'number' ||
+      (activeOneDriveSource !== null && activeOneDriveSource.id === recoveredSourceId);
+
+    const adapter =
+      scanSession?.crawler_adapter ?? lastScanParams?.crawler_adapter ?? undefined;
+
+    let retryPayload: ScanCreate;
+    if (isOneDriveSession) {
+      const rawDepth =
+        scanSession?.crawl_depth ?? lastScanParams?.crawl_depth ?? oneDriveCrawlDepth;
+      retryPayload = {
+        source_id: recoveredSourceId,
+        crawl_depth: clampCrawlDepth(rawDepth),
+        ...(adapter ? { crawler_adapter: adapter } : {}),
+      };
+    } else {
+      retryPayload = {
+        source_id: recoveredSourceId,
+        ...(adapter ? { crawler_adapter: adapter } : {}),
+      };
+    }
 
     isScanSubmittingRef.current = true;
     setIsRetryingScan(true);
@@ -380,19 +664,16 @@ export default function RealSyncTab() {
       const res = await createScan(retryPayload);
 
       setLastScanParams(retryPayload);
-      setManualScanSession(null);
-      setCandidates([]);
-      setCandidateTotal(0);
-      setCandidateSkip(0);
-      setRejectedSelections([]);
-      setPullError(null);
+      resetScanSessionState();
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
       setScanActionError(
         formatIngestApiError(
           err,
-          'Gagal memindai ulang folder lokal. Silakan coba kembali atau kembali ke konfigurasi.'
+          isOneDriveSession
+            ? 'Gagal memindai ulang sumber OneDrive. Silakan coba kembali atau kembali ke konfigurasi.'
+            : 'Gagal memindai ulang folder lokal. Silakan coba kembali atau kembali ke konfigurasi.'
         )
       );
     } finally {
@@ -402,96 +683,102 @@ export default function RealSyncTab() {
   };
 
   const handleCancelScan = async () => {
-    if (!activeScanId) return;
+    if (!activeScanId || isCancellingScan) return;
+    setIsCancellingScan(true);
+    setScanActionError(null);
     try {
       const res = await cancelScan(activeScanId);
       setScanSession(res);
-    } catch (err) {
-      console.error('Gagal membatalkan pemindaian:', err);
+    } catch (err: unknown) {
+      setScanActionError(
+        formatIngestApiError(err, 'Gagal membatalkan pemindaian. Silakan coba kembali.')
+      );
+    } finally {
+      setIsCancellingScan(false);
     }
   };
 
   // --------------------------------------------------------------------------
   // Candidate Selection Handlers (Step 2)
   // --------------------------------------------------------------------------
+  const applySelectionSummary = useCallback((summary: ScanSessionResponse['candidates_summary']) => {
+    setManualScanSession((prev) => (prev ? { ...prev, candidates_summary: summary } : prev));
+  }, []);
+
   const handleToggleCandidate = async (cand: CandidateResponse) => {
-    if (!activeScanId) return;
+    if (!activeScanId || isSelectionSubmittingRef.current) return;
+    isSelectionSubmittingRef.current = true;
     setIsUpdatingSelection(true);
+    setSelectionError(null);
     try {
+      const nextSelected = !cand.selected;
       const res = await updateScanSelection(activeScanId, {
         action: 'set',
         candidate_ids: [cand.id],
-        selected: !cand.selected,
+        selected: nextSelected,
       });
 
-      setCandidates((prev) =>
-        prev.map((c) => (c.id === cand.id ? { ...c, selected: !cand.selected } : c))
+      const rejectedSet = new Set((res.rejected_ids || []).map((r) => r.id));
+      if (!rejectedSet.has(cand.id)) {
+        setCandidates((prev) =>
+          prev.map((c) => (c.id === cand.id ? { ...c, selected: nextSelected } : c))
+        );
+      }
+
+      applySelectionSummary(res.summary);
+      setRejectedSelections(res.rejected_ids || []);
+    } catch (err: unknown) {
+      setSelectionError(
+        formatIngestApiError(err, 'Gagal memperbarui pilihan kandidat. Silakan coba kembali.')
       );
-
-      if (scanSession) {
-        setScanSession({
-          ...scanSession,
-          candidates_summary: res.summary,
-        });
-      }
-
-      if (res.rejected_ids && res.rejected_ids.length > 0) {
-        setRejectedSelections(res.rejected_ids);
-      }
-    } catch (err) {
-      console.error('Gagal memperbarui centang kandidat:', err);
     } finally {
+      isSelectionSubmittingRef.current = false;
       setIsUpdatingSelection(false);
     }
   };
 
   const handleSelectAllNew = async () => {
-    if (!activeScanId) return;
+    if (!activeScanId || isSelectionSubmittingRef.current) return;
+    isSelectionSubmittingRef.current = true;
     setIsUpdatingSelection(true);
+    setSelectionError(null);
     try {
       const res = await updateScanSelection(activeScanId, {
         action: 'select_all_new',
       });
 
       await loadCandidates();
-
-      if (scanSession) {
-        setScanSession({
-          ...scanSession,
-          candidates_summary: res.summary,
-        });
-      }
-
-      if (res.rejected_ids && res.rejected_ids.length > 0) {
-        setRejectedSelections(res.rejected_ids);
-      }
-    } catch (err) {
-      console.error('Gagal memilih semua baru:', err);
+      applySelectionSummary(res.summary);
+      setRejectedSelections(res.rejected_ids || []);
+    } catch (err: unknown) {
+      setSelectionError(
+        formatIngestApiError(err, 'Gagal memilih seluruh kandidat baru. Silakan coba kembali.')
+      );
     } finally {
+      isSelectionSubmittingRef.current = false;
       setIsUpdatingSelection(false);
     }
   };
 
   const handleSelectNone = async () => {
-    if (!activeScanId) return;
+    if (!activeScanId || isSelectionSubmittingRef.current) return;
+    isSelectionSubmittingRef.current = true;
     setIsUpdatingSelection(true);
+    setSelectionError(null);
     try {
       const res = await updateScanSelection(activeScanId, {
         action: 'select_none',
       });
 
       await loadCandidates();
-
-      if (scanSession) {
-        setScanSession({
-          ...scanSession,
-          candidates_summary: res.summary,
-        });
-      }
+      applySelectionSummary(res.summary);
       setRejectedSelections([]);
-    } catch (err) {
-      console.error('Gagal menghapus centang:', err);
+    } catch (err: unknown) {
+      setSelectionError(
+        formatIngestApiError(err, 'Gagal menghapus pilihan kandidat. Silakan coba kembali.')
+      );
     } finally {
+      isSelectionSubmittingRef.current = false;
       setIsUpdatingSelection(false);
     }
   };
@@ -500,19 +787,26 @@ export default function RealSyncTab() {
   // Start Pull Flow (Step 2 -> 3 -> 4)
   // --------------------------------------------------------------------------
   const handleProceedToPull = () => {
+    setPullError(null);
+    setPullStatusMessage(null);
     setStep(3);
   };
 
   const handleExecutePull = async () => {
-    if (!activeScanId) return;
+    if (!activeScanId || isPullSubmittingRef.current || isPullInitiating || isPullRunning) {
+      return;
+    }
+
+    isPullSubmittingRef.current = true;
     setIsPullInitiating(true);
     setPullError(null);
+    setPullStatusMessage(null);
 
     try {
-      await startScanPull(
+      const res = await startScanPull(
         activeScanId,
         {
-          destination: 'knowledge_base', // Folder lokal hanya boleh masuk Knowledge Base (G05)
+          destination: 'knowledge_base', // Sinkronisasi langsung masuk Knowledge Base
           category_id: selectedCategoryId || null,
           naming_format: namingFormat.length > 0 ? namingFormat : null,
           naming_separator: namingSeparator || ' ',
@@ -520,51 +814,130 @@ export default function RealSyncTab() {
         false // asynchronous (wait=false)
       );
 
-      setIsPullRunning(true);
+      if ('status' in res && res.status === 'selesai') {
+        setManualScanSession(res as ScanSessionResponse);
+        const pulledRes = await getScanCandidates(activeScanId, { selected: true, limit: 200 });
+        if (pulledRes.items && pulledRes.items.length > 0) {
+          setCandidates(pulledRes.items);
+        }
+        setStep(4);
+      } else {
+        if ('message' in res && typeof res.message === 'string') {
+          setPullStatusMessage(res.message);
+        }
+        setIsPullRunning(true);
+      }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setPullError(msg || 'Gagal memulai penarikan dokumen ke Knowledge Base');
+      setPullError(
+        formatIngestApiError(err, 'Gagal memulai penarikan dokumen ke Knowledge Base.')
+      );
     } finally {
+      isPullSubmittingRef.current = false;
       setIsPullInitiating(false);
     }
   };
 
   // Reset to Step 1
-  const handleResetFlow = () => {
+  const handleResetFlow = (overrideOneDriveDepth?: number) => {
+    if (typeof overrideOneDriveDepth === 'number') {
+      setSourceType('onedrive');
+      setOneDriveCrawlDepth(clampCrawlDepth(overrideOneDriveDepth));
+    }
     setStep(1);
     setActiveScanId(null);
-    setManualScanSession(null);
     setLastScanParams(null);
     setIsRetryingScan(false);
+    setIsCancellingScan(false);
+    setScanInitError(null);
     setScanActionError(null);
-    setCandidates([]);
-    setCandidateTotal(0);
-    setCandidateSkip(0);
-    setRejectedSelections([]);
-    setPullError(null);
-    setIsPullRunning(false);
+    resetScanSessionState();
     isScanSubmittingRef.current = false;
-    refetchFolderOptions();
+    isSelectionSubmittingRef.current = false;
+    isPullSubmittingRef.current = false;
+    if (sourceType === 'folder' && typeof overrideOneDriveDepth !== 'number') {
+      refetchFolderOptions();
+    }
   };
 
   // --------------------------------------------------------------------------
   // RENDER STEP 1: Konfigurasi Parameter Sinkronisasi
   // --------------------------------------------------------------------------
   if (step === 1) {
+    const activeClassificationValue =
+      sourceType === 'onedrive' ? oneDriveAccessClassification : accessClassification;
+    const isOneDriveFormReady =
+      oneDriveName.trim().length > 0 && oneDriveUrl.trim().length > 0;
+    const isStartDisabled =
+      isScanInitiating ||
+      isRetryingScan ||
+      (sourceType === 'folder' ? !selectedFolder : !isOneDriveFormReady);
+
     return (
       <div className="space-y-6">
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="mb-6">
-            <h3 className="text-lg font-bold text-gray-900">Parameter Sinkronisasi Folder Lokal</h3>
+            <h3 className="text-lg font-bold text-gray-900">
+              {sourceType === 'onedrive'
+                ? 'Parameter Sinkronisasi OneDrive Publik'
+                : 'Parameter Sinkronisasi Folder Lokal'}
+            </h3>
             <p className="text-gray-600 text-sm mt-1">
-              Pilih folder lokal yang terpasang di direktori server untuk memindai berkas regulasi PDF.
+              {sourceType === 'onedrive'
+                ? 'Daftarkan tautan berbagi folder publik OneDrive atau SharePoint untuk memindai dan menarik regulasi PDF.'
+                : 'Pilih folder lokal yang terpasang di direktori server untuk memindai berkas regulasi PDF.'}
             </p>
           </div>
 
+          {oneDriveDuplicateNotice && sourceType === 'onedrive' && (
+            <div
+              role="status"
+              className="mb-5 p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-start justify-between gap-2 text-xs text-blue-900"
+            >
+              <div className="flex items-start gap-2">
+                <Info size={16} className="text-blue-600 shrink-0 mt-0.5" />
+                <span>{oneDriveDuplicateNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOneDriveDuplicateNotice(null)}
+                aria-label="Tutup informasi sumber terdaftar"
+                className="p-0.5 text-blue-600 hover:text-blue-800 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {scanInitError && (
-            <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700">
-              <AlertCircle size={16} className="text-red-600 mr-2 shrink-0 mt-0.5" />
-              <span>{scanInitError}</span>
+            <div
+              role="alert"
+              className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start justify-between gap-2 text-xs text-red-700"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="block">{scanInitError}</span>
+                  {sourceType === 'onedrive' &&
+                    activeOneDriveSource &&
+                    !activeOneDriveSource.is_active && (
+                      <Link
+                        to="/ingest?tab=scraping"
+                        className="inline-flex items-center mt-1.5 font-semibold text-red-800 underline hover:text-red-950"
+                      >
+                        Kelola Status Sumber di Tab Scraping URL
+                        <ArrowRight size={12} className="ml-1" />
+                      </Link>
+                    )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanInitError(null)}
+                aria-label="Tutup pesan galat konfigurasi"
+                className="p-0.5 text-red-500 hover:text-red-700 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
             </div>
           )}
 
@@ -576,76 +949,86 @@ export default function RealSyncTab() {
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Card 1: Folder Lokal */}
-                <div 
-                  className={`border-2 rounded-xl p-4 cursor-pointer flex items-start transition-all ${
-                    sourceType === 'folder' 
-                      ? 'bg-[#FDF2F2] border-[#B91C1C] shadow-sm' 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSourceType('folder');
+                    setScanInitError(null);
+                  }}
+                  className={`border-2 rounded-xl p-4 cursor-pointer flex items-start text-left transition-all ${
+                    sourceType === 'folder'
+                      ? 'bg-[#FDF2F2] border-[#B91C1C] shadow-sm'
                       : 'bg-white border-gray-200 hover:border-gray-300'
                   }`}
-                  onClick={() => setSourceType('folder')}
                 >
                   <div className="mr-3.5 mt-0.5">
-                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                      sourceType === 'folder' ? 'border-[#B91C1C] bg-[#B91C1C]' : 'border-gray-300'
-                    }`}>
-                      {sourceType === 'folder' && <div className="w-1.5 h-1.5 bg-white rounded-full"></div>}
+                    <div
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                        sourceType === 'folder'
+                          ? 'border-[#B91C1C] bg-[#B91C1C]'
+                          : 'border-gray-300'
+                      }`}
+                    >
+                      {sourceType === 'folder' && (
+                        <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
+                      )}
                     </div>
                   </div>
-                  <FolderOpen size={24} className={`mr-3 mt-0.5 shrink-0 ${sourceType === 'folder' ? 'text-[#B91C1C]' : 'text-gray-500'}`} />
+                  <FolderOpen
+                    size={24}
+                    className={`mr-3 mt-0.5 shrink-0 ${
+                      sourceType === 'folder' ? 'text-[#B91C1C]' : 'text-gray-500'
+                    }`}
+                  />
                   <div className="flex-1">
                     <div className="font-bold text-sm text-gray-900">Folder Lokal</div>
                     <div className="text-xs text-gray-500 mt-0.5">Penyimpanan Direktori Server</div>
                   </div>
-                </div>
-                
+                </button>
+
                 {/* Card 2: OneDrive */}
-                <div 
-                  className={`border-2 rounded-xl p-4 cursor-pointer flex items-start transition-all ${
-                    sourceType === 'onedrive' 
-                      ? 'bg-amber-50/70 border-amber-500 shadow-sm' 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSourceType('onedrive');
+                    setScanInitError(null);
+                  }}
+                  className={`border-2 rounded-xl p-4 cursor-pointer flex items-start text-left transition-all ${
+                    sourceType === 'onedrive'
+                      ? 'bg-[#FDF2F2] border-[#B91C1C] shadow-sm'
                       : 'bg-white border-gray-200 hover:border-gray-300'
                   }`}
-                  onClick={() => setSourceType('onedrive')}
                 >
                   <div className="mr-3.5 mt-0.5">
-                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                      sourceType === 'onedrive' ? 'border-amber-600 bg-amber-600' : 'border-gray-300'
-                    }`}>
-                      {sourceType === 'onedrive' && <div className="w-1.5 h-1.5 bg-white rounded-full"></div>}
+                    <div
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                        sourceType === 'onedrive'
+                          ? 'border-[#B91C1C] bg-[#B91C1C]'
+                          : 'border-gray-300'
+                      }`}
+                    >
+                      {sourceType === 'onedrive' && (
+                        <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
+                      )}
                     </div>
                   </div>
-                  <Cloud size={24} className={`mr-3 mt-0.5 shrink-0 ${sourceType === 'onedrive' ? 'text-amber-700' : 'text-gray-400'}`} />
+                  <Cloud
+                    size={24}
+                    className={`mr-3 mt-0.5 shrink-0 ${
+                      sourceType === 'onedrive' ? 'text-[#B91C1C]' : 'text-gray-500'
+                    }`}
+                  />
                   <div className="flex-1">
-                    <span className="font-bold text-sm text-gray-800">OneDrive</span>
-                    <div className="text-xs text-gray-500 mt-0.5">Cloud Storage (DPEA)</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Petunjuk OneDrive sesuai G1.4 */}
-              {sourceType === 'onedrive' && (
-                <div className="mt-4 p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in duration-200">
-                  <div className="flex items-start space-x-2.5">
-                    <Info size={18} className="text-amber-700 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-amber-950 text-sm">Petunjuk Sinkronisasi OneDrive</p>
-                      <p className="text-amber-800 mt-0.5">
-                        Untuk OneDrive, gunakan tab <strong className="font-semibold underline">Scraping URL</strong> dan pilih sumber OneDrive.
-                      </p>
+                    <span className="font-bold text-sm text-gray-900">OneDrive</span>
+                    <div className="text-xs text-gray-500 mt-0.5">
+                      Tautan Berbagi Publik (OneDrive / SharePoint)
                     </div>
                   </div>
-                  <Link 
-                    to="/ingest?tab=scraping" 
-                    className="shrink-0 px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-lg text-xs flex items-center transition-colors shadow-sm"
-                  >
-                    Buka Scraping URL
-                    <ArrowRight size={14} className="ml-1.5" />
-                  </Link>
-                </div>
-              )}
+                </button>
+              </div>
             </div>
 
-            {/* DAFTAR FOLDER LOKAL (G01 / TC-05) */}
+            {/* BAGIAN KHUSUS FOLDER LOKAL (G01 / TC-05) */}
             {sourceType === 'folder' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -738,33 +1121,149 @@ export default function RealSyncTab() {
                     })}
                   </div>
                 )}
+              </div>
+            )}
 
-                {/* KLASIFIKASI AKSES & KATEGORI TARGET */}
+            {/* FORM REGISTRASI URL ONEDRIVE LANGSUNG */}
+            {sourceType === 'onedrive' && (
+              <div className="space-y-4 pt-2 border-t border-gray-100 animate-in fade-in duration-200">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div>
+                    <label
+                      htmlFor="onedrive-source-name"
+                      className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider"
+                    >
+                      Nama Sumber OneDrive <span className="text-red-600">*</span>
+                    </label>
+                    <input
+                      id="onedrive-source-name"
+                      type="text"
+                      value={oneDriveName}
+                      onChange={(e) => {
+                        setOneDriveName(e.target.value);
+                        if (scanInitError) setScanInitError(null);
+                      }}
+                      placeholder="Contoh: OneDrive Regulasi Internal DPEA"
+                      className="block w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">
+                      Nama identifikasi folder OneDrive yang akan disimpan ke daftar sumber.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="onedrive-crawl-depth"
+                      className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider"
+                    >
+                      Kedalaman Crawling Subfolder
+                    </label>
+                    <select
+                      id="onedrive-crawl-depth"
+                      value={oneDriveCrawlDepth}
+                      onChange={(e) =>
+                        setOneDriveCrawlDepth(clampCrawlDepth(Number(e.target.value)))
+                      }
+                      className="block w-full py-2.5 px-3 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+                    >
+                      <option value={1}>1 Level (Folder Utama Saja)</option>
+                      <option value={2}>2 Level (Termasuk Subfolder Tingkat 1)</option>
+                      <option value={3}>3 Level (Default / Disarankan)</option>
+                      <option value={4}>4 Level (Penelusuran Mendalam)</option>
+                      <option value={5}>5 Level (Maksimal)</option>
+                    </select>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Rentang 1–5 level (default 3). Naikkan jika berkas berada di subfolder lebih dalam.
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+                    <label
+                      htmlFor="onedrive-source-url"
+                      className="block text-xs font-bold text-gray-900 uppercase tracking-wider"
+                    >
+                      URL Berbagi OneDrive / SharePoint <span className="text-red-600">*</span>
+                    </label>
+                    <span className="text-xs text-gray-400">
+                      Domain didukung: onedrive.live.com, 1drv.ms, *.sharepoint.com
+                    </span>
+                  </div>
+                  <input
+                    id="onedrive-source-url"
+                    type="text"
+                    value={oneDriveUrl}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setOneDriveUrl(nextVal);
+                      if (
+                        activeOneDriveSource &&
+                        normalizeOneDriveUrlForMatch(activeOneDriveSource.url) !==
+                          normalizeOneDriveUrlForMatch(nextVal)
+                      ) {
+                        setActiveOneDriveSource(null);
+                      }
+                      if (oneDriveDuplicateNotice) setOneDriveDuplicateNotice(null);
+                      if (scanInitError) setScanInitError(null);
+                    }}
+                    placeholder="https://oneojk-my.sharepoint.com/:f:/g/personal/..."
+                    className="block w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+                  />
+                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                    Pastikan tautan menggunakan <span className="font-mono text-gray-700">https://</span> dan dibagikan untuk{' '}
+                    <span className="font-semibold text-gray-700">&quot;Siapa pun yang memiliki tautan&quot;</span>.
+                    Jika URL sudah terdaftar sebelumnya, sistem otomatis memakai sumber yang tersedia.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* KONFIGURASI BERSAMA (Klasifikasi, Kategori Target, Penamaan Standar) */}
+            {(sourceType === 'onedrive' || sourceType === 'folder') && (
+              <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-4 border-t border-gray-100">
                   {/* Klasifikasi Akses */}
                   <div>
-                    <label className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider">
+                    <label
+                      htmlFor="sync-access-classification"
+                      className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider"
+                    >
                       Klasifikasi Akses Dokumen <span className="text-red-600">*</span>
                     </label>
                     <select
-                      value={accessClassification}
-                      onChange={(e) => setAccessClassification(e.target.value as KlasifikasiAkses)}
+                      id="sync-access-classification"
+                      value={activeClassificationValue}
+                      onChange={(e) => {
+                        const val = e.target.value as KlasifikasiAkses;
+                        if (sourceType === 'onedrive') {
+                          setOneDriveAccessClassification(val);
+                        } else {
+                          setAccessClassification(val);
+                        }
+                      }}
                       className="block w-full py-2.5 px-3 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
                     >
-                      <option value="publik">Publik (Dapat Diakses Terbuka)</option>
                       <option value="non_publik">Non-Publik (Internal Terbatas)</option>
+                      <option value="publik">Publik (Dapat Diakses Terbuka)</option>
                     </select>
                     <p className="text-xs text-gray-500 mt-1 italic">
-                      Dokumen Non-Publik belum dapat dibuka PDF-nya sampai fitur login aktif (Fase 2).
+                      {sourceType === 'onedrive'
+                        ? 'Default untuk sumber OneDrive adalah Non-Publik. Bila memakai sumber terdaftar lama, penarikan mengikuti klasifikasi sumber terdaftar.'
+                        : 'Dokumen Non-Publik belum dapat dibuka PDF-nya sampai fitur login aktif (Fase 2).'}
                     </p>
                   </div>
 
                   {/* Kategori Target di Knowledge Base */}
                   <div>
-                    <label className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider">
+                    <label
+                      htmlFor="sync-target-category"
+                      className="block text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider"
+                    >
                       Kategori Target Knowledge Base
                     </label>
                     <select
+                      id="sync-target-category"
                       value={selectedCategoryId ?? ''}
                       onChange={(e) =>
                         setSelectedCategoryId(e.target.value ? Number(e.target.value) : null)
@@ -779,7 +1278,7 @@ export default function RealSyncTab() {
                       ))}
                     </select>
                     <p className="text-xs text-gray-500 mt-1">
-                      Penempatan otomatis ke struktur folder Knowledge Base.
+                      Penempatan otomatis ke struktur folder Knowledge Base bila dibiarkan &quot;Semua Kategori (Otomatis)&quot;.
                     </p>
                   </div>
                 </div>
@@ -794,14 +1293,17 @@ export default function RealSyncTab() {
                   />
                 </div>
 
-                {/* Catatan Tujuan Penarikan (G05: Tujuan Hanya KB, tidak ada ZIP) */}
+                {/* Catatan Tujuan Penarikan (KB) */}
                 <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl flex items-start gap-3 text-xs text-gray-700">
                   <Database size={20} className="text-red-700 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold text-gray-900 text-sm block">Tujuan Penarikan: Knowledge Base</span>
+                    <span className="font-bold text-gray-900 text-sm block">
+                      Tujuan Penarikan: Knowledge Base
+                    </span>
                     <span className="text-gray-600 mt-0.5 block">
-                      Berkas PDF dari folder lokal akan langsung dimasukkan ke repositori Knowledge Base sesuai kategori yang dipilih.
-                      Opsi arsip ZIP tidak disediakan untuk sumber folder lokal karena berkas sudah berada di filesystem lokal.
+                      {sourceType === 'onedrive'
+                        ? 'Berkas PDF terpilih dari tautan OneDrive publik akan diunduh, divalidasi, dan dimasukkan ke repositori Knowledge Base sesuai kategori target.'
+                        : 'Berkas PDF dari folder lokal akan langsung dimasukkan ke repositori Knowledge Base sesuai kategori yang dipilih. Opsi arsip ZIP tidak disediakan untuk sumber folder lokal karena berkas sudah berada di filesystem lokal.'}
                     </span>
                   </div>
                 </div>
@@ -809,9 +1311,10 @@ export default function RealSyncTab() {
                 {/* Tombol Mulai Pindai */}
                 <div className="flex justify-end pt-4 border-t border-gray-100">
                   <button
+                    id="btn-sync-start-scan"
                     type="button"
                     onClick={handleStartScan}
-                    disabled={!selectedFolder || isScanInitiating}
+                    disabled={isStartDisabled}
                     className="px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-sm rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {isScanInitiating ? (
@@ -821,13 +1324,15 @@ export default function RealSyncTab() {
                       </>
                     ) : (
                       <>
-                        Mulai Pindai Folder
+                        {sourceType === 'onedrive'
+                          ? 'Daftarkan & Pindai OneDrive'
+                          : 'Mulai Pindai Folder'}
                         <ArrowRight size={16} className="ml-2" />
                       </>
                     )}
                   </button>
                 </div>
-              </div>
+              </>
             )}
           </div>
         </div>
@@ -842,6 +1347,7 @@ export default function RealSyncTab() {
   // RENDER STEP 2: Pemindaian & Pemilihan Kandidat
   // --------------------------------------------------------------------------
   if (step === 2) {
+    const isOneDriveView = activeScanSourceType === 'onedrive';
     const isScanReady = scanSession?.status === 'siap_dipilih';
     const isScanning =
       scanSession?.status === 'memindai' ||
@@ -856,39 +1362,71 @@ export default function RealSyncTab() {
         (scanSession?.candidates_summary?.total ?? 0) === 0 &&
         scanSession?.error_message
     );
+    const sessionStats = (scanSession?.stats ?? null) as Record<string, unknown> | null;
+    const missedSubfolders = Number(sessionStats?.subfolder_tidak_ditelusuri ?? 0);
+    const effectiveCrawlDepth =
+      clampCrawlDepth(
+        Number(
+          sessionStats?.kedalaman_maks ??
+            scanSession?.crawl_depth ??
+            lastScanParams?.crawl_depth ??
+            oneDriveCrawlDepth
+        )
+      ) || oneDriveCrawlDepth;
+    const isAtMaxCrawlDepth = effectiveCrawlDepth >= MAX_ONEDRIVE_CRAWL_DEPTH;
+    const nextSuggestedDepth = clampCrawlDepth(effectiveCrawlDepth + 1);
+    const showSubfolderNotice =
+      missedSubfolders > 0 && (isScanReady || isScanCancelled);
+
+    const sessionSourceLabel = isOneDriveView
+      ? activeOneDriveSource?.name || oneDriveName.trim() || scanSession?.start_url || '-'
+      : selectedFolder?.name || scanSession?.start_url || '-';
+    const sessionSourceAddress = isOneDriveView
+      ? scanSession?.start_url || activeOneDriveSource?.url || oneDriveUrl.trim()
+      : selectedFolder?.path || scanSession?.start_url || '';
 
     return (
       <div className="space-y-6">
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 animate-in fade-in duration-300">
           {/* Header Sesi Pemindaian */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-gray-100 gap-4">
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-gray-900 text-base">
-                  Pemindaian Folder: {selectedFolder?.name || scanSession?.start_url || '-'}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-gray-900 text-base break-words">
+                  {isOneDriveView ? 'Pemindaian OneDrive' : 'Pemindaian Folder'}: {sessionSourceLabel}
                 </span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-gray-100 text-gray-700">
                   {getStatusPindaiLabel(scanSession?.status)}
                 </span>
+                {isOneDriveView && (
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                    Kedalaman: {effectiveCrawlDepth} Level
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-gray-500 font-mono mt-1">
-                {selectedFolder?.path || scanSession?.start_url || ''}
+              <p className="text-xs text-gray-500 font-mono mt-1 break-all">
+                {sessionSourceAddress}
               </p>
             </div>
 
-            <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {isScanning && (
                 <button
                   type="button"
+                  disabled={isCancellingScan}
                   onClick={handleCancelScan}
-                  className="px-3.5 py-1.5 border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold rounded-lg transition-colors flex items-center cursor-pointer"
+                  className="px-3.5 py-1.5 border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold rounded-lg transition-colors flex items-center disabled:opacity-50 cursor-pointer"
                 >
-                  <XCircle size={14} className="mr-1.5" />
-                  Batalkan Pemindaian
+                  {isCancellingScan ? (
+                    <Loader2 size={14} className="animate-spin mr-1.5" />
+                  ) : (
+                    <XCircle size={14} className="mr-1.5" />
+                  )}
+                  {isCancellingScan ? 'Membatalkan...' : 'Batalkan Pemindaian'}
                 </button>
               )}
 
-              {(isScanFailed || isScanCancelled) && (
+              {(isScanFailed || isScanCancelled || isZeroCandidateNotice) && (
                 <button
                   type="button"
                   disabled={isRetryingScan || isScanInitiating}
@@ -934,7 +1472,9 @@ export default function RealSyncTab() {
                 title="Gagal Terhubung ke Peladen"
                 message={formatIngestApiError(
                   scanPolling.error,
-                  'Koneksi ke peladen terputus saat memantau pemindaian folder.'
+                  isOneDriveView
+                    ? 'Koneksi ke peladen terputus saat memantau pemindaian OneDrive.'
+                    : 'Koneksi ke peladen terputus saat memantau pemindaian folder.'
                 )}
                 onRetry={scanPolling.retry}
               />
@@ -947,7 +1487,9 @@ export default function RealSyncTab() {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-red-900 flex items-center">
                   <Loader2 size={16} className="animate-spin text-red-700 mr-2" />
-                  Membaca berkas PDF dalam folder lokal...
+                  {isOneDriveView
+                    ? 'Menelusuri folder & berkas PDF pada tautan OneDrive...'
+                    : 'Membaca berkas PDF dalam folder lokal...'}
                 </span>
                 <span className="text-xs font-mono text-red-700">
                   {scanSession?.candidates_summary?.total ?? 0} berkas terdeteksi
@@ -966,7 +1508,38 @@ export default function RealSyncTab() {
               className="my-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start text-xs text-amber-900"
             >
               <AlertTriangle size={16} className="text-amber-600 mr-2.5 shrink-0 mt-0.5" />
-              <span>{scanSession?.error_message}</span>
+              <span className="leading-relaxed">{scanSession?.error_message}</span>
+            </div>
+          )}
+
+          {/* Peringatan Subfolder Belum Ditelusuri (termasuk saat kandidat PDF ditemukan > 0) */}
+          {showSubfolderNotice && (
+            <div
+              role="status"
+              className="my-4 p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-amber-950">
+                    {missedSubfolders} subfolder tidak ditelusuri pada kedalaman {effectiveCrawlDepth} level
+                  </p>
+                  <p className="mt-0.5 leading-relaxed">
+                    {isAtMaxCrawlDepth
+                      ? `Batas maksimal kedalaman crawling (${MAX_ONEDRIVE_CRAWL_DEPTH} level) telah tercapai sehingga subfolder lebih dalam tidak ditelusuri. Bagikan tautan langsung subfolder terkait atau unggah berkas secara manual jika masih ada dokumen di dalam subfolder tersebut.`
+                      : `Sebagian subfolder tidak dibuka karena batas kedalaman saat ini (${effectiveCrawlDepth}). Anda dapat kembali ke konfigurasi dan menaikkan kedalaman crawling hingga maksimal ${MAX_ONEDRIVE_CRAWL_DEPTH} level (misal ${nextSuggestedDepth} level) agar seluruh subfolder ikut dipindai.`}
+                  </p>
+                </div>
+              </div>
+              {!isAtMaxCrawlDepth && (
+                <button
+                  type="button"
+                  onClick={() => handleResetFlow(nextSuggestedDepth)}
+                  className="shrink-0 px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer"
+                >
+                  Naikkan ke {nextSuggestedDepth} Level
+                </button>
+              )}
             </div>
           )}
 
@@ -979,7 +1552,12 @@ export default function RealSyncTab() {
               <AlertCircle size={16} className="text-red-600 mr-2.5 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold text-sm">Pemindaian Gagal</p>
-                <p className="mt-0.5">{scanSession?.error_message || 'Terjadi kesalahan saat membaca folder lokal.'}</p>
+                <p className="mt-0.5 leading-relaxed">
+                  {scanSession?.error_message ||
+                    (isOneDriveView
+                      ? 'Terjadi kesalahan saat memindai tautan OneDrive.'
+                      : 'Terjadi kesalahan saat membaca folder lokal.')}
+                </p>
               </div>
             </div>
           )}
@@ -1012,16 +1590,20 @@ export default function RealSyncTab() {
                 isLoading={isLoadingCandidates}
                 isUpdatingSelection={isUpdatingSelection}
                 rejectedSelections={rejectedSelections}
+                selectionError={selectionError}
+                onDismissSelectionError={() => setSelectionError(null)}
+                candidateError={candidateError}
+                onRetryCandidates={loadCandidates}
               />
             </div>
           )}
 
           {/* Footer Back & Proceed Button */}
-          <div className="flex justify-between items-center pt-5 border-t border-gray-100 mt-6">
+          <div className="flex flex-wrap justify-between items-center gap-3 pt-5 border-t border-gray-100 mt-6">
             <button
               type="button"
-              onClick={handleResetFlow}
-              className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
+              onClick={() => handleResetFlow()}
+              className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
             >
               Kembali ke Konfigurasi
             </button>
@@ -1030,10 +1612,12 @@ export default function RealSyncTab() {
               <button
                 type="button"
                 disabled={Boolean(
-                  !scanSession?.candidates_summary || scanSession.candidates_summary.terpilih === 0
+                  isUpdatingSelection ||
+                    !scanSession?.candidates_summary ||
+                    scanSession.candidates_summary.terpilih === 0
                 )}
                 onClick={handleProceedToPull}
-                className="px-5 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 cursor-pointer"
+                className="px-5 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 Lanjut ke Penarikan ({scanSession?.candidates_summary?.terpilih ?? 0})
                 <ArrowRight size={14} className="ml-1.5" />
@@ -1049,8 +1633,15 @@ export default function RealSyncTab() {
   // RENDER STEP 3: Konfirmasi & Eksekusi Penarikan Dokumen ke KB
   // --------------------------------------------------------------------------
   if (step === 3) {
+    const isOneDriveView = activeScanSourceType === 'onedrive';
     const selectedCount = scanSession?.candidates_summary?.terpilih ?? candidates.filter((c) => c.selected).length;
     const targetCat = categories.find((c) => c.id === selectedCategoryId);
+    const effectiveStep3Classification = isOneDriveView
+      ? activeOneDriveSource?.default_access_classification ?? oneDriveAccessClassification
+      : accessClassification;
+    const classificationLabel =
+      KLASIFIKASI_AKSES_LABELS[effectiveStep3Classification] ||
+      (effectiveStep3Classification === 'publik' ? 'Publik' : 'Non-Publik');
 
     return (
       <div className="space-y-6">
@@ -1063,24 +1654,57 @@ export default function RealSyncTab() {
           </div>
 
           {pullError && (
-            <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start text-xs text-red-700">
-              <AlertCircle size={16} className="text-red-600 mr-2 shrink-0 mt-0.5" />
-              <span>{pullError}</span>
+            <div
+              role="alert"
+              className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start justify-between gap-2 text-xs text-red-700"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                <span>{pullError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPullError(null)}
+                aria-label="Tutup pesan galat penarikan"
+                className="p-0.5 text-red-500 hover:text-red-700 rounded cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {pullStatusMessage && !pullError && isPullRunning && (
+            <div className="mb-5 p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-800">
+              {pullStatusMessage}
             </div>
           )}
 
           {/* Kartu Ringkasan Konfigurasi */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Folder Sumber</span>
-              <span className="font-bold text-sm text-gray-900 mt-1 block">{selectedFolder?.name}</span>
-              <span className="text-xs font-mono text-gray-500 mt-0.5 block truncate">{selectedFolder?.path}</span>
+            <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl min-w-0">
+              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">
+                {isOneDriveView ? 'Sumber OneDrive' : 'Folder Sumber'}
+              </span>
+              <span className="font-bold text-sm text-gray-900 mt-1 block truncate">
+                {isOneDriveView
+                  ? activeOneDriveSource?.name || oneDriveName.trim() || 'OneDrive Publik'
+                  : selectedFolder?.name}
+              </span>
+              <span className="text-xs font-mono text-gray-500 mt-0.5 block truncate">
+                {isOneDriveView
+                  ? scanSession?.start_url || activeOneDriveSource?.url || oneDriveUrl.trim()
+                  : selectedFolder?.path}
+              </span>
             </div>
 
             <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl">
               <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Kategori Target</span>
-              <span className="font-bold text-sm text-gray-900 mt-1 block">{targetCat?.name || 'Otomatis / Root'}</span>
-              <span className="text-xs text-gray-500 mt-0.5 block">Klasifikasi: {accessClassification === 'publik' ? 'Publik' : 'Non-Publik'}</span>
+              <span className="font-bold text-sm text-gray-900 mt-1 block">
+                {targetCat?.name || 'Semua Kategori (Otomatis)'}
+              </span>
+              <span className="text-xs text-gray-500 mt-0.5 block">
+                Klasifikasi: {classificationLabel}
+              </span>
             </div>
 
             <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl">
@@ -1136,7 +1760,7 @@ export default function RealSyncTab() {
           )}
 
           {/* Footer Actions */}
-          <div className="flex justify-between items-center pt-5 border-t border-gray-100">
+          <div className="flex flex-wrap justify-between items-center gap-3 pt-5 border-t border-gray-100">
             <button
               type="button"
               disabled={isPullRunning || isPullInitiating}
@@ -1148,10 +1772,11 @@ export default function RealSyncTab() {
 
             {!isPullRunning && (
               <button
+                id="btn-sync-execute-pull"
                 type="button"
                 disabled={selectedCount === 0 || isPullInitiating}
                 onClick={handleExecutePull}
-                className="px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 cursor-pointer"
+                className="px-6 py-2.5 bg-red-700 hover:bg-red-800 text-white font-semibold text-xs rounded-lg shadow-sm transition-all flex items-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isPullInitiating ? (
                   <>
@@ -1161,7 +1786,7 @@ export default function RealSyncTab() {
                 ) : (
                   <>
                     <Database size={16} className="mr-2" />
-                    Mulai Tarik Dokumen ke Knowledge Base
+                    {pullError ? 'Coba Tarik Ulang ke Knowledge Base' : 'Mulai Tarik Dokumen ke Knowledge Base'}
                   </>
                 )}
               </button>
@@ -1181,7 +1806,7 @@ export default function RealSyncTab() {
         scanId={activeScanId || 0}
         destination="knowledge_base"
         candidates={candidates}
-        onReset={handleResetFlow}
+        onReset={() => handleResetFlow()}
       />
     </div>
   );
