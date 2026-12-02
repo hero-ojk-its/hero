@@ -46,6 +46,7 @@ import {
   formatUploadLimitErrorMessage,
   type KonfigurasiResponse,
 } from '../../lib/configApi';
+import { PeringatanIsiAlert } from '../../components/PeringatanIsiAlert';
 import NamingFormatPicker from './components/NamingFormatPicker';
 import ManualUploadJobHistory from './components/ManualUploadJobHistory';
 
@@ -81,6 +82,8 @@ export default function UploadTab() {
   const [isExtractingMetadata, setIsExtractingMetadata] = useState(false);
   const [extractionStatus, setExtractionStatus] = useState<MetadataExtractionStatus | null>(null);
   const [extractionMessage, setExtractionMessage] = useState<string | null>(null);
+  // Peringatan isi dari pratinjau /extract-metadata (KONTRAK §6.1); tidak memblokir unggah
+  const [peringatanIsi, setPeringatanIsi] = useState<string | null>(null);
   const [autoExtractedFields, setAutoExtractedFields] = useState<Set<MetadataAutoFieldKey>>(
     () => new Set()
   );
@@ -266,6 +269,7 @@ export default function UploadTab() {
     setMetaDetectedYear(null);
     setExtractionStatus(null);
     setExtractionMessage(null);
+    setPeringatanIsi(null);
     setAutoExtractedFields(new Set());
     if (clearManualEdits) {
       manualEditedFieldsRef.current = new Set();
@@ -295,6 +299,7 @@ export default function UploadTab() {
     } else {
       setExtractionStatus(null);
       setExtractionMessage(null);
+      setPeringatanIsi(null);
     }
 
     if (!isApiConfigured) {
@@ -353,6 +358,7 @@ export default function UploadTab() {
 
       setAutoExtractedFields(nextAutoFields);
       setExtractionStatus(normalized.status);
+      setPeringatanIsi(extracted.peringatan_isi?.trim() || null);
 
       if (normalized.status === 'success') {
         setExtractionMessage(
@@ -1184,6 +1190,15 @@ export default function UploadTab() {
                   </div>
                 )}
 
+                {!isExtractingMetadata && peringatanIsi && queuedFiles.length === 1 && (
+                  <PeringatanIsiAlert
+                    kode={peringatanIsi}
+                    konteks="pratinjau"
+                    className="mb-3"
+                    testId="upload-peringatan-isi"
+                  />
+                )}
+
                 {(() => {
                   const hasSingleFile = queuedFiles.length === 1;
                   const titleBadge = getMetadataFieldBadgeInfo(
@@ -1428,6 +1443,19 @@ export default function UploadTab() {
                   </div>
                 )}
 
+                {peringatanIsi === 'bukan_dokumen_regulasi' && queuedFiles.length === 1 && !isExtractingMetadata && (
+                  <div
+                    role="alert"
+                    data-testid="upload-peringatan-isi-sebelum-unggah"
+                    className="mb-3.5 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center text-amber-800 text-xs font-medium"
+                  >
+                    <AlertTriangle size={18} className="text-amber-600 mr-2.5 shrink-0" />
+                    <span>
+                      <strong>Perhatian:</strong> Berkas "{queuedFiles[0].name}" terdeteksi bukan dokumen peraturan dan kemungkinan besar akan ditolak saat diunggah.
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="text-xs text-gray-500">
                     {queuedFiles.length > 0
@@ -1651,9 +1679,20 @@ export default function UploadTab() {
 
                       <td className="py-3.5 px-4 text-xs">
                         {item.uploadStatus === 'success' && (
-                          <span className="text-emerald-700">
-                            Dokumen berhasil disimpan ke Knowledge Base (ID: #{item.uploadResult?.document_id}).
-                          </span>
+                          <div className="space-y-1.5">
+                            <span className="text-emerald-700 block">
+                              Dokumen berhasil disimpan ke Knowledge Base (ID: #{item.uploadResult?.document_id}).
+                            </span>
+                            {item.uploadResult?.peringatan?.kode && (
+                              <PeringatanIsiAlert
+                                kode={item.uploadResult.peringatan.kode}
+                                pesan={item.uploadResult.peringatan.pesan}
+                                konteks="hasil"
+                                ringkas
+                                testId="upload-hasil-peringatan"
+                              />
+                            )}
+                          </div>
                         )}
                         {item.uploadStatus === 'duplicate' && (
                           <span className="text-amber-800">

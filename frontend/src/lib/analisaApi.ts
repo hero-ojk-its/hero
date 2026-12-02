@@ -288,6 +288,11 @@ export interface ExtractedMetadata {
   release_date?: string | null;
   page_count?: number;
   raw_preview?: string | null;
+  /**
+   * Peringatan isi berkas (KONTRAK §6.1): `bukan_dokumen_regulasi` | `teks_tidak_terbaca` | null.
+   * Pratinjau tidak menolak berkas; `bukan_dokumen_regulasi` berarti unggahan akan ditolak backend.
+   */
+  peringatan_isi?: string | null;
 }
 
 export interface RegulationTypeOption {
@@ -492,6 +497,8 @@ export interface UploadDraftResult {
   /** Ukuran berkas dalam byte bila tersedia dari backend */
   fileSizeBytes?: number | null;
   failureId?: number | null;
+  /** Peringatan isi untuk berkas yang tetap diterima (mis. teks_tidak_terbaca); null = tidak ada */
+  peringatan?: { kode: string; pesan: string } | null;
   jobId: number;
   originalResponse: IngestUploadResponse;
 }
@@ -643,6 +650,7 @@ export async function uploadDraftPdf(
       : null,
     fileSizeBytes: typeof detail.file_size_bytes === 'number' ? detail.file_size_bytes : null,
     failureId: detail.failure_id ?? null,
+    peringatan: detail.peringatan ?? null,
     jobId: uploadRes.job_id,
     originalResponse: uploadRes,
   };
@@ -1359,6 +1367,14 @@ export function pesanErrorDariKodeBerkas(
         deskripsi: 'Struktur berkas PDF rusak, tidak lengkap, atau tidak memiliki halaman yang valid.',
         solusi: 'Unduh ulang berkas PDF peraturan asli atau ekspor ulang sebagai PDF yang utuh, lalu unggah kembali.',
       };
+    case 'bukan_dokumen_regulasi':
+      return {
+        judul: 'Berkas bukan dokumen peraturan',
+        deskripsi:
+          'Isi berkas tidak memuat penanda dokumen peraturan (misalnya jenis dan nomor peraturan, Pasal, atau BAB) maupun Catatan/Nota Dinas.',
+        solusi:
+          'Pastikan yang diunggah adalah dokumen peraturan resmi, rancangan peraturan, atau Catatan/Nota Dinas dalam format PDF, lalu unggah ulang.',
+      };
     case 'pdf_terenkripsi':
       return {
         judul: 'Berkas PDF terkunci kata sandi',
@@ -1459,6 +1475,14 @@ export function pesanGalatUnggahDraf(
 ): PesanErrorUnggah {
   if (err instanceof UploadDraftError) {
     const terpetakan = pesanErrorDariKodeBerkas(err.reasonCode, maxUploadMb);
+    // bukan_dokumen_regulasi: pesan lengkap (penyebab + solusi) dikirim backend di field `error`
+    if (terpetakan && err.reasonCode === 'bukan_dokumen_regulasi' && err.backendMessage?.trim()) {
+      return {
+        ...terpetakan,
+        deskripsi: err.backendMessage.trim(),
+        solusi: 'Pilih berkas PDF yang sesuai, lalu unggah ulang.',
+      };
+    }
     if (terpetakan) return terpetakan;
 
     return {

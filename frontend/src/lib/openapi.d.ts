@@ -1536,6 +1536,10 @@ export interface paths {
          *     divalidasi pilot user (#29).
          *
          *     Dengan query `versi` (#80), `sudah` diambil dari versi tersimpan (document_id, `profil`, `versi`).
+         *
+         *     Tanggapan analis per pasal (`sudah`, dari body atau versi) MENGGANTIKAN usulan sistem pasal itu pada
+         *     butir "Pokok Tanggapan"; pasal yang kosong tetap memakai usulan sistem. Pasal berdampak yang tidak wajib
+         *     tetapi diisi analis ditambahkan setelah pasal wajib. Kunci yang tidak cocok dengan pasal mana pun diabaikan.
          */
         post: operations["post_ml_tanggapan_ekspor_api_v1_ml_tanggapan__document_id__ekspor_post"];
         delete?: never;
@@ -1791,6 +1795,26 @@ export interface paths {
          *     - 409 'ubah_diri_sendiri': Ditolak bila Admin Sistem menonaktifkan atau menurunkan peran akun sendiri.
          */
         patch: operations["update_user_api_v1_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/konfigurasi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Konfigurasi Publik Aplikasi
+         * @description Batas unggah, status login, dan versi backend untuk frontend. Publik tanpa token (juga saat AUTH_ENABLED=true); dipanggil sekali per sesi. Nilai dibaca dari konfigurasi yang sama dengan validasi unggah sebenarnya.
+         */
+        get: operations["get_konfigurasi_api_v1_konfigurasi_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/": {
@@ -2978,6 +3002,11 @@ export interface components {
             page_count: number;
             /** Raw Preview */
             raw_preview?: string | null;
+            /**
+             * Peringatan Isi
+             * @description bukan_dokumen_regulasi | teks_tidak_terbaca; null = tidak ada peringatan atau VALIDASI_ISI_REGULASI nonaktif
+             */
+            peringatan_isi?: string | null;
         };
         /** ExtractionErrorIn */
         ExtractionErrorIn: {
@@ -3291,6 +3320,8 @@ export interface components {
             placement?: {
                 [key: string]: unknown;
             } | null;
+            /** @description Peringatan isi untuk berkas yang diterima (status tetap success); null = tidak ada */
+            peringatan?: components["schemas"]["PeringatanIsiResponse"] | null;
         };
         /** IngestStatusResponse */
         IngestStatusResponse: {
@@ -3576,6 +3607,38 @@ export interface components {
          * @enum {string}
          */
         KlasifikasiAkses: "publik" | "non_publik";
+        /** KonfigurasiResponse */
+        KonfigurasiResponse: {
+            unggah: components["schemas"]["KonfigurasiUnggah"];
+            /**
+             * Auth Enabled
+             * @description true = login wajib (JWT Bearer); false = endpoint terbuka tanpa login
+             */
+            auth_enabled: boolean;
+            /**
+             * Versi Api
+             * @description Versi backend HERO
+             */
+            versi_api: string;
+        };
+        /** KonfigurasiUnggah */
+        KonfigurasiUnggah: {
+            /**
+             * Max Upload Mb
+             * @description Batas ukuran per berkas unggah manual (MB), sama dengan validasi unggah
+             */
+            max_upload_mb: number;
+            /**
+             * Max Fetch Mb
+             * @description Batas ukuran per berkas tarikan pindai/sumber (MB)
+             */
+            max_fetch_mb: number;
+            /**
+             * Format Diterima
+             * @description Ekstensi berkas (tanpa titik, huruf kecil) yang diterima unggah manual, mis. ["pdf"]
+             */
+            format_diterima: string[];
+        };
         /** ModeAnalysisDetail */
         ModeAnalysisDetail: {
             /** Dibuat */
@@ -3709,6 +3772,22 @@ export interface components {
          * @enum {string}
          */
         PeranPengguna: "analis" | "admin_kb" | "admin_sistem" | "pilot_user";
+        /**
+         * PeringatanIsiResponse
+         * @description Peringatan untuk berkas yang tetap diterima.
+         */
+        PeringatanIsiResponse: {
+            /**
+             * Kode
+             * @description Kode peringatan, mis. teks_tidak_terbaca
+             */
+            kode: string;
+            /**
+             * Pesan
+             * @description Kalimat untuk pengguna
+             */
+            pesan: string;
+        };
         /** PersetujuanPublikIn */
         PersetujuanPublikIn: {
             /** Disetujui Oleh */
@@ -7575,7 +7654,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Jawaban layanan analisa bukan JSON valid */
+            /** @description Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; `status_layanan` = status HTTP asli layanan analisa) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -7657,7 +7736,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Jawaban layanan analisa bukan JSON valid */
+            /** @description Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; `status_layanan` = status HTTP asli layanan analisa) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -7740,7 +7819,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Jawaban layanan analisa bukan JSON valid atau tidak memuat susunan surat (`surat_tidak_tersedia`) */
+            /** @description Jawaban layanan analisa bukan JSON valid (`layanan_analisa_jawaban_tidak_valid`; `status_layanan` = status HTTP asli layanan analisa) atau tidak memuat susunan surat (`surat_tidak_tersedia`) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -8340,6 +8419,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_konfigurasi_api_v1_konfigurasi_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KonfigurasiResponse"];
                 };
             };
         };
