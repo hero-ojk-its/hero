@@ -422,8 +422,15 @@ def extract_metadata_from_pdf_content(
     - release_date: Optional[str] (YYYY-MM-DD)
     - page_count: int
     - raw_preview: Optional[str]
+    - peringatan_isi: Optional[str] (kode isi_regulasi_service; None bila VALIDASI_ISI_REGULASI nonaktif)
     """
     head_text, full_sample_text, total_pages = _extract_pdf_text_sample(content, max_pages=5)
+
+    peringatan_isi = None
+    if settings.validasi_isi_regulasi:
+        from app.services.isi_regulasi_service import nilai_isi_teks  # impor lokal: modul itu memakai pola modul ini
+
+        peringatan_isi = nilai_isi_teks(full_sample_text).kode
 
     reg_type = _detect_type(head_text, filename)
     reg_number = _detect_number(head_text, filename)
@@ -442,6 +449,7 @@ def extract_metadata_from_pdf_content(
         "release_date": release_date,
         "page_count": total_pages,
         "raw_preview": head_text[:500] if head_text else None,
+        "peringatan_isi": peringatan_isi,
     }
 
 

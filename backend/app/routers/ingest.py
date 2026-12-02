@@ -355,6 +355,8 @@ def upload_pdf(
         naming_format=parsed_naming_format,
         naming_separator=parsed_naming_separator,
         persetujuan_publik=persetujuan_data,
+        # Dokumen dari scraping/sinkron (termasuk lampiran/FAQ) tidak diperiksa isinya.
+        periksa_isi=settings.validasi_isi_regulasi and job_type == JenisJobIngest.unggah_manual,
     )
 
     actor_user_id = current_user.id if current_user and getattr(current_user, "id", None) else None
@@ -395,6 +397,7 @@ def upload_pdf(
                 "file_hash": r.file_hash,
                 "reason_code": None,
                 "placement": r.extra.get("placement"),
+                "peringatan": r.extra.get("peringatan"),
             })
         elif r.outcome == ItemOutcome.duplicate:
             details_output.append({

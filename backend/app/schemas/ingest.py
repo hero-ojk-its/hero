@@ -7,6 +7,12 @@ from typing import List, Optional, Any, Dict
 from pydantic import BaseModel, Field, field_validator
 
 
+class PeringatanIsiResponse(BaseModel):
+    """Peringatan untuk berkas yang tetap diterima."""
+    kode: str = Field(..., description="Kode peringatan, mis. teks_tidak_terbaca")
+    pesan: str = Field(..., description="Kalimat untuk pengguna")
+
+
 class IngestItemDetailResponse(BaseModel):
     filename: str
     status: str = Field(..., description="Status hasil: success | duplicate | failed")
@@ -22,6 +28,9 @@ class IngestItemDetailResponse(BaseModel):
     reason_code: Optional[str] = None
     label_alasan: Optional[str] = None
     placement: Optional[Dict[str, Any]] = None
+    peringatan: Optional[PeringatanIsiResponse] = Field(
+        None, description="Peringatan isi untuk berkas yang diterima (status tetap success); null = tidak ada"
+    )
 
 
 class IngestUploadResponse(BaseModel):
@@ -62,6 +71,10 @@ class ExtractedMetadataResponse(BaseModel):
     release_date: Optional[str] = None
     page_count: int = 0
     raw_preview: Optional[str] = None
+    peringatan_isi: Optional[str] = Field(
+        None,
+        description="bukan_dokumen_regulasi | teks_tidak_terbaca; null = tidak ada peringatan atau VALIDASI_ISI_REGULASI nonaktif",
+    )
 
 
 class JobDocumentSummary(BaseModel):
@@ -88,6 +101,7 @@ LABEL_ALASAN_MAP = {
     "format_tidak_didukung": "Format tidak didukung",
     "ukuran_melebihi_batas": "Ukuran melebihi batas",
     "berkas_kosong": "Berkas kosong",
+    "bukan_dokumen_regulasi": "Bukan dokumen peraturan",
     "teks_kosong": "Teks tidak terbaca",
     "teks_kosong_ocr": "Teks tidak terbaca",
     "duplikat": "Duplikat",
