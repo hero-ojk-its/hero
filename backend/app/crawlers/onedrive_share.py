@@ -27,10 +27,10 @@ from app.crawlers.base import (
     FetchedFile,
     BlockedUrlError,
     CrawlerError,
-    FetchTooLargeError,
 )
 from app.crawlers.url_utils import (
     normalize_url,
+    baca_isi_terbatas,
     guard_url,
     pasang_guard_url,
     detect_captcha_or_waf,
@@ -418,10 +418,10 @@ class OneDriveShareCrawler:
                     except Exception:
                         pass
 
-            resp = client.get(
-                url,
-                headers={"User-Agent": self.user_agent},
+            resp = client.send(
+                client.build_request("GET", url, headers={"User-Agent": self.user_agent}),
                 follow_redirects=True,
+                stream=True,
             )
             if resp.status_code == 403:
                 share_fallback = os.getenv("SCAN_ONEDRIVE_URL") or OneDriveShareCrawler._shared_origin_url
@@ -429,7 +429,12 @@ class OneDriveShareCrawler:
                     try:
                         client.get(share_fallback, headers={"User-Agent": self.user_agent}, follow_redirects=True)
                         OneDriveShareCrawler._shared_cookies = dict(client.cookies)
-                        resp = client.get(url, headers={"User-Agent": self.user_agent}, follow_redirects=True)
+                        resp.close()
+                        resp = client.send(
+                            client.build_request("GET", url, headers={"User-Agent": self.user_agent}),
+                            follow_redirects=True,
+                            stream=True,
+                        )
                     except BlockedUrlError:
                         raise
                     except Exception:
@@ -439,11 +444,7 @@ class OneDriveShareCrawler:
                 resp.close()
                 raise CrawlerError(f"HTTP {resp.status_code} saat mengunduh berkas dari {url}")
 
-            content = resp.content
-            if len(content) > max_bytes:
-                raise FetchTooLargeError(
-                    f"Ukuran berkas ({len(content)} bytes) melebihi batas maksimal {max_bytes} bytes."
-                )
+            content = baca_isi_terbatas(resp, max_bytes)
 
             # Tentukan nama berkas
             cd_hdr = resp.headers.get("content-disposition", "")

@@ -25,10 +25,10 @@ from app.crawlers.base import (
     ScanResult,
     FetchedFile,
     CrawlerError,
-    FetchTooLargeError,
 )
 from app.crawlers.url_utils import (
     normalize_url,
+    baca_isi_terbatas,
     guard_url,
     pasang_guard_url,
     detect_captcha_or_waf,
@@ -631,20 +631,16 @@ class JdihApiCrawler:
 
         with httpx.Client(verify=ssl_ctx, http2=False, timeout=self.timeout_seconds) as client:
             pasang_guard_url(client, self.allow_private, pemeriksa=lambda u, ap: guard_url(u, ap))  # SSRF: tiap permintaan & lompatan redirect
-            resp = client.get(
-                url,
-                headers={"User-Agent": self.user_agent, "Referer": "https://jdih.ojk.go.id/"},
+            resp = client.send(
+                client.build_request("GET", url, headers={"User-Agent": self.user_agent, "Referer": "https://jdih.ojk.go.id/"}),
                 follow_redirects=True,
+                stream=True,
             )
             if resp.status_code >= 400:
                 resp.close()
                 raise CrawlerError(f"HTTP {resp.status_code} saat mengunduh berkas dari {url}")
 
-            content = resp.content
-            if len(content) > max_bytes:
-                raise FetchTooLargeError(
-                    f"Ukuran berkas ({len(content)} bytes) melebihi batas maksimal {max_bytes} bytes."
-                )
+            content = baca_isi_terbatas(resp, max_bytes)
 
             cd_name = extract_filename_from_cd(resp.headers.get("content-disposition"))
             filename = cd_name or unquote(posixpath.basename(urlsplit(str(resp.url)).path)) or "dokumen.pdf"

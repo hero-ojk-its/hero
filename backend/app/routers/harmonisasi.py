@@ -12,6 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.memori import catat_memori
 from app.core.permissions import Izin, perlu_izin
 from app.database import get_db
 from app.models.analysis_result import AnalysisResult
@@ -493,6 +494,7 @@ def export_document_harmonization(
         commit=True,
     )
 
+    catat_memori(f"ekspor harmonisasi/catatan dinas ({fmt_clean}) dokumen #{doc.id}")
     return Response(
         content=content_bytes,
         media_type=media_type,
@@ -573,6 +575,7 @@ def export_document_harmonization_catatan_dinas(
         commit=True,
     )
 
+    catat_memori(f"ekspor harmonisasi/catatan dinas ({fmt_clean}) dokumen #{doc.id}")
     return Response(
         content=content_bytes,
         media_type=media_type,

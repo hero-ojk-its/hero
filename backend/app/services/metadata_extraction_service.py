@@ -15,6 +15,7 @@ from app.config import settings
 from app.services.file_validation import (
     FileRejectCode,
     FileValidationError,
+    lepas_pembaca_pdf,
     validate_pdf,
 )
 
@@ -81,8 +82,10 @@ def _extract_pdf_text_sample(content: bytes, max_pages: int = 5) -> Tuple[str, s
     - Halaman terakhir reader.pages[-1] jika total_pages > max_pages (untuk klausul tanggal penetapan)
     Mengembalikan tuple: (head_text, full_sample_text, total_pages).
     """
+    aliran = io.BytesIO(content)
+    reader = None
     try:
-        reader = PdfReader(io.BytesIO(content))
+        reader = PdfReader(aliran)
         total_pages = len(reader.pages)
         if total_pages == 0:
             return "", "", 0
@@ -105,6 +108,8 @@ def _extract_pdf_text_sample(content: bytes, max_pages: int = 5) -> Tuple[str, s
         return head_text, full_sample_text, total_pages
     except Exception:
         return "", "", 0
+    finally:
+        lepas_pembaca_pdf(reader, aliran)
 
 
 def _extract_header_text(text: str) -> str:
@@ -499,6 +504,7 @@ def process_extract_metadata_upload(file: UploadFile) -> Dict[str, Any]:
                     )
                 content_chunks.append(chunk)
             content = b"".join(content_chunks)
+            content_chunks.clear()  # potongan = salinan kedua isi berkas
 
             validate_pdf(file.filename, content, max_bytes)
             return extract_metadata_from_pdf_content(content, file.filename)

@@ -38,6 +38,7 @@ from app.schemas.ingest import ExtractedMetadataResponse
 from app.services.metadata_extraction_service import (
     process_extract_metadata_upload,
 )
+from app.core.memori import catat_memori
 from app.core.permissions import (
     perlu_izin,
     perlu_salah_satu_izin,
@@ -1768,6 +1769,7 @@ def export_document_analysis(
         commit=True,
     )
 
+    catat_memori(f"ekspor analisa ({format}) dokumen #{document_id}")
     return Response(
         content=content_bytes,
         media_type=media_type,

@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.memori import catat_memori
 from app.database import get_db
 from app.models.category import Category
 from app.models.document import Document
@@ -208,6 +209,21 @@ class IngestService:
             logger.exception("Error pada hook _on_item_duplicate: %s", exc)
 
     def ingest_one(
+        self,
+        job: JobIngest,
+        item: IngestItem,
+        options: IngestOptions,
+        actor_user_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+        suppress_failure_hooks: bool = False,
+    ) -> ItemResult:
+        """Memproses satu item berkas PDF (lihat `_ingest_one`) lalu mencatat pemakaian memori proses."""
+        try:
+            return self._ingest_one(job, item, options, actor_user_id, ip_address, suppress_failure_hooks)
+        finally:
+            catat_memori(f"ingest berkas (job #{getattr(job, 'id', None)}, {len(item.content or b'') / 1048576:.1f} MB)")
+
+    def _ingest_one(
         self,
         job: JobIngest,
         item: IngestItem,

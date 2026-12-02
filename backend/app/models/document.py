@@ -3,7 +3,7 @@ from sqlalchemy import (
     Computed, Index, text
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR, JSONB
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import defer, relationship
 from sqlalchemy.sql import func
 from app.database import Base
 from app.models.enums import (
@@ -357,3 +357,11 @@ def _auto_populate_regulation_year(mapper, connection, target):
         )
         if y is not None:
             target.regulation_year = y
+
+
+def tanpa_teks_besar():
+    """
+    Opsi kueri untuk memuat BANYAK Document tanpa `full_text` dan `search_vector` (bisa ratusan KB per baris).
+    Kolom itu tetap bisa diakses: dimuat per baris saat dibaca. Pakai: `db.query(Document).options(*tanpa_teks_besar())`.
+    """
+    return defer(Document.full_text), defer(Document.search_vector)

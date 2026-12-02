@@ -25,6 +25,7 @@ from app.responses import Utf8JSONResponse as JSONResponse
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.memori import catat_memori
 from app.database import get_db
 from app.models.document import Document
 from app.models.enums import JenisAnalisa, KlasifikasiAkses, ModeAnalisa, PeranDokumen, StatusPemrosesan
@@ -780,6 +781,7 @@ class _AnalisaJobStore:
     """
 
     _TTL_DETIK = 3600  # job yang sudah selesai/gagal dibuang setelah 1 jam agar memori tidak bocor
+    _MAKS_SELESAI = 20  # job selesai/gagal yang disimpan; hasil ML beberapa MB per job menumpuk selama TTL
 
     def __init__(self) -> None:
         self._jobs: dict[str, dict[str, Any]] = {}
@@ -851,6 +853,15 @@ class _AnalisaJobStore:
                 async with self._lock:
                     self._jobs[job_id]["status"] = "gagal"
                     self._jobs[job_id]["error"] = {"status_code": 500, "detail": str(exc)}
+            finally:
+                # Bersihkan juga saat job selesai, dan jadwalkan pembersihan saat TTL job ini habis: tanpa itu
+                # hasil yang tidak pernah diambil tertahan sampai ada permintaan job berikutnya.
+                async with self._lock:
+                    if job_id in self._jobs:
+                        self._jobs[job_id]["selesai"] = time.time()
+                await self._bersihkan()
+                asyncio.get_running_loop().call_later(self._TTL_DETIK + 1, self._buang_kedaluwarsa)
+                catat_memori(f"job analisa dokumen #{document_id}")
 
         task = asyncio.create_task(runner())
         self._tasks.add(task)
@@ -867,7 +878,6 @@ class _AnalisaJobStore:
 
     async def _bersihkan(self) -> None:
         now = time.time()
-        cutoff_selesai = now - self._TTL_DETIK
         job_timeout = settings.ml_job_timeout_seconds
         cutoff_berjalan = (job_timeout + 120.0) if job_timeout > 0 else 0
 
@@ -884,13 +894,24 @@ class _AnalisaJobStore:
                                 "message": "Analisa melebihi batas waktu maksimal.",
                             },
                         }
-            # Job selesai/gagal yang melebihi TTL dibersihkan
-            stale = [
-                jid for jid, j in self._jobs.items()
-                if j.get("status") != "berjalan" and j.get("mulai", now) < cutoff_selesai
-            ]
-            for jid in stale:
-                del self._jobs[jid]
+            self._buang_kedaluwarsa()
+
+    def _buang_kedaluwarsa(self) -> None:
+        """
+        Buang job selesai/gagal yang melebihi TTL, lalu yang paling lama selesai bila jumlahnya melebihi
+        `_MAKS_SELESAI`. Batas jumlah hanya untuk job yang tugasnya sudah tuntas (punya cap `selesai`).
+        Sinkron (tanpa await) sehingga aman dipanggil dari event loop, dengan atau tanpa memegang kunci.
+        """
+        now = time.time()
+        kedaluwarsa = [
+            jid for jid, j in self._jobs.items()
+            if j.get("status") != "berjalan" and j.get("mulai", now) < now - self._TTL_DETIK
+        ]
+        for jid in kedaluwarsa:
+            del self._jobs[jid]
+        tuntas = sorted((j["selesai"], jid) for jid, j in self._jobs.items() if "selesai" in j)
+        for _, jid in tuntas[: max(0, len(tuntas) - self._MAKS_SELESAI)]:
+            del self._jobs[jid]
 
 
 _analisa_jobs = _AnalisaJobStore()
@@ -1806,6 +1827,7 @@ async def post_ml_tanggapan_ekspor(
     except Exception as exc:
         logger.warning("Gagal mencatat audit EXPORT_TANGGAPAN_POV: %s", exc)
 
+    catat_memori(f"ekspor tanggapan PoV ({payload.format}) dokumen #{document_id}")
     return Response(content=content_bytes, media_type=media_type, headers=headers)
 
 

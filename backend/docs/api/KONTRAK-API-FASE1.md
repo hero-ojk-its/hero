@@ -2216,7 +2216,7 @@ Alternatif tak-sinkron untuk 11.3, dipakai terutama untuk `mode=ai` yang dapat b
 - **Batas waktu & masa simpan:**
   - Permintaan ke layanan analisa di dalam job memakai batas baca `ML_JOB_TIMEOUT_SECONDS` (bawaan 900 detik; ≤ 0 = tanpa batas) dan batas sambung `ML_CONNECT_TIMEOUT_SECONDS`.
   - Seluruh job dibatasi `ML_JOB_TIMEOUT_SECONDS + 60` detik; job yang masih `berjalan` lebih dari `ML_JOB_TIMEOUT_SECONDS + 120` detik ditandai `gagal` dengan 504 `analisa_terlalu_lama`.
-  - Job `selesai`/`gagal` dibuang **1 jam setelah job dimulai**; setelah itu polling menghasilkan 404 (hasil analisa tetap tersimpan dan dapat diambil lewat 11.3 sebagai cache).
+  - Job `selesai`/`gagal` dibuang **1 jam setelah job dimulai**, ATAU lebih awal bila sudah ada **lebih dari 20 job selesai/gagal** (yang paling lama selesai dibuang lebih dulu; job yang masih `berjalan` tidak terkena batas ini). Setelah dibuang, polling job itu menghasilkan 404 `job_tidak_ditemukan`; hasil analisa yang berhasil tetap dapat diambil lewat 11.3 (cache).
   - Job disimpan **di memori proses backend**: hilang bila backend restart, dan tidak dibagi antar-worker (konsisten hanya dengan `UVICORN_WORKERS=1`, bawaan). Bila job hilang, mulai ulang.
 - **Alur frontend yang disarankan:**
   1. `POST …/analisa/{id}/mulai?mode=ai` → simpan `job_id`.

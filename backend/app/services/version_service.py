@@ -9,7 +9,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Un
 
 from sqlalchemy.orm import Session
 
-from app.models.document import Document
+from app.core.memori import catat_memori
+from app.models.document import Document, tanpa_teks_besar
 from app.models.document_relation import DocumentRelation
 from app.models.enums import JenisRelasi, KlasifikasiAkses, StatusKeberlakuan
 from app.services.audit_service import STATUS_FROM_RELATION, record_audit
@@ -115,6 +116,7 @@ def recompute_status(
         if target_keys:
             documents = (
                 db.query(Document)
+                .options(*tanpa_teks_besar())
                 .filter(Document.identity_key.in_(list(target_keys)), Document.is_active == True)
                 .all()
             )
@@ -392,6 +394,7 @@ def sync_relations(
     # 4. Hitung ulang status untuk semua dokumen aktif yang disentuh
     docs_to_recompute = (
         db.query(Document)
+        .options(*tanpa_teks_besar())
         .filter(Document.identity_key.in_(list(touched_keys)), Document.is_active == True)
         .all()
     )
@@ -404,6 +407,7 @@ def sync_relations(
     )
 
     db.commit()
+    catat_memori(f"sinkron relasi ({len(docs_to_recompute)} dok)")
 
     return {
         "inserted": inserted,
@@ -510,6 +514,7 @@ def get_versioning_details(
     if needed_keys:
         found_docs = (
             db.query(Document)
+            .options(*tanpa_teks_besar())
             .filter(Document.identity_key.in_(list(needed_keys)), Document.is_active == True)
             .all()
         )

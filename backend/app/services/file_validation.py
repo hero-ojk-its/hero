@@ -11,6 +11,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
+
 from pypdf import PdfReader
 
 logger = logging.getLogger("hero")
@@ -95,6 +97,19 @@ def sanitize_filename(name: str, max_len: int = 150) -> str:
     return collapsed
 
 
+def lepas_pembaca_pdf(reader: Optional[PdfReader], aliran: io.BytesIO) -> None:
+    """
+    Lepas isi berkas yang dipegang pypdf. Objek PdfReader saling merujuk (siklus), sehingga tanpa ini isi berkas
+    utuh tetap di memori sampai garbage collector kebetulan berjalan.
+    """
+    try:
+        if reader is not None:
+            reader.close()
+    except Exception:
+        pass
+    aliran.close()
+
+
 def validate_pdf(filename: str, content: bytes, max_bytes: int) -> PdfInfo:
     """
     Validasi berkas PDF sesuai aturan tetap:
@@ -138,8 +153,10 @@ def validate_pdf(filename: str, content: bytes, max_bytes: int) -> PdfInfo:
         )
 
     # 5. Buka dengan PdfReader untuk memeriksa keutuhan PDF dan proteksi kata sandi
+    aliran = io.BytesIO(content)
+    reader = None
     try:
-        reader = PdfReader(io.BytesIO(content), strict=False)
+        reader = PdfReader(aliran, strict=False)
         terproteksi = False
         if reader.is_encrypted:
             try:
@@ -168,6 +185,17 @@ def validate_pdf(filename: str, content: bytes, max_bytes: int) -> PdfInfo:
             code=FileRejectCode.pdf_rusak,
             message="Berkas PDF rusak atau tidak lengkap sehingga tidak bisa dibuka. Unduh ulang atau minta berkas aslinya.",
         )
+    finally:
+        lepas_pembaca_pdf(reader, aliran)
+
+
+def sha256_berkas(path: Path, ukuran_blok: int = 1024 * 1024) -> str:
+    """SHA-256 berkas di disk, dibaca per blok (nilai sama dengan hash seluruh isi, tanpa memuatnya utuh)."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while blok := f.read(ukuran_blok):
+            h.update(blok)
+    return h.hexdigest()
 
 
 def fingerprint(content: bytes) -> FileFingerprint:
