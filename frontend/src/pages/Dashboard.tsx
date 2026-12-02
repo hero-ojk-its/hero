@@ -13,7 +13,6 @@ import {
   apiFetch,
   isApiConfigured,
   type DashboardSummaryResponse,
-  type CategoryNode,
 } from '../lib/api';
 import {
   getJenisJobIngestLabel,
@@ -25,14 +24,6 @@ import { ErrorState } from '../components/ErrorState';
 
 // Data statis untuk mode contoh (fallback saat API tidak aktif)
 const mockStatData = {
-  Kategori: [
-    { label: 'Perbankan', value: 42, pct: '32.8%', to: '/knowledge?kategori=Perbankan' },
-    { label: 'Pasar Modal', value: 28, pct: '21.9%', to: '/knowledge?kategori=Pasar%20Modal' },
-    { label: 'Fintech', value: 22, pct: '17.2%', to: '/knowledge?kategori=Fintech' },
-    { label: 'Asuransi', value: 18, pct: '14.1%', to: '/knowledge?kategori=Asuransi' },
-    { label: 'Tata Kelola IT & AI', value: 12, pct: '9.4%', to: '/knowledge?kategori=Tata%20Kelola%20IT%20%26%20AI' },
-    { label: 'Lainnya', value: 6, pct: '4.7%', to: '/knowledge?kategori=Lainnya' },
-  ],
   'Jenis Regulasi': [
     { label: 'POJK', value: 60, pct: '46.8%', to: '/knowledge?regulation_type=POJK' },
     { label: 'SEOJK', value: 35, pct: '27.3%', to: '/knowledge?regulation_type=SEOJK' },
@@ -56,18 +47,16 @@ const mockStatData = {
 };
 
 const subtitles = {
-  Kategori: 'Sebaran cakupan regulasi per sektor industri',
   'Jenis Regulasi': 'Distribusi dokumen berdasarkan klasifikasi jenis peraturan',
   Tahun: 'Tren penerbitan regulasi dari waktu ke waktu',
   Topik: 'Fokus utama area pengaturan dan pengawasan',
 };
 
 export default function Dashboard() {
-  const [statDimension, setStatDimension] = useState<string>('Kategori');
+  const [statDimension, setStatDimension] = useState<string>('Jenis Regulasi');
 
   // State API
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
-  const [categoriesTree, setCategoriesTree] = useState<CategoryNode[] | null>(null);
   const [loading, setLoading] = useState<boolean>(isApiConfigured);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,15 +70,8 @@ export default function Dashboard() {
     setLoading(true);
     setError(null);
     try {
-      const [sumData, catData] = await Promise.all([
-        apiFetch<DashboardSummaryResponse>('/api/v1/dashboard/summary'),
-        apiFetch<CategoryNode[]>('/api/v1/categories/tree').catch((err) => {
-          console.warn('Gagal memuat categories tree:', err);
-          return [] as CategoryNode[];
-        }),
-      ]);
+      const sumData = await apiFetch<DashboardSummaryResponse>('/api/v1/dashboard/summary');
       setSummary(sumData);
-      setCategoriesTree(catData);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
@@ -149,34 +131,18 @@ export default function Dashboard() {
       });
     }
 
-    if (statDimension === 'Kategori') {
-      // Ambil kategori tingkat atas dari categoriesTree
-      const topCategories = (categoriesTree || [])
-        .filter((c) => c.parent_id === null)
-        .sort((a, b) => b.total_document_count - a.total_document_count);
-
-      return topCategories.map((cat) => {
-        const pct = `${((cat.total_document_count / total) * 100).toFixed(1)}%`;
-        const to = `/knowledge?category_id=${cat.id}`;
-        return {
-          label: cat.name,
-          value: cat.total_document_count,
-          pct,
-          to,
-        };
-      });
-    }
-
     return [];
-  }, [summary, categoriesTree, statDimension, totalCorpus]);
+  }, [summary, statDimension, totalCorpus]);
 
-  // Daftar opsi dimensi: sembunyikan Topik bila API aktif
+  // Daftar opsi dimensi: sembunyikan Topik bila API aktif.
+  // "Kategori" sengaja tidak ditampilkan: folder kategori KB tingkat atas disusun
+  // dengan pola {jenis}/{tahun}, sehingga isinya sama dengan "Jenis Regulasi".
   const dimensionOptions = isApiConfigured
-    ? ['Kategori', 'Jenis Regulasi', 'Tahun']
-    : ['Kategori', 'Jenis Regulasi', 'Tahun', 'Topik'];
+    ? ['Jenis Regulasi', 'Tahun']
+    : ['Jenis Regulasi', 'Tahun', 'Topik'];
 
   // Fallback data jika dimensi saat ini tidak ada
-  const activeDimension = dimensionOptions.includes(statDimension) ? statDimension : 'Kategori';
+  const activeDimension = dimensionOptions.includes(statDimension) ? statDimension : 'Jenis Regulasi';
 
   return (
     <div className="max-w-[1200px] mx-auto space-y-6">
