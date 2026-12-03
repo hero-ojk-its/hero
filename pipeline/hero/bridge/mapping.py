@@ -65,6 +65,16 @@ def _iso(value: Any) -> str | None:
     return s[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", s) else None
 
 
+def _bidang_baku(value: Any) -> str | None:
+    """Satukan label sektor ke kode kategori; kegagalan tidak membatalkan kiriman."""
+    try:
+        from hero.kb.classify import normalise_bidang
+
+        return normalise_bidang(value if value in (None, "") else str(value))
+    except Exception:                                            # noqa: BLE001
+        return str(value) if value not in (None, "") else None
+
+
 def _first(fields: dict[str, Any], names: tuple[str, ...]) -> Any:
     for n in names:
         v = fields.get(n)
@@ -139,7 +149,9 @@ def candidate_from_inventory(row: dict[str, Any], *, depth: int = 1,
         "doc_kind": BACKEND_DOC_KIND.get(doc_kind, "lainnya"),
         "regulation_number": row.get("number") or None,
         "regulation_type": (row.get("doc_type") or None),
-        "bidang": row.get("sektor") or None,
+        # Label sektor JDIH apa adanya ("IKNB (Sebelum UU Nomor 4 Tahun 2023)")
+        # menjadi filter tersendiri di layar KB; disatukan ke kode kategori.
+        "bidang": _bidang_baku(row.get("sektor")),
         "sub_bidang": _first(f, SUB_BIDANG_FIELDS),
         "release_date": _iso(_first(f, RELEASE_DATE_FIELDS)),
         "effective_date": _iso(_first(f, EFFECTIVE_DATE_FIELDS)),

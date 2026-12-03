@@ -122,6 +122,78 @@ def sektor_key(label: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\s*,\s*", ", ", label.strip().lower()))
 
 
+# Nilai `bidang` yang sudah ada di backend tetapi bukan kode kategori: label
+# panjang JDIH sudah tertangani `sektor_jdih`, sisanya kosakata yang dipakai
+# penghasil lain (deteksi sektor backend untuk unggah manual, label lama lapisan
+# data). Per 3 Des 2026 kolom `bidang` produksi punya 21 nilai berbeda untuk 9
+# kategori — "iknb" dan "IKNB" terhitung dua filter yang berbeda di layar KB.
+# Daftar ini sengaja eksplisit: menebak dengan pencocokan kata akan menyeret
+# "Fintech" (LPBBTI, diawasi IKNB) ke teknologi informasi.
+# Kunci ditulis TANPA tanda baca (lihat `_tanpa_tanda`), supaya "APU-PPT",
+# "APU PPT" dan "apu/ppt" sama-sama terbaca.
+_ALIAS_BIDANG: dict[str, str] = {
+    "asuransi": "iknb",
+    "perasuransian": "iknb",
+    "dana pensiun": "iknb",
+    "fintech": "iknb",                 # pinjol/LPBBTI diawasi IKNB (lihat `kecuali` di kategori.yaml)
+    "pasar modal": "pasar-modal",
+    "tata kelola it ai": "teknologi-informasi",
+    "tata kelola it dan ai": "teknologi-informasi",
+    "teknologi informasi": "teknologi-informasi",
+    "apu ppt": "apu-ppt",
+    "ppdp": "iknb",                    # Perasuransian, Penjaminan, Dana Pensiun (singkatan JDIH)
+    "pvml": "iknb",                    # Pembiayaan, Ventura, LKM, Lainnya
+    "epk": "perlindungan-konsumen",    # Edukasi & Pelindungan Konsumen
+}
+
+
+def _tanpa_tanda(kunci: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", kunci)).strip()
+
+
+def normalise_bidang(value: str | None, rules: "Rules | None" = None) -> str | None:
+    """Satukan nilai ``bidang`` ke KODE kategori (``iknb``, ``pasar-modal``, …).
+
+    Kode yang dipakai, bukan labelnya: kode adalah penanda yang stabil, sedangkan
+    label boleh berubah tanpa memindahkan data, dan mayoritas baris produksi
+    (1.179 dari 1.527) memang sudah berisi kode.
+
+    Dikenali: kode itu sendiri, label kategori, label sektor JDIH (termasuk
+    ejaannya yang tak konsisten), dan alias di ``_ALIAS_BIDANG``. Nilai yang
+    tidak dikenali dikembalikan apa adanya — menghapusnya akan menghilangkan
+    satu-satunya petunjuk kategori yang dimiliki dokumen itu.
+    """
+    if value is None:
+        return None
+    teks = " ".join(str(value).split())
+    if not teks:
+        return None
+    rules = rules or load_rules()
+    kunci = sektor_key(teks)
+    for peta in ({c.kode.lower(): c.kode for c in rules.kategori},
+                 {sektor_key(c.label): c.kode for c in rules.kategori},
+                 rules.sektor_map()):
+        if kunci in peta:
+            return peta[kunci]
+    # Ejaan yang berbeda hanya pada tanda baca ("APU-PPT" vs "APU PPT", label JDIH
+    # yang kadang tanpa spasi sesudah koma) tidak boleh menjadi kategori baru.
+    polos = _tanpa_tanda(kunci)
+    for peta in ({_tanpa_tanda(c.kode.lower()): c.kode for c in rules.kategori},
+                 {_tanpa_tanda(sektor_key(c.label)): c.kode for c in rules.kategori},
+                 {_tanpa_tanda(k): v for k, v in rules.sektor_map().items()},
+                 _ALIAS_BIDANG):
+        if polos in peta:
+            return peta[polos]
+    # JDIH kadang menulis dua sektor sekaligus ("Perbankan; Syariah"). Kolom
+    # `bidang` backend bernilai tunggal, dan sektor pertama adalah sektor
+    # pengawasnya — "Syariah" hanyalah sifat produknya.
+    if ";" in teks:
+        utama = normalise_bidang(teks.split(";", 1)[0], rules)
+        if utama and utama != teks.split(";", 1)[0].strip():
+            return utama
+    return teks
+
+
 def builtin_rules() -> Rules:
     return Rules([Category(code, code, kws) for code, kws in CATEGORY_RULES],
                  default=UNCLASSIFIED, cocok="substring", sumber="bawaan")

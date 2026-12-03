@@ -83,7 +83,9 @@ def test_kandidat_dari_register_memakai_nama_field_backend():
     assert c["size_bytes"] == 1048576 and c["size_source"] == "head"
     assert c["regulation_number"] == "11/POJK.03/2022"
     assert c["regulation_type"] == "POJK"
-    assert c["bidang"] == "Perbankan" and c["sub_bidang"] == "Bank Umum"
+    # Sektor JDIH disatukan ke KODE kategori: label dan kode yang bercampur
+    # membuat satu kategori tampil sebagai dua filter di layar KB (audit 3 Des 2026).
+    assert c["bidang"] == "perbankan" and c["sub_bidang"] == "Bank Umum"
     assert c["regulation_year"] == 2022
     assert c["status_keberlakuan"] == "berlaku"
     assert c["doc_kind"] == "utama"
