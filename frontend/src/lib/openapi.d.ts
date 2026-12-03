@@ -4201,7 +4201,7 @@ export interface components {
          * SearchSort
          * @enum {string}
          */
-        SearchSort: "relevance" | "release_date_desc" | "release_date_asc" | "created_desc" | "title_asc";
+        SearchSort: "relevance" | "release_date_desc" | "release_date_asc" | "created_desc" | "created_asc" | "title_asc";
         /**
          * SourceFileItem
          * @description Schema item berkas hasil pemindaian sumber

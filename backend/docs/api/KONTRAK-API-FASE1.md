@@ -714,7 +714,7 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
   - `date_to` (string/date ISO `YYYY-MM-DD`, opsional): Filter tanggal rilis akhir inklusif.
   - `year` (integer, opsional): Filter tahun rilis regulasi (contoh: `2026`).
   - `bidang` (string, opsional): Filter sektor regulasi (contoh: `Perbankan`, `Pasar Modal`, `BMKS`, `IKNB`).
-  - `sort` (string, opsional): Pengurutan hasil pencarian: `relevance` (default bila `q` terisi), `release_date_desc` (default bila `q` kosong), `release_date_asc`, `created_desc`, `title_asc`.
+  - `sort` (string, opsional): Pengurutan hasil pencarian: `relevance` (default bila `q` terisi), `release_date_desc` (default bila `q` kosong), `release_date_asc`, `created_desc` (waktu masuk KB terbaru), `created_asc` (waktu masuk KB terlama), `title_asc`.
   - `skip` (integer, opsional): Offset paginasi (default `0`, min `0`).
   - `limit` (integer, opsional): Batas dokumen per halaman (default `20`, min `1`, max `100`).
 

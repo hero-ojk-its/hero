@@ -13419,6 +13419,7 @@
           "release_date_desc",
           "release_date_asc",
           "created_desc",
+          "created_asc",
           "title_asc"
         ],
         "title": "SearchSort"

@@ -367,3 +367,37 @@ def test_s17_regulation_number_normalization_search(client, db_session):
     assert resp_space_q.status_code == 200
     assert resp_space_q.json()["items"][0]["id"] == doc_slash.id
 
+
+
+def test_s15_sort_created_desc_dan_asc(client, db_session, seed_search_data):
+    """S15: created_desc = waktu masuk KB terbaru dulu; created_asc = terlama dulu (urut created_at, bukan id)."""
+    from datetime import datetime, timedelta
+
+    docs = db_session.query(Document).order_by(Document.id.asc()).all()
+    base = datetime(2026, 1, 1, 8, 0, 0)
+    # Sengaja dibalik terhadap id agar terbukti urutan memakai created_at
+    for i, doc in enumerate(reversed(docs)):
+        doc.created_at = base + timedelta(hours=i)
+    db_session.flush()
+
+    resp_desc = client.get("/api/v1/documents/?sort=created_desc")
+    assert resp_desc.status_code == 200
+    assert resp_desc.json()["query"]["sort"] == "created_desc"
+    ids_desc = [item["id"] for item in resp_desc.json()["items"]]
+
+    resp_asc = client.get("/api/v1/documents/?sort=created_asc")
+    assert resp_asc.status_code == 200
+    assert resp_asc.json()["query"]["sort"] == "created_asc"
+    ids_asc = [item["id"] for item in resp_asc.json()["items"]]
+
+    # created_at terbesar dimiliki id terkecil -> created_desc = id naik, created_asc = id turun
+    assert ids_desc == sorted(ids_desc)
+    assert ids_asc == sorted(ids_asc, reverse=True)
+    assert len(ids_desc) == len(docs)
+
+
+def test_s16_tanpa_sort_tetap_release_date_desc(client, seed_search_data):
+    """S16: Tanpa parameter sort dan tanpa q, default backend tetap release_date_desc (kompatibel)."""
+    resp = client.get("/api/v1/documents/")
+    assert resp.status_code == 200
+    assert resp.json()["query"]["sort"] == "release_date_desc"
