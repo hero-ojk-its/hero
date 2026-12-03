@@ -327,6 +327,71 @@ def sinkron(
 
 
 # ---------------------------------------------------------------------------
+@bridge_app.command("identitas")
+def identitas(
+    kering: bool = typer.Option(False, "--kering",
+                                help="Tampilkan apa yang akan dikirim, tanpa mengirim."),
+    perbaiki_beda: bool = typer.Option(False, "--perbaiki-beda",
+                                       help="Timpa kunci yang berbeda dari yang terbaca "
+                                            "(memindahkan dokumen di graf — pakai sengaja)."),
+    tulis_jenis_beda: Optional[Path] = typer.Option(
+        None, "--tulis-jenis-beda",
+        help="Tulis ID dokumen yang jenisnya tak cocok dengan nomornya ke berkas "
+             "(satu per baris), untuk diantre ulang ekstraksinya."),
+    dsn: str = typer.Option(None, "--dsn", help="DSN Postgres backend; kosong = dari env."),
+    config: Path = CONFIG_OPT,
+) -> None:
+    """Isi `identity_key` backend untuk jenis yang backend tak bisa tebak (UU, PBI, dst).
+
+    Tanpa kunci ini, status dicabut/diubah dan rujukan draft ke peraturan itu tidak
+    pernah tersambung — 567 dokumen aktif per 3 Des 2026. Jalankan `--kering` dulu,
+    lalu `hero bridge relasi` sesudahnya agar statusnya ikut dihitung ulang.
+    """
+    from hero.bridge import pg
+    from hero.bridge.client import BackendClient
+    from hero.bridge.identitas import baca_dokumen, kirim, susun_laporan
+
+    settings, bridge = _ctx(config)
+    conn = pg.connect(dsn)
+    try:
+        rows = baca_dokumen(conn)
+    finally:
+        conn.close()
+    lap = susun_laporan(rows)
+    console.print(f"[green]Dokumen dibaca:[/] {len(rows)}")
+    console.print(json.dumps(lap.ringkas(), ensure_ascii=False, indent=2))
+    for r in lap.beda[:10]:
+        console.print(f"[yellow]beda:[/] #{r['document_id']} backend {r['identity_key_backend']} "
+                      f"≠ terbaca {r['terbaca']} ({r['nomor']})")
+    for r in lap.jenis_beda[:10]:
+        console.print(f"[yellow]jenis:[/] #{r['document_id']} tersimpan {r['jenis']} "
+                      f"≠ di nomor {r['jenis_di_nomor']} ({r['nomor']})")
+    for r in lap.tak_terbaca[:10]:
+        console.print(f"[red]nomor tak terbaca:[/] #{r['document_id']} "
+                      f"{r['jenis']} {r['nomor']} {r['tahun']}")
+    if tulis_jenis_beda and lap.jenis_beda:
+        # Jenis TIDAK diperbaiki dari sini: koreksinya ada di ekstraksi (kode jenis
+        # sudah diselaraskan dengan nomor), jadi yang berguna adalah daftar ID-nya.
+        tulis_jenis_beda.write_text(
+            "\n".join(str(r["document_id"]) for r in lap.jenis_beda) + "\n", encoding="utf-8")
+        console.print(f"[cyan]{len(lap.jenis_beda)} ID jenis-beda ditulis ke {tulis_jenis_beda}[/] "
+                      "— antre ulang ekstraksinya dulu (jenis dibaca ulang dari nomor), "
+                      "lalu jalankan perintah ini lagi.")
+    items = lap.items(perbaiki_beda=perbaiki_beda)
+    if not items:
+        console.print("[green]Tidak ada yang perlu diisi.[/]")
+        return
+    if kering:
+        console.print(f"[yellow]--kering: {len(items)} item TIDAK dikirim.[/]")
+        return
+    with BackendClient(bridge) as client:
+        res = kirim(client, items)
+    console.print(f"[green]Backend:[/] {json.dumps(res, ensure_ascii=False)}")
+    console.print("[cyan]Lanjutkan dengan `hero bridge relasi` agar status keberlakuan "
+                  "dihitung ulang memakai kunci yang baru terisi.[/]")
+
+
+# ---------------------------------------------------------------------------
 @bridge_app.command("relasi")
 def relasi(
     kering: bool = typer.Option(False, "--kering",

@@ -152,3 +152,75 @@ def test_dokumen_berhalaman_judul_tidak_berubah():
     assert md.doc_type == "POJK"
     assert md.number == "12/POJK.03/2021"
     assert md.subject and "KONSOLIDASI BANK UMUM" in md.subject
+
+
+# --- Bapepam & keselarasan jenis dengan nomor (temuan audit 3 Des 2026) -------
+# Produksi: 147 keputusan/peraturan Ketua Bapepam-LK tersimpan berjenis "UU"
+# karena halaman judulnya tidak dikenal dan klausul Mengingat menyebut
+# "Undang-Undang Nomor 8 Tahun 1995". Dampaknya terlihat mitra: dashboard
+# melaporkan 183 UU (hanya ±31 yang benar) dan urutan hierarki peraturan salah.
+
+BAPEPAM_KEP = (
+    "KEMENTERIAN KEUANGAN REPUBLIK INDONESIA\n"
+    "BADAN PENGAWAS PASAR MODAL DAN LEMBAGA KEUANGAN\n\nSALINAN\n"
+    "KEPUTUSAN KETUA BADAN PENGAWAS PASAR MODAL\nDAN LEMBAGA KEUANGAN\n"
+    "NOMOR: KEP-712/BL/2012\nTENTANG\nPEMERINGKATAN EFEK BERSIFAT UTANG\n"
+    "KETUA BADAN PENGAWAS PASAR MODAL DAN LEMBAGA KEUANGAN,\n"
+    "Menimbang: bahwa perlu diatur;\n"
+    "Mengingat: 1. Undang-Undang Nomor 8 Tahun 1995 tentang Pasar Modal;\n"
+)
+BAPEPAM_PER = (
+    "BADAN PENGAWAS PASAR MODAL DAN LEMBAGA KEUANGAN\n\nSALINAN\n"
+    "PERATURAN KETUA BADAN PENGAWAS PASAR MODAL\nDAN LEMBAGA KEUANGAN\n\n"
+    "NOMOR : PER-09/BL/2011\n\nTENTANG\nPEDOMAN PERHITUNGAN BATAS SOLVABILITAS\n"
+    "Mengingat: Undang-Undang Nomor 2 Tahun 1992 tentang Usaha Perasuransian;\n"
+)
+
+
+def test_keputusan_ketua_bapepam_bukan_undang_undang():
+    md = extract_metadata(BAPEPAM_KEP)
+    assert md.doc_type == "BAPEPAM"
+    assert md.number == "KEP-712/BL/2012" and md.year == 2012
+
+
+def test_peraturan_ketua_bapepam_bernomor_per_terbaca():
+    md = extract_metadata(BAPEPAM_PER)
+    assert md.doc_type == "BAPEPAM"
+    assert md.number == "PER-09/BL/2011" and md.year == 2011
+
+
+def test_identitas_bapepam_terbentuk_sehingga_relasinya_tidak_terputus():
+    from hero.graph.identity import ref_for_record
+
+    md = extract_metadata(BAPEPAM_KEP)
+    assert ref_for_record(md.doc_type, md.number, md.year).key == "BAPEPAM|KEP-712/BL|2012"
+    md = extract_metadata(BAPEPAM_PER)
+    assert ref_for_record(md.doc_type, md.number, md.year).key == "BAPEPAM|PER-09/BL|2011"
+
+
+def test_kode_di_dalam_nomor_mengalahkan_kata_di_halaman():
+    from hero.extract.metadata import _selaraskan_jenis
+
+    # Produksi #1586: "SE" padahal nomornya PBI; #456: "SE" padahal SEOJK.
+    assert _selaraskan_jenis("SE", None, "11/3/PBI/2009")[0] == "PBI"
+    assert _selaraskan_jenis("SE", None, "11/SEOJK.03/2023")[0] == "SEOJK"
+    assert _selaraskan_jenis("UU", None, "KEP-712/BL/2012")[0] == "BAPEPAM"
+    assert _selaraskan_jenis("PERATURAN/KEPUTUSAN MENTRI", None, "91/PMK.05/2005")[0] == "PERMEN"
+
+
+def test_nomor_tanpa_kode_tidak_mengubah_jenis():
+    from hero.extract.metadata import _selaraskan_jenis
+
+    # "40" / "8 Tahun 1995" tidak membuktikan jenis apa pun — jangan menebak.
+    for nomor in ("40", "8 Tahun 1995", "13 Tahun 1968", None):
+        assert _selaraskan_jenis("UU", "Undang-Undang", nomor)[0] == "UU"
+    # Nama berbeda untuk benda yang sama tidak boleh dianggap tak cocok.
+    assert _selaraskan_jenis("KEPDK", "Keputusan Dewan Komisioner OJK",
+                             "12/KDK.02/2024")[0] == "KEPDK"
+
+
+def test_undang_undang_asli_tetap_undang_undang():
+    teks = ("UNDANG-UNDANG REPUBLIK INDONESIA\nNOMOR 21 TAHUN 2011\nTENTANG\n"
+            "OTORITAS JASA KEUANGAN\nDENGAN RAHMAT TUHAN YANG MAHA ESA\n")
+    md = extract_metadata(teks)
+    assert md.doc_type == "UU" and md.number == "21 Tahun 2011"

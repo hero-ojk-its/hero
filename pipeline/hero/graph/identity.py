@@ -70,6 +70,10 @@ _OJK_SLASH_TAHUN = re.compile(  # 11/POJK.03 Tahun 2022  (JDIH Landasan style)
 _BI = re.compile(              # 8/5/PBI/2006 · 13/15/DPbS · 32/52/KEP/DIR
     r"(\d+)\s*/\s*(\d+)\s*/\s*([A-Z]{2,8}(?:\s*/\s*DIR)?)(?:\s*/\s*(\d{4}))?", re.I)
 _KEP = re.compile(r"Kep\s*-?\s*(\d+)\s*/\s*([A-Z]{1,4})\s*/\s*(\d{4})", re.I)
+# "PER-09/BL/2011", "PER- 07 /BL/2012" — Peraturan Ketua Bapepam-LK. Bentuknya sama
+# dengan KEP-… dan penerbitnya sama; tanpa pola ini 10 dokumen produksi tidak punya
+# identitas sama sekali, jadi relasi ke mereka selalu terputus (temuan 3 Des 2026).
+_PER_BL = re.compile(r"\bPER\s*-?\s*(\d+)\s*/\s*([A-Z]{1,4})\s*/\s*(\d{4})", re.I)
 _NOMOR_TAHUN = re.compile(r"Nomor\s*:?\s*(\d+)[A-Z]?\s+Tahun\s+(\d{4})", re.I)
 _BARE_TAHUN = re.compile(r"^\s*(?:[A-Z]{2,8}\s+)?(\d+)\s+Tahun\s+(\d{4})\s*$", re.I)
 _UUD = re.compile(r"undang[- ]?undang dasar|\buud\b", re.I)
@@ -135,6 +139,10 @@ def canonical_ref(text: str | None, *, type_hint: str | None = None) -> RegRef |
     m = _KEP.search(head)
     if m:
         return _ref("BAPEPAM", f"KEP-{m.group(1)}/{m.group(2)}", int(m.group(3)))
+
+    m = _PER_BL.search(head)
+    if m:
+        return _ref("BAPEPAM", f"PER-{m.group(1)}/{m.group(2)}", int(m.group(3)))
 
     m = _BI.search(head)
     if m:

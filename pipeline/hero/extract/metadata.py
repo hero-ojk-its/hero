@@ -40,6 +40,14 @@ DOC_TYPES: list[tuple[str, str, str]] = [
     ("UU", "Undang-Undang", r"UNDANG[-\s]?UNDANG\s+REPUBLIK\s+INDONESIA"),
     ("KEPDIR", "Keputusan Direksi", r"KEPUTUSAN\s+(?:DEWAN\s+)?DIREKSI"),
     ("SE", "Surat Edaran", r"SURAT\s+EDARAN"),
+    # Bapepam / Bapepam-LK — peraturan pasar modal sebelum OJK, masih berlaku dan
+    # masih dirujuk draft. Harus berada SEBELUM pola "UNDANG-UNDANG" yang longgar
+    # di bawah: dokumen ini membuka Mengingat dengan "Undang-Undang Nomor 8 Tahun
+    # 1995", sehingga 145 keputusan Bapepam di produksi tersimpan berjenis "UU"
+    # (temuan 3 Des 2026) dan ikut teratas saat mitra mengurutkan hierarki.
+    ("BAPEPAM", "Keputusan Ketua Bapepam",
+     r"(?:KEPUTUSAN|PERATURAN)\s+KETUA\s+BADAN\s+PENGAWAS\s+PASAR\s+MODAL"),
+    ("BAPEPAM", "Keputusan Ketua Bapepam", r"KETUA\s+BAPEPAM(?:\s*[-–]\s*LK)?"),
     ("UU", "Undang-Undang", r"\bUNDANG[-\s]?UNDANG\b"),
     ("PERDA", "Peraturan Daerah", r"PERATURAN\s+DAERAH"),
     # English translations published alongside the Indonesian originals.
@@ -87,6 +95,16 @@ RE_NUMBER_SLASH = re.compile(
 RE_NUMBER_TAHUN = re.compile(
     r"(?:NOMOR|NUMBER)\s*[:.]?\s*([0-9]{1,4})\s+(?:TAHUN|YEAR|OF)\s+"
     r"((?:19|20)\d{2})", re.IGNORECASE)
+# "NOMOR: KEP-712/BL/2012" · "NOMOR : PER-09/BL/2011" · "KEP- 669/BL/2012"
+# Nomor Bapepam/Bapepam-LK diawali huruf, jadi pola NOMOR di atas (yang menuntut
+# angka sesudah "NOMOR") melewatkannya: 155 dokumen produksi tidak punya nomor
+# yang terbaca dari halaman judulnya (temuan 3 Des 2026). "NOMOR" dibuat opsional
+# karena sebagian salinan menulis nomornya tanpa kata itu.
+RE_NUMBER_KEP = re.compile(
+    r"(?:NOMOR|NUMBER)?\s*[:.]?\s*"
+    r"\b((?:KEP|PER)\s*-?\s*[0-9]{1,4}\s*/\s*[A-Za-z]{1,6}(?:\.[A-Za-z0-9]{1,4})?"
+    r"\s*/\s*(?:19|20)\d{2})\b",
+    re.IGNORECASE)
 RE_BARE_SLASH = re.compile(
     r"\b([0-9]{1,3}\s*/\s*(?:[0-9]{1,3}\s*/\s*)?"
     r"(?:POJK|SEOJK|PBI|PADK|PADG|SEBI|PMK|PER)[A-Za-z0-9.\-]*"
@@ -293,12 +311,18 @@ def _extract_number(block: str) -> tuple[str | None, str | None, int | None]:
     """
     slash = list(RE_NUMBER_SLASH.finditer(block))
     tahun = list(RE_NUMBER_TAHUN.finditer(block))
+    kep = list(RE_NUMBER_KEP.finditer(block))
 
     best = None
     if slash:
         best = ("slash", slash[-1])
     if tahun and (best is None or tahun[-1].start() > best[1].start()):
         best = ("tahun", tahun[-1])
+    # Nomor Bapepam menang bila ia yang terakhir ATAU bila pola lain hanya
+    # menangkap potongannya ("712/BL/2012" tanpa "KEP-"): awalan itu bagian
+    # dari identitasnya, dan tanpa awalan kuncinya tak bisa dibentuk.
+    if kep and (best is None or kep[-1].end() >= best[1].end()):
+        best = ("kep", kep[-1])
 
     if best is not None:
         kind, m = best
@@ -445,6 +469,52 @@ def _build_title(md: RegulationMetadata) -> str | None:
     return title or None
 
 
+# Kode jenis di ``hero.graph.identity`` dan di ``DOC_TYPES`` tumbuh terpisah dan
+# sebagian memakai nama berbeda untuk benda yang sama. Jenis di sini adalah yang
+# tampil di layar dan yang dipakai pemilih kata ringkasan, jadi kosakata metadata
+# yang menang; peta ini hanya untuk MEMBANDINGKAN keduanya.
+_JENIS_IDENTITAS_KE_METADATA = {
+    "KDK": "KEPDK",        # Keputusan Dewan Komisioner
+    "PMK": "PERMEN",       # Peraturan Menteri (Keuangan)
+    "KMK": "KEPMEN",       # Keputusan Menteri (Keuangan)
+    "SKDIR": "KEPDIR",     # Surat Keputusan Direksi BI
+}
+
+
+def _selaraskan_jenis(jenis: str | None, label: str | None,
+                      nomor: str | None) -> tuple[str | None, str | None]:
+    """Kode di DALAM nomor mengalahkan jenis yang terbaca dari kata-kata di halaman.
+
+    "KEP-712/BL/2012" adalah keputusan Bapepam dan "11/3/PBI/2009" adalah PBI, apa
+    pun yang tertulis di sekitarnya. Kata-kata di halaman judul bisa tertukar dengan
+    klausul Mengingat (lihat catatan BAPEPAM di ``DOC_TYPES``) atau hilang karena
+    OCR; nomor jauh lebih stabil. Dipakai juga oleh identitas kanonik
+    (``hero.graph.identity``), sehingga jenis di backend dan kunci di graf tidak
+    lagi bisa berbeda — 234 dokumen produksi berbeda per 3 Des 2026.
+
+    Nomor yang tidak memuat kode apa pun ("40", "8 Tahun 1995") tidak mengubah apa-apa.
+    """
+    if not nomor:
+        return jenis, label
+    try:
+        from hero.graph.identity import canonical_ref
+
+        ref = canonical_ref(nomor)
+    except Exception:                                            # noqa: BLE001
+        return jenis, label
+    if ref is None:
+        return jenis, label
+    kode = _JENIS_IDENTITAS_KE_METADATA.get(ref.jenis, ref.jenis)
+    if kode == jenis:
+        return jenis, label
+    # Hanya untuk jenis yang kodenya memang tertulis di nomor; "UU|40|2014" datang
+    # dari pola "Nomor … Tahun …" yang tidak membuktikan jenis apa pun.
+    if kode in {"UU", "UUD"}:
+        return jenis, label
+    baru = next((lbl for code, lbl, _ in DOC_TYPES if code == kode), None)
+    return kode, baru or kode
+
+
 def extract_metadata(
     text: str,
     pdf_metadata: dict | None = None,
@@ -472,6 +542,8 @@ def extract_metadata(
             "NOMOR " + filename.replace("_", "/"))
     if md.number:
         score += 0.3
+        md.doc_type, md.doc_type_label = _selaraskan_jenis(md.doc_type, md.doc_type_label,
+                                                           md.number_raw or md.number)
 
     # Blok identitas lebih dipercaya daripada teks penuh: pada dokumen yang
     # teksnya dibuka langsung oleh preambul, "TENTANG" pertama di seluruh teks
