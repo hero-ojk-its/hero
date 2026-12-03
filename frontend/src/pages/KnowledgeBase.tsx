@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
+  ArrowUpDown,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppBreadcrumb from '../components/common/AppBreadcrumb';
@@ -53,6 +54,46 @@ const fallbackFilterOptions: Record<string, string[]> = {
 
 /** Penanda "semua status"; nilai lain pada filter status selalu nilai enum backend */
 const SEMUA_STATUS = 'Semua Status';
+
+/**
+ * Pengurutan daftar KB (param `sort` GET /api/v1/documents/, lihat SearchSort backend).
+ * `null` = otomatis: Relevansi saat ada kata kunci, selain itu Terakhir ditambahkan.
+ */
+type UrutanKB =
+  | 'created_desc'
+  | 'created_asc'
+  | 'release_date_desc'
+  | 'release_date_asc'
+  | 'title_asc'
+  | 'relevance';
+
+const LABEL_URUTAN: Record<UrutanKB, string> = {
+  relevance: 'Relevansi',
+  created_desc: 'Terakhir ditambahkan',
+  created_asc: 'Pertama ditambahkan',
+  release_date_desc: 'Tanggal terbit (terbaru)',
+  release_date_asc: 'Tanggal terbit (terlama)',
+  title_asc: 'Judul A–Z',
+};
+
+const URUTAN_TANPA_KATA_KUNCI: UrutanKB[] = [
+  'created_desc',
+  'created_asc',
+  'release_date_desc',
+  'release_date_asc',
+  'title_asc',
+];
+
+function urutanDariParam(nilai: string | null): UrutanKB | null {
+  return nilai && Object.prototype.hasOwnProperty.call(LABEL_URUTAN, nilai) ? (nilai as UrutanKB) : null;
+}
+
+/** Relevansi hanya berarti bila ada kata kunci; tanpa kata kunci kembali ke Terakhir ditambahkan */
+function urutanEfektif(pilihan: UrutanKB | null, adaKataKunci: boolean): UrutanKB {
+  if (pilihan === null) return adaKataKunci ? 'relevance' : 'created_desc';
+  if (pilihan === 'relevance' && !adaKataKunci) return 'created_desc';
+  return pilihan;
+}
 const statusOptions: readonly string[] = [SEMUA_STATUS, ...STATUS_KEBERLAKUAN_OPSI];
 const labelOpsiStatus = (nilai: string) => (nilai === SEMUA_STATUS ? SEMUA_STATUS : labelStatusKeberlakuan(nilai));
 /** Param URL (?status_keberlakuan= dari Dashboard, termasuk label lama "aktif") -> nilai enum */
@@ -123,6 +164,15 @@ export default function KnowledgeBase() {
   const [selectedBidang, setSelectedBidang] = useState<string>('Semua Bidang');
   const [selectedStatus, setSelectedStatus] = useState<string>(initialStatus);
   const [selectedSumber, setSelectedSumber] = useState<string>('Semua Sumber'); // Dipakai di mode contoh
+  // Urutan: null = otomatis (lihat urutanEfektif); bisa diisi dari ?sort= di URL
+  const [selectedSort, setSelectedSort] = useState<UrutanKB | null>(() =>
+    urutanDariParam(searchParams.get('sort'))
+  );
+  const adaKataKunci = debouncedQuery.trim() !== '';
+  const effectiveSort = urutanEfektif(selectedSort, adaKataKunci);
+  const sortOptions: UrutanKB[] = adaKataKunci
+    ? ['relevance', ...URUTAN_TANPA_KATA_KUNCI]
+    : URUTAN_TANPA_KATA_KUNCI;
 
   // Paginasi
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -157,6 +207,7 @@ export default function KnowledgeBase() {
         skip,
         limit: pageSize,
         document_role: 'corpus_eksisting',
+        sort: effectiveSort,
       };
 
       if (debouncedQuery.trim()) {
@@ -190,6 +241,7 @@ export default function KnowledgeBase() {
       selectedBidang,
       selectedKategori.id,
       selectedStatus,
+      effectiveSort,
     ],
     isApiConfigured
   );
@@ -488,6 +540,7 @@ export default function KnowledgeBase() {
     setSelectedBidang('Semua Bidang');
     setSelectedStatus(SEMUA_STATUS);
     setSelectedSumber('Semua Sumber');
+    setSelectedSort(null);
     setCurrentPage(1);
   };
 
@@ -852,6 +905,51 @@ export default function KnowledgeBase() {
               </div>
             )}
           </div>
+
+          {/* Urutkan (hanya mode API: pengurutan dilakukan backend) */}
+          {isApiConfigured && (
+            <div className="relative filter-dropdown-container">
+              <button
+                onClick={() => setOpenFilter(openFilter === 'Urutkan' ? null : 'Urutkan')}
+                aria-label={`Urutkan: ${LABEL_URUTAN[effectiveSort]}`}
+                title="Urutkan daftar regulasi"
+                className={`flex items-center gap-2 px-3.5 py-2 bg-white border rounded-lg text-sm font-medium transition-colors shadow-sm ${
+                  openFilter === 'Urutkan'
+                    ? 'border-red-500 text-red-700 ring-2 ring-red-500/20'
+                    : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
+                }`}
+              >
+                <ArrowUpDown className="w-4 h-4 text-gray-500" aria-hidden="true" />
+                <span>{LABEL_URUTAN[effectiveSort]}</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform ${
+                    openFilter === 'Urutkan' ? 'rotate-180 text-red-500' : 'text-gray-400'
+                  }`}
+                />
+              </button>
+
+              {openFilter === 'Urutkan' && (
+                <div className="absolute top-full left-0 mt-2 w-60 bg-white border border-gray-200 rounded-xl shadow-xl z-30 py-2 max-h-72 overflow-y-auto">
+                  {sortOptions.map((option) => (
+                    <button
+                      key={option}
+                      onClick={() => {
+                        setSelectedSort(option);
+                        setOpenFilter(null);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center justify-between ${
+                        effectiveSort === option ? 'bg-red-50 text-red-700 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      <span>{LABEL_URUTAN[option]}</span>
+                      {effectiveSort === option && <CheckCircle className="w-4 h-4 text-red-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Filter 6: Sumber (Hanya relevan di mode contoh bila ada) */}
           {!isApiConfigured && (

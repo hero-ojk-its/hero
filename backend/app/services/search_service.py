@@ -51,7 +51,8 @@ class SearchSort(str, enum.Enum):
     relevance = "relevance"                  # default bila q terisi
     release_date_desc = "release_date_desc"  # default bila q kosong
     release_date_asc = "release_date_asc"
-    created_desc = "created_desc"
+    created_desc = "created_desc"            # waktu masuk KB, terbaru dulu
+    created_asc = "created_asc"              # waktu masuk KB, terlama dulu
     title_asc = "title_asc"
 
 
@@ -259,6 +260,11 @@ class SearchService:
             order_by_clauses.extend([
                 Document.created_at.desc().nulls_last(),
                 Document.id.desc(),
+            ])
+        elif effective_sort == SearchSort.created_asc:
+            order_by_clauses.extend([
+                Document.created_at.asc().nulls_last(),
+                Document.id.asc(),
             ])
         elif effective_sort == SearchSort.title_asc:
             order_by_clauses.extend([
