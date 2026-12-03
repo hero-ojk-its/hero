@@ -357,22 +357,21 @@ def create_app(settings: Settings | None = None, bridge: BridgeSettings | None =
         from hero.harmonisasi.engine import draft_from_catalog, harmonise
 
         doc_id = _require_mapped(st, document_id)
+        # Korpus dibatasi SEBELUM pencocokan, bukan dengan membuang temuan sesudahnya:
+        # pasal draft yang padanan terbaiknya tak diizinkan tetap dapat padanan
+        # berikutnya yang boleh, dan ringkasan tetap cocok dengan daftar temuan.
+        hanya = _doc_ids_pembanding(st, pembanding)
         conn = st.catalog()
         try:
             try:
                 draft = draft_from_catalog(conn, doc_id)
             except KeyError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            report = harmonise(conn, draft, st.hcfg())
+            report = harmonise(conn, draft, st.hcfg(), hanya_dokumen=hanya)
         finally:
             conn.close()
         out = _rewrite_refs(report.to_dict(), st)
         out["draft"]["document_id"] = document_id
-        if pembanding:
-            allowed = {int(i) for i in pembanding}
-            out["temuan"] = [t for t in out["temuan"]
-                             if not t.get("pembanding")
-                             or t["pembanding"].get("document_id") in allowed]
         return out
 
     # -- draft tanggapan berbasis PoV (URD 3.5) ---------------------------
@@ -387,7 +386,10 @@ def create_app(settings: Settings | None = None, bridge: BridgeSettings | None =
                   dengan_harmonisasi: bool = Query(True, description="sertakan temuan harmonisasi"),
                   sudah: Optional[dict[str, str]] = Body(
                       None, description="Tanggapan yang sudah ditulis analis per pasal, mis. "
-                                        "{\"Pasal 5\": \"…\"} — untuk pemeriksaan kelengkapan.")
+                                        "{\"Pasal 5\": \"…\"} — untuk pemeriksaan kelengkapan."),
+                  pembanding: Optional[list[int]] = Query(
+                      None, description="Batasi korpus harmonisasi ke dokumen backend ini "
+                                        "(sama seperti POST /harmonisasi).")
                   ) -> dict[str, Any]:
         """Draft tanggapan dari sudut pandang unit: pasal berdampak beserta alasannya (FR-POV-05),
         checklist pasal wajib ditanggapi (FR-POV-03), dan narasi berformat catatan dinas (FR-POV-04).
@@ -406,7 +408,9 @@ def create_app(settings: Settings | None = None, bridge: BridgeSettings | None =
                 draft = draft_from_catalog(conn, doc_id)
             except KeyError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            h = harmonise(conn, draft, st.hcfg()).to_dict() if dengan_harmonisasi else None
+            h = (harmonise(conn, draft, st.hcfg(),
+                           hanya_dokumen=_doc_ids_pembanding(st, pembanding)).to_dict()
+                 if dengan_harmonisasi else None)
         finally:
             conn.close()
         out = susun_tanggapan(draft.judul, draft.articles, prof, h, sudah).to_dict()
@@ -465,6 +469,19 @@ def _require_mapped(st: MlState, document_id: int) -> str:
         raise HTTPException(404, f"dokumen {document_id} belum tercermin di lapisan data.{sebab} "
                                  f"Jalankan: hero bridge sinkron --dokumen {document_id}")
     return doc_id
+
+
+def _doc_ids_pembanding(st: MlState, pembanding: Optional[list[int]]) -> Optional[set[str]]:
+    """``document_id`` backend → ``doc_id`` katalog, untuk membatasi korpus harmonisasi.
+
+    ``None`` (tidak dibatasi) dibedakan dari himpunan kosong: himpunan kosong berarti
+    tidak ada satu pun pembanding yang boleh dibandingkan, dan laporannya harus
+    mengatakan itu, bukan diam-diam membandingkan seluruh Knowledge Base.
+    """
+    if not pembanding:
+        return None
+    peta = st.state.doc_map()
+    return {doc_id for bid in pembanding if (doc_id := peta.get(int(bid))) is not None}
 
 
 def _cari_pgvector(st: MlState, q: str, k: int) -> dict[str, Any]:

@@ -247,6 +247,18 @@ class BackendClient:
         sisipan = "?reset_percobaan=true" if reset_percobaan else ""
         return self._json("POST", f"/api/v1/internal/extraction/requeue/{document_id}{sisipan}")
 
+    def patch_document_identity(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """``PATCH /internal/documents/identity`` — isi ``identity_key`` massal (Langkah 17).
+
+        Satu permintaan menjalankan cek duplikat dan hitung ulang status versi per
+        dokumen, jadi 500 item bisa memakan waktu: batas bacanya dilonggarkan seperti
+        ``sync_relations``.
+        """
+        sambung, baca = self.s.request_timeout
+        baca = None if baca is None else max(baca, 300.0)
+        return self._json("PATCH", "/api/v1/internal/documents/identity", json=items,
+                          timeout=(sambung, baca))
+
     def sync_relations(self, body: dict[str, Any]) -> dict[str, Any]:
         """``POST /internal/relations`` — graf relasi + status node (lihat ``bridge/relasi.py``)."""
         sambung, baca = self.s.request_timeout

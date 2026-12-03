@@ -485,3 +485,55 @@ def test_klausul_templat_tidak_disebut_tumpang_tindih_karena_makna_saja():
              "administratif berupa teguran tertulis.")
     assert klausul_templat(draft)
     assert classify(draft, _art(lama), 0.7, False, CFG, semantik=0.95)[0] != "duplikasi"
+
+
+# --- korpus dibatasi pemanggil (gerbang hak akses backend) ------------------
+# Sampai 2 Des 2026 gerbang backend membuang temuan SESUDAH pencocokan: ringkasan
+# draft #2028 menyebut 49 pasal sedangkan daftar temuannya 44. Pembatasan korpus
+# harus dilakukan sebelum pencocokan, supaya keduanya selalu sama.
+
+def _korpus_dua_dokumen(tmp_path):
+    cat = Catalog(tmp_path / "c.db")
+    _seed(cat, "boleh", "14 Tahun 2023", 2023, "Perdagangan Karbon", {
+        "3": "Unit Karbon yang diperdagangkan wajib dicatatkan pada Sistem Registri Nasional "
+             "paling lambat 5 (lima) hari kerja sebelum perdagangan."})
+    _seed(cat, "terlarang", "9 Tahun 2024", 2024, "Registri Karbon", {
+        "7": "Unit Karbon yang diperdagangkan wajib dicatatkan pada Sistem Registri Nasional "
+             "paling lambat 10 (sepuluh) hari kerja sebelum perdagangan dilakukan."})
+    cat.conn.commit()
+    return cat
+
+
+def _draft_karbon():
+    return DraftDoc("Rancangan POJK tentang Registri Karbon", None, "Pasal 1 ...", [PASAL_3_BARU])
+
+
+def test_korpus_dibatasi_memindahkan_padanan_ke_dokumen_yang_diizinkan(tmp_path):
+    cat = _korpus_dua_dokumen(tmp_path)
+    penuh = harmonise(cat.conn, _draft_karbon(), CFG)
+    assert penuh.temuan[0].pembanding["doc_id"] == "terlarang"   # padanan terbaik, tanpa batasan
+
+    rep = harmonise(cat.conn, _draft_karbon(), CFG, hanya_dokumen={"boleh"})
+    # Temuannya tidak hilang: pasal draft dapat padanan terbaik DARI korpus yang diizinkan.
+    assert len(rep.temuan) == 1 and rep.temuan[0].pembanding["doc_id"] == "boleh"
+    assert rep.ringkasan["dokumen_korpus"] == 1
+    assert {k["doc_id"] for k in rep.kandidat} == {"boleh"}
+    assert rep.relasi["korpus_dibatasi_pemanggil"] == 1
+
+
+def test_jumlah_temuan_selalu_sama_dengan_ringkasan_saat_korpus_dibatasi(tmp_path):
+    cat = _korpus_dua_dokumen(tmp_path)
+    rep = harmonise(cat.conn, _draft_karbon(), CFG, hanya_dokumen={"boleh"})
+    d = rep.to_dict()
+    assert len(d["temuan"]) == d["ringkasan"]["pasal_draft"]
+    assert sum(d["ringkasan"]["per_jenis"].values()) == len(d["temuan"])
+
+
+def test_korpus_dibatasi_habis_menyebut_sebabnya_bukan_draft_tak_terbaca(tmp_path):
+    cat = _korpus_dua_dokumen(tmp_path)
+    rep = harmonise(cat.conn, _draft_karbon(), CFG, hanya_dokumen=set())
+    # Himpunan kosong = tidak ada pembanding yang diizinkan; JANGAN diam-diam
+    # dibandingkan dengan seluruh KB, dan jangan disebut draft tanpa pasal.
+    assert rep.ringkasan["pasal_korpus"] == 0 and rep.ringkasan["pasal_draft"] == 1
+    assert "pembanding" in rep.ringkasan["galat"]
+    assert any("bridge sinkron" in r for r in rep.rekomendasi)

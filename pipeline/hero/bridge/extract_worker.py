@@ -189,11 +189,13 @@ class ExtractionWorker:
 
     # -- bagian-bagian ---------------------------------------------------
     def _bidang(self, md, text: str) -> str | None:
-        """Kategori peraturan sebagai label ``bidang`` backend (filter di layar KB).
+        """Kategori peraturan sebagai nilai ``bidang`` backend (filter di layar KB).
 
         Aturannya ada di ``config/kategori.yaml`` (ADR-07), bukan di kode. Yang
-        dikirim adalah labelnya ("IKNB"), bukan kode slug-nya ("iknb"), karena
-        nilai itu tampil apa adanya di UI.
+        dikirim adalah KODE kategori ("iknb"), bukan labelnya ("IKNB"): label dan
+        kode yang bercampur membuat satu kategori tampil sebagai dua filter
+        berbeda di layar KB — per 3 Des 2026 kolom ini punya 21 nilai untuk 9
+        kategori, dan 1.179 dari 1.527 baris memang sudah berisi kode.
         """
         try:
             from hero.kb.classify import classify
@@ -201,7 +203,7 @@ class ExtractionWorker:
                 from hero.kb.classify import load_rules
                 self._rules = load_rules(self.settings.classification.rules_file)
             code, _hits = classify(md, text, None, self._rules)
-            return next((c.label for c in self._rules.kategori if c.kode == code), None)
+            return next((c.kode for c in self._rules.kategori if c.kode == code), None)
         except Exception as exc:                                 # noqa: BLE001
             log.debug("klasifikasi kategori dilewati: %s", exc)
             return None
