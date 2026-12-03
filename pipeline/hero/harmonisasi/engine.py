@@ -381,10 +381,19 @@ class CorpusArticle:
 
 
 def load_corpus(conn: sqlite3.Connection, cfg: dict[str, Any], exclude_doc: str | None,
-                exclude_key: str | None, only_keys: set[str] | None = None) -> list[CorpusArticle]:
+                exclude_key: str | None, only_keys: set[str] | None = None,
+                hanya_dokumen: set[str] | None = None) -> list[CorpusArticle]:
     """Pasal pembanding. ``only_keys`` = mode terarah: hanya peraturan yang dinyatakan
     diubah/dicabut draft, apa pun statusnya di KB (yang dicabut tetap dibandingkan — draft
-    yang mencabut justru harus disandingkan dengan yang dicabutnya)."""
+    yang mencabut justru harus disandingkan dengan yang dicabutnya).
+
+    ``hanya_dokumen`` membatasi korpus ke ``doc_id`` tertentu — dipakai pemanggil yang
+    sudah tahu dokumen mana yang boleh dibandingkan (gerbang hak akses backend, yang
+    mengirim daftar ``pembanding``). Pembatasan dilakukan DI SINI, sebelum pencocokan,
+    supaya setiap pasal draft mendapat padanan dari korpus yang diizinkan. Menyaring
+    temuan SESUDAH pencocokan tidak sama: pasal yang padanan terbaiknya ternyata tak
+    diizinkan kehilangan temuannya sama sekali, padahal padanan kedua mungkin boleh.
+    """
     from hero.graph.identity import ref_for_record
 
     skip = set(cfg["korpus"].get("kecualikan_status") or [])
@@ -398,6 +407,8 @@ def load_corpus(conn: sqlite3.Connection, cfg: dict[str, Any], exclude_doc: str 
         "WHERE status = 'ingested'").fetchall()
     turunan = status_turunan(conn)
     for d in docs:
+        if hanya_dokumen is not None and d["doc_id"] not in hanya_dokumen:
+            continue
         ref = ref_for_record(d["doc_type"], d["number"], d["year"])
         key = ref.key if ref else None
         # Status diturunkan dari relasi antar-peraturan di graf (mis. dicabut oleh peraturan lain
@@ -622,7 +633,8 @@ def _urut_pasal(nomor: set[str] | list[str]) -> list[str]:
 
 
 def pilih_korpus(conn: sqlite3.Connection, cfg: dict[str, Any], draft: DraftDoc,
-                 refs: list[Reference]) -> tuple[list[CorpusArticle], dict[str, Any]]:
+                 refs: list[Reference], hanya_dokumen: set[str] | None = None,
+                 ) -> tuple[list[CorpusArticle], dict[str, Any]]:
     """Kata kunci dulu, kemiripan kemudian (Weekly #10, keputusan 3).
 
     * Draft menyatakan mengubah / mencabut (sebagian) peraturan yang ADA di KB →
@@ -639,7 +651,8 @@ def pilih_korpus(conn: sqlite3.Connection, cfg: dict[str, Any], draft: DraftDoc,
     }
     if sasaran and cfg.get("relasi", {}).get("terarah", True):
         keys = {r.key for r in sasaran}
-        corpus = load_corpus(conn, cfg, draft.doc_id, draft.key, only_keys=keys)
+        corpus = load_corpus(conn, cfg, draft.doc_id, draft.key, only_keys=keys,
+                             hanya_dokumen=hanya_dokumen)
         ada = {c.key for c in corpus}
         info["sasaran"] = sorted(ada)
         info["belum_di_kb"] = sorted(keys - ada)
@@ -656,7 +669,7 @@ def pilih_korpus(conn: sqlite3.Connection, cfg: dict[str, Any], draft: DraftDoc,
         info["alasan"] = ("tidak ditemukan kata kunci relasi (Perubahan atas, mengubah, dicabut, "
                           "dinyatakan tidak berlaku) — diperlakukan sebagai peraturan baru dan "
                           "dibandingkan pasal per pasal dengan seluruh Knowledge Base")
-    return load_corpus(conn, cfg, draft.doc_id, draft.key), info
+    return load_corpus(conn, cfg, draft.doc_id, draft.key, hanya_dokumen=hanya_dokumen), info
 
 
 _RELASI_TEKS = {"diubah": "mengubah", "dicabut": "mencabut",
@@ -741,7 +754,8 @@ def tingkat_kecocokan(sim: float, mode: str, cfg: dict[str, Any], hibrida: bool 
 
 
 def harmonise(conn: sqlite3.Connection, draft: DraftDoc, cfg: dict[str, Any] | None = None,
-              ) -> Report:
+              hanya_dokumen: set[str] | None = None) -> Report:
+    """``hanya_dokumen``: batasi korpus ke ``doc_id`` ini (lihat ``load_corpus``)."""
     t0 = time.perf_counter()
     cfg = cfg or load_config()
     conn.row_factory = sqlite3.Row
@@ -751,7 +765,9 @@ def harmonise(conn: sqlite3.Connection, draft: DraftDoc, cfg: dict[str, Any] | N
     plan: AmendmentPlan = amendment_plan(draft.full_text) if any(
         r.relasi == "diubah" for r in refs) else AmendmentPlan()
 
-    corpus, relasi = pilih_korpus(conn, cfg, draft, refs)
+    corpus, relasi = pilih_korpus(conn, cfg, draft, refs, hanya_dokumen=hanya_dokumen)
+    if hanya_dokumen is not None:
+        relasi["korpus_dibatasi_pemanggil"] = len(hanya_dokumen)
     dampak = dampak_status(conn, refs, plan, corpus)
     gugur = {(d["key"], p) for d in dampak for p in d["pasal_tidak_berlaku"]}
     penuh = {r.key for r in refs if r.relasi in ("diubah", "dicabut")}
@@ -764,13 +780,28 @@ def harmonise(conn: sqlite3.Connection, draft: DraftDoc, cfg: dict[str, Any] | N
     d_arts = [a for a in d_arts if len(a[2]) >= 40
               and not (a[0].upper() in seen or seen.add(a[0].upper()))]
     if not corpus or not d_arts:
+        # Korpus kosong karena DIBATASI pemanggil adalah sebab yang lain sekali dari
+        # draft yang pasalnya tak terbaca — keduanya pernah dilaporkan mitra sebagai
+        # "semua tab bernilai 0", jadi laporannya harus menyebut sebab yang benar.
+        if d_arts and hanya_dokumen is not None:
+            galat = "tidak ada dokumen pembanding yang diizinkan di lapisan data"
+            saran = [f"Harmonisasi dibatasi pada {len(hanya_dokumen)} dokumen pembanding, tetapi "
+                     "tidak satu pun ada di lapisan data dengan pasal terbaca. Jalankan "
+                     "`hero bridge sinkron` agar korpus backend tercermin, lalu ulangi."]
+        elif d_arts:
+            galat = "korpus tanpa pasal terbaca"
+            saran = ["Knowledge Base belum memuat pasal pembanding. Jalankan ekstraksi korpus "
+                     "(`hero bridge ekstraksi`) sebelum menjalankan harmonisasi."]
+        else:
+            galat = "draft tanpa pasal terbaca"
+            saran = ["Draft tidak memiliki struktur pasal yang terbaca; harmonisasi per pasal "
+                     "tidak dapat dijalankan. Periksa hasil ekstraksi atau OCR."]
         return Report(VERSION, {"judul": draft.judul, "key": draft.key, "pasal": len(d_arts)},
                       [], [asdict(r) for r in refs], [],
                       {"pasal_draft": len(d_arts), "pasal_korpus": len(corpus),
-                       "per_jenis": {}, "galat": "draft atau korpus tanpa pasal terbaca",
+                       "per_jenis": {}, "galat": galat,
                        "mode_pembanding": relasi["mode"]},
-                      ["Draft tidak memiliki struktur pasal yang terbaca; harmonisasi per pasal "
-                       "tidak dapat dijalankan. Periksa hasil ekstraksi atau OCR."],
+                      saran,
                       relasi=relasi, dampak_status=dampak,
                       waktu_detik=time.perf_counter() - t0)
 
