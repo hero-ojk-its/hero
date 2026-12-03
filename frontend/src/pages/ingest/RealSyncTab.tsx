@@ -18,7 +18,9 @@ import {
 import { 
   getFolderOptions,
   getScrapingSources,
+  getScrapingSource,
   createScrapingSource,
+  updateScrapingSource,
   createScan,
   type ScanCreate,
   getScan,
@@ -124,8 +126,10 @@ export default function RealSyncTab() {
   const [activeOneDriveSource, setActiveOneDriveSource] = useState<ScrapingSourceResponse | null>(null);
   const [oneDriveDuplicateNotice, setOneDriveDuplicateNotice] = useState<string | null>(null);
 
-  // Configuration state
-  const [accessClassification, setAccessClassification] = useState<KlasifikasiAkses>('publik');
+  // Configuration state (default Folder Lokal = non_publik, sama dengan backend & form OneDrive)
+  const [accessClassification, setAccessClassification] = useState<KlasifikasiAkses>('non_publik');
+  // Sumber folder_lokal yang sudah terdaftar untuk folder terpilih (untuk membandingkan klasifikasi)
+  const [registeredFolderSource, setRegisteredFolderSource] = useState<ScrapingSourceResponse | null>(null);
   const [categories, setCategories] = useState<CategoryDetailResponse[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [namingFormat, setNamingFormat] = useState<string[]>(['nomor', 'nama', 'tahun']);
@@ -191,6 +195,28 @@ export default function RealSyncTab() {
         setIsLoadingFolders(false);
       });
   }, []);
+
+  // Ambil klasifikasi sumber terdaftar untuk folder terpilih agar perbedaan dengan pilihan form terlihat
+  const registeredFolderSourceId =
+    sourceType === 'folder' ? selectedFolder?.already_registered_source_id ?? null : null;
+
+  useEffect(() => {
+    if (!registeredFolderSourceId) return;
+    const controller = new AbortController();
+    getScrapingSource(registeredFolderSourceId, controller.signal)
+      .then((src) => {
+        if (!controller.signal.aborted) setRegisteredFolderSource(src);
+      })
+      .catch(() => {
+        // Hanya untuk petunjuk di form; klasifikasi tetap diperiksa ulang saat pemindaian dimulai
+      });
+    return () => controller.abort();
+  }, [registeredFolderSourceId]);
+
+  const currentRegisteredFolderSource =
+    registeredFolderSource && registeredFolderSource.id === registeredFolderSourceId
+      ? registeredFolderSource
+      : null;
 
   useEffect(() => {
     let mounted = true;
@@ -536,10 +562,33 @@ export default function RealSyncTab() {
             default_naming_separator: namingSeparator || ' ',
           });
           sourceId = newSource.id;
+          setRegisteredFolderSource(newSource);
           setSelectedFolder({
             ...selectedFolder,
             already_registered_source_id: sourceId,
           });
+        } else {
+          // Folder sudah terdaftar: penarikan memakai default_access_classification milik sumber,
+          // jadi samakan dulu dengan pilihan di form sebelum memindai (masukan QA uji_dpea).
+          const currentSource = await getScrapingSource(sourceId);
+          if (currentSource.default_access_classification !== accessClassification) {
+            try {
+              const updated = await updateScrapingSource(sourceId, {
+                default_access_classification: accessClassification,
+              });
+              setRegisteredFolderSource(updated);
+            } catch (patchErr: unknown) {
+              setScanInitError(
+                `${formatIngestApiError(
+                  patchErr,
+                  'Gagal memperbarui klasifikasi sumber folder terdaftar.'
+                )} Pemindaian dibatalkan agar dokumen tidak ditarik dengan klasifikasi lama.`
+              );
+              return;
+            }
+          } else {
+            setRegisteredFolderSource(currentSource);
+          }
         }
 
         const scanPayload: ScanCreate = {
@@ -1250,8 +1299,33 @@ export default function RealSyncTab() {
                     <p className="text-xs text-gray-500 mt-1 italic">
                       {sourceType === 'onedrive'
                         ? 'Default untuk sumber OneDrive adalah Non-Publik. Bila memakai sumber terdaftar lama, penarikan mengikuti klasifikasi sumber terdaftar.'
-                        : 'Dokumen Non-Publik belum dapat dibuka PDF-nya sampai fitur login aktif (Fase 2).'}
+                        : 'Default untuk Folder Lokal adalah Non-Publik. Dokumen Non-Publik belum dapat dibuka PDF-nya sampai fitur login aktif (Fase 2).'}
                     </p>
+                    {sourceType === 'folder' && currentRegisteredFolderSource && (
+                      currentRegisteredFolderSource.default_access_classification !== accessClassification ? (
+                        <div
+                          role="status"
+                          data-testid="sync-folder-klasifikasi-berubah"
+                          className="mt-2 p-2.5 rounded-lg border bg-amber-50 border-amber-200 text-amber-900 text-xs flex items-start gap-2"
+                        >
+                          <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span className="leading-relaxed">
+                            Folder ini sudah terdaftar (sumber #{currentRegisteredFolderSource.id}) dengan klasifikasi{' '}
+                            <strong>{KLASIFIKASI_AKSES_LABELS[currentRegisteredFolderSource.default_access_classification]}</strong>.
+                            Saat pemindaian dimulai, klasifikasi sumber akan diperbarui menjadi{' '}
+                            <strong>{KLASIFIKASI_AKSES_LABELS[accessClassification]}</strong> sehingga dokumen yang ditarik ikut klasifikasi ini.
+                          </span>
+                        </div>
+                      ) : (
+                        <p
+                          data-testid="sync-folder-klasifikasi-sama"
+                          className="text-xs text-emerald-700 mt-1"
+                        >
+                          Sesuai klasifikasi sumber terdaftar #{currentRegisteredFolderSource.id} (
+                          {KLASIFIKASI_AKSES_LABELS[currentRegisteredFolderSource.default_access_classification]}).
+                        </p>
+                      )
+                    )}
                   </div>
 
                   {/* Kategori Target di Knowledge Base */}
