@@ -41,7 +41,11 @@ RestartSec=10
 #
 # `GET /api/v1/ml/cari` tanpa `metode` (bawaan hybrid) menjawab 503 di VPS karena model semantik tidak
 # ada; frontend wajib mengirim metode=lsa atau metode=lexical.
-MemoryMax=900M
+# 1 Des 2026: 900M (disetel untuk VPS 1,9 GB tanpa model makna) membuat harmonisasi dengan
+# kemiripan makna (#67, MiniLM ONNX) di-OOM-kill cgroup: anon-rss 918 MB saat dimatikan, padahal
+# server lokal 7,7 GB dengan 5,3 GB tersedia. 2500M = model (~0,5 GB) + embedding draft + korpus +
+# cache indeks, dengan ruang. Tetap ada batas agar kebocoran tidak menjatuhkan Postgres/backend.
+MemoryMax=2500M
 CPUQuota=100%
 NoNewPrivileges=true
 PrivateTmp=true
