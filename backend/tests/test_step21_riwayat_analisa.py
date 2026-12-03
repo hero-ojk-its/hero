@@ -677,3 +677,56 @@ def test_h19_response_cache_run_id_matches_database(
     run = db_session.query(AnalysisRun).filter(AnalysisRun.id == returned_run_id).first()
     assert run is not None
     assert run.document_id == doc.id
+
+
+def test_h20_harmonisasi_cache_basi_saat_korpus_berubah(
+    client: TestClient, db_session: Session, test_storage: StorageService
+):
+    """Insiden 1 Des 2026: korpus bertambah (params_hash berubah) lalu ML mati -> tetap cache_basi, bukan 503."""
+    draft = _seed_test_doc(db_session, test_storage, title="Draft H20", reg_num="20/DRAFT/2026")
+    _seed_test_doc(db_session, test_storage, title="Comp H20", reg_num="20/COMP/2026")
+
+    def ok(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"versi": "1.0", "temuan": []})
+
+    app.dependency_overrides[get_ml_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(ok))
+    assert client.post(f"/api/v1/ml/harmonisasi/{draft.id}").status_code == 200
+
+    # Dokumen baru terindeks -> daftar korpus (dan params_hash) berubah
+    _seed_test_doc(db_session, test_storage, title="Comp H20 baru", reg_num="20/COMPB/2026")
+
+    def putus(request: httpx.Request) -> httpx.Response:
+        raise httpx.RemoteProtocolError("Server disconnected without sending a response.", request=request)
+
+    app.dependency_overrides[get_ml_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(putus))
+    resp = client.post(f"/api/v1/ml/harmonisasi/{draft.id}?segar=true")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["cache"]["basi"] is True
+    latest = (
+        db_session.query(AnalysisRun)
+        .filter(AnalysisRun.document_id == draft.id)
+        .order_by(AnalysisRun.id.desc())
+        .first()
+    )
+    assert latest.sumber == "cache_basi"
+
+
+def test_h21_harmonisasi_korpus_dibatasi_pengguna_tidak_pakai_hasil_korpus_lain(
+    client: TestClient, db_session: Session, test_storage: StorageService
+):
+    """Bila pengguna membatasi korpus, fallback tetap hanya untuk korpus yang sama."""
+    draft = _seed_test_doc(db_session, test_storage, title="Draft H21", reg_num="21/DRAFT/2026")
+    a = _seed_test_doc(db_session, test_storage, title="Comp H21 A", reg_num="21/A/2026")
+    b = _seed_test_doc(db_session, test_storage, title="Comp H21 B", reg_num="21/B/2026")
+
+    def ok(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"versi": "1.0", "temuan": []})
+
+    app.dependency_overrides[get_ml_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(ok))
+    assert client.post(f"/api/v1/ml/harmonisasi/{draft.id}", json=[a.id]).status_code == 200
+
+    def putus(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("ML layer down", request=request)
+
+    app.dependency_overrides[get_ml_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(putus))
+    assert client.post(f"/api/v1/ml/harmonisasi/{draft.id}", json=[b.id]).status_code == 503
