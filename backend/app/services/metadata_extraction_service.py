@@ -12,6 +12,7 @@ from fastapi import HTTPException, UploadFile, status
 from pypdf import PdfReader
 
 from app.config import settings
+from app.services.bidang_baku import normalisasi_bidang
 from app.services.file_validation import (
     FileRejectCode,
     FileValidationError,
@@ -389,19 +390,25 @@ def _detect_date(text: str) -> Optional[str]:
 
 
 def _detect_sector(text: str, title: Optional[str] = None) -> Optional[str]:
-    """Mendeteksi sektor atau bidang regulasi dari kata kunci isi atau judul."""
+    """Mendeteksi sektor regulasi dari kata kunci isi atau judul; mengembalikan KODE kategori baku.
+
+    Kode mengikuti pipeline/config/kategori.yaml (lihat app/services/bidang_baku.py, issue #275):
+    Perbankan -> perbankan, Pasar Modal -> pasar-modal, Asuransi -> iknb, Fintech -> iknb (LPBBTI diawasi IKNB),
+    Tata Kelola IT & AI -> teknologi-informasi. Regex dan urutan deteksi sengaja tidak diubah; memperluas
+    aturan klasifikasi adalah ranah kategori.yaml dan pipeline. Tidak terdeteksi -> None.
+    """
     corpus = f"{title or ''} {text[:3000]}".lower()
 
     if re.search(r"\b(?:bank\s+umum|perbankan|bpr|bprs|likuiditas\s+bank|kredit\s+bank|simpanan)\b", corpus):
-        return "Perbankan"
+        return normalisasi_bidang("Perbankan")
     if re.search(r"\b(?:pasar\s+modal|bursa\s+efek|emiten|reksadana|efek|kustodian|waran|ipo)\b", corpus):
-        return "Pasar Modal"
+        return normalisasi_bidang("Pasar Modal")
     if re.search(r"\b(?:asuransi|perasuransian|dana\s+pensiun|reasuransi|polis|aktuaria|penjaminan)\b", corpus):
-        return "Asuransi"
+        return normalisasi_bidang("Asuransi")
     if re.search(r"\b(?:fintech|pinjaman\s+daring|p2p\s+lending|layanan\s+pendanaan|inovasi\s+keuangan\s+digital)\b", corpus):
-        return "Fintech"
+        return normalisasi_bidang("Fintech")
     if re.search(r"\b(?:teknologi\s+informasi|keamanan\s+siber|siber|kecerdasan\s+artifisial|\bai\b|sistem\s+elektronik)\b", corpus):
-        return "Tata Kelola IT & AI"
+        return normalisasi_bidang("Tata Kelola IT & AI")
 
     return None
 
@@ -418,7 +425,7 @@ def extract_metadata_from_pdf_content(
     - regulation_type: Optional[str]
     - regulation_year: Optional[int]
     - year: Optional[int]
-    - bidang: Optional[str]
+    - bidang: Optional[str] (kode kategori baku, mis. "iknb"; lihat bidang_baku.py)
     - release_date: Optional[str] (YYYY-MM-DD)
     - page_count: int
     - raw_preview: Optional[str]

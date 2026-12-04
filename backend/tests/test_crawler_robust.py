@@ -746,7 +746,7 @@ def test_s13_pull_candidate_with_metadata_to_kb(client: TestClient, db_session: 
     assert doc is not None
     assert doc.regulation_type == "POJK"
     assert doc.regulation_number == "13 Tahun 2026"
-    assert doc.bidang == "Pasar Modal"
+    assert doc.bidang == "pasar-modal"
     # Nama baku tidak boleh ada 'NA'
     assert "NA" not in doc.standardized_filename
     assert doc.standardized_filename.startswith("POJK_2026_")

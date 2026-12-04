@@ -48,6 +48,7 @@ from app.services.audit_service import (
     STATUS_RECOMPUTED,
 )
 from app.services.storage_service import StorageService, get_storage_service
+from app.services.bidang_baku import normalisasi_bidang
 from app.services.category_service import CategoryService
 from app.services.placement_service import PlacementService
 from app.services.naming_service import normalize_regulation_type, split_redundant_year
@@ -712,7 +713,7 @@ def patch_extraction_result(
                 changed_fields.append("effective_date")
 
         if payload.bidang and payload.bidang.strip():
-            clean_bidang = payload.bidang.strip()
+            clean_bidang = normalisasi_bidang(payload.bidang)  # kode kategori baku (#275)
             if doc.bidang != clean_bidang:
                 doc.bidang = clean_bidang
                 changed_fields.append("bidang")

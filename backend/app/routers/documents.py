@@ -59,6 +59,7 @@ from app.services.audit_service import (
 from app.schemas.document import PersetujuanPublikIn
 from app.services.klasifikasi_service import periksa_publikasi_draft
 from app.services.storage_service import StorageService, get_storage_service
+from app.services.bidang_baku import normalisasi_bidang
 from app.services.category_service import CategoryService
 from app.services.placement_service import PlacementService
 from app.services.naming_service import (
@@ -925,7 +926,7 @@ def patch_document_metadata(
             new_val = clean_num
             year_from_number = year_from_num
         if field == "bidang" and new_val is not None:
-            new_val = new_val.strip()
+            new_val = normalisasi_bidang(new_val)  # kode kategori baku (#275)
 
         if current_val != new_val:
             changed_fields.append(field)
