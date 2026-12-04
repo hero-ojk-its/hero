@@ -357,7 +357,7 @@ def test_n12_extraction_bidang_and_ignored_fields(client: TestClient, db_session
     assert resp_ext.status_code == 200
 
     doc = db_session.query(Document).filter(Document.id == doc_id).first()
-    assert doc.bidang == "Pasar Modal"
+    assert doc.bidang == "pasar-modal"
 
     # 2. Kurator mengoreksi manual bidang -> Perbankan
     client.patch(f"/api/v1/documents/{doc_id}/metadata", json={"bidang": "Perbankan"})
@@ -372,7 +372,7 @@ def test_n12_extraction_bidang_and_ignored_fields(client: TestClient, db_session
     )
     assert resp_ext2.status_code == 200
     db_session.refresh(doc)
-    assert doc.bidang == "Perbankan"
+    assert doc.bidang == "perbankan"
     assert "bidang" in resp_ext2.json().get("ignored_fields", [])
 
 

@@ -20,6 +20,7 @@ from app.models.enums import (
     StatusKeberlakuan,
     StatusPemrosesan,
 )
+from app.services.bidang_baku import normalisasi_bidang
 from app.services.naming_service import normalize_regulation_type
 
 
@@ -211,7 +212,14 @@ class SearchService:
             eff_year = func.coalesce(Document.regulation_year, func.extract("year", Document.release_date))
             filters.append(eff_year == params.year)
         if params.bidang and params.bidang.strip():
-            filters.append(Document.bidang.ilike(f"%{params.bidang.strip()}%"))
+            mentah = params.bidang.strip()
+            kondisi = Document.bidang.ilike(f"%{mentah}%")
+            # Label lama ("Pasar Modal") juga mencocokkan kode bakunya (`pasar-modal`, #275); ILIKE tetap
+            # menemukan data lama yang belum dinormalkan.
+            kode = normalisasi_bidang(mentah)
+            if kode and kode != mentah:
+                kondisi = or_(kondisi, Document.bidang == kode)
+            filters.append(kondisi)
 
         # Filter aktif / nonaktif (default hanya dokumen aktif)
         if not params.include_inactive:

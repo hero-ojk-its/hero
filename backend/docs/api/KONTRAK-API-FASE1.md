@@ -617,7 +617,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
   - `document_role`: `corpus_eksisting` | `draft_kajian` (Wajib).
   - `naming_format`: String dipisah koma (contoh: `"nama,jenis,tahun,bidang"`).
   - `naming_separator`: `" "` | `"_"` | `"-"`.
-  - `bidang`: Sektor regulasi (contoh: `"Perbankan"`).
+  - `bidang`: Sektor regulasi. Disimpan sebagai **kode kategori baku** (lihat [12.14](#1214-kode-bidang--sektor-bidang)): `"Perbankan"` → `perbankan`, `"Asuransi"` → `iknb`; nilai yang tidak dikenali disimpan apa adanya.
 - **Respons (200 OK):**
 <!-- AUTO:upload_pdf_response -->
 ```json
@@ -649,7 +649,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
         "placed": false,
         "reason": "metadata_belum_cukup",
         "category_path": null,
-        "standardized_filename": "POJK 10 Tahun 2026 Bank Umum_NA_2026_Perbankan.pdf"
+        "standardized_filename": "POJK 10 Tahun 2026 Bank Umum_NA_2026_perbankan.pdf"
       },
       "peringatan": {
         "kode": "teks_tidak_terbaca",
@@ -664,7 +664,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
   - **Teks tidak terbaca** (kurang dari 20 kata, mis. hasil pindaian, atau huruf hasil pemetaan font yang rusak): berkas **diterima** (`status: "success"`) dengan `peringatan: {"kode": "teks_tidak_terbaca", "pesan": "Teks berkas tidak terbaca (kemungkinan hasil pindaian). Metadata dan analisa mungkin tidak lengkap."}`.
   - **Lolos** (`peringatan: null`) bila memenuhi salah satu: (A) frasa jenis (PERATURAN, SURAT EDARAN, KEPUTUSAN, UNDANG-UNDANG, …) atau nomor regulasi, **dan** penanda struktur (`Pasal N`, `BAB` romawi, Menimbang, Mengingat, Memutuskan, butir romawi `I. …`); (B) jenis regulasi spesifik (mis. "Peraturan Otoritas Jasa Keuangan") **dan** nomor regulasi (abstrak/FAQ resmi tanpa Pasal); (C) Catatan Dinas/Nota Dinas: frasa "CATATAN DINAS"/"NOTA DINAS" atau nomor `CD-…/…/YYYY`/`ND-…/…/YYYY` (mis. `CD-250/MS.141/2024`), **dan** penanda kop (Yth, Dari, Hal, Perihal, Sifat, Lampiran).
   - **Selain itu ditolak** per berkas: `status: "failed"`, `reason_code: "bukan_dokumen_regulasi"`, `label_alasan: "Bukan dokumen peraturan"`, `error` berisi penyebab dan solusi. Bentuk respons, HTTP 200, dan catatan `ingest_failures` sama dengan `pdf_rusak` (tidak bisa diulang, tanpa karantina); isi berkas tidak dicatat.
-- **Pratinjau metadata** (`POST /api/v1/documents/extract-metadata`, alias `/api/v1/ingest/extract-metadata`): tidak menolak karena isi; field tambahan `peringatan_isi` = `"bukan_dokumen_regulasi"` | `"teks_tidak_terbaca"` | `null` (tidak ada peringatan, atau validasi isi nonaktif).
+- **Pratinjau metadata** (`POST /api/v1/documents/extract-metadata`, alias `/api/v1/ingest/extract-metadata`): tidak menolak karena isi; field `bidang` berisi kode kategori baku hasil deteksi sektor (`perbankan`, `pasar-modal`, `iknb`, `teknologi-informasi`, atau `null`); field tambahan `peringatan_isi` = `"bukan_dokumen_regulasi"` | `"teks_tidak_terbaca"` | `null` (tidak ada peringatan, atau validasi isi nonaktif).
 
 ### 6.2 Sinkronisasi Folder Lokal
 - **Method & Path:** `POST /api/v1/scraping-sources/{source_id}/run`
@@ -713,7 +713,7 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
   - `date_from` (string/date ISO `YYYY-MM-DD`, opsional): Filter tanggal rilis awal inklusif.
   - `date_to` (string/date ISO `YYYY-MM-DD`, opsional): Filter tanggal rilis akhir inklusif.
   - `year` (integer, opsional): Filter tahun rilis regulasi (contoh: `2026`).
-  - `bidang` (string, opsional): Filter sektor regulasi (contoh: `Perbankan`, `Pasar Modal`, `BMKS`, `IKNB`).
+  - `bidang` (string, opsional): Filter sektor regulasi, pencocokan sebagian tanpa membedakan huruf besar/kecil (contoh: `perbankan`, `pasar-modal`, `iknb`). Dokumen baru menyimpan kode kategori baku (lihat [12.14](#1214-kode-bidang--sektor-bidang)); data lama yang belum dinormalkan bisa masih berisi label. Label lama juga dicocokkan ke kodenya: `bidang=Pasar Modal` menemukan dokumen ber-`pasar-modal` **dan** dokumen lama ber-"Pasar Modal"; nilai yang tidak dikenali hanya dicocokkan sebagian.
   - `sort` (string, opsional): Pengurutan hasil pencarian: `relevance` (default bila `q` terisi), `release_date_desc` (default bila `q` kosong), `release_date_asc`, `created_desc` (waktu masuk KB terbaru), `created_asc` (waktu masuk KB terlama), `title_asc`.
   - `skip` (integer, opsional): Offset paginasi (default `0`, min `0`).
   - `limit` (integer, opsional): Batas dokumen per halaman (default `20`, min `1`, max `100`).
@@ -733,7 +733,7 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
       "regulation_type": "POJK",
       "release_date": "2026-03-15",
       "regulation_year": 2026,
-      "bidang": "Perbankan",
+      "bidang": "perbankan",
       "access_classification": "publik",
       "document_role": "corpus_eksisting",
       "category_id": 8,
@@ -746,10 +746,10 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
       "status_source": null,
       "processing_status": "terindeks",
       "extraction_method": "teks_langsung",
-      "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
+      "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
       "file_hash": "2df8e641bbc42600c3546af4f941782fd956cb7fc91e56753f41dfd6a471468d",
       "file_size_bytes": 754,
-      "standardized_filename": "Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
+      "standardized_filename": "Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
       "source_url": null,
       "is_placed": true,
       "is_active": true,
@@ -812,7 +812,7 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
       "regulation_type": "POJK",
       "release_date": "2026-03-15",
       "regulation_year": 2026,
-      "bidang": "Perbankan",
+      "bidang": "perbankan",
       "access_classification": "publik",
       "document_role": "corpus_eksisting",
       "category_id": 8,
@@ -825,10 +825,10 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
       "status_source": null,
       "processing_status": "terindeks",
       "extraction_method": "teks_langsung",
-      "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
+      "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
       "file_hash": "2df8e641bbc42600c3546af4f941782fd956cb7fc91e56753f41dfd6a471468d",
       "file_size_bytes": 754,
-      "standardized_filename": "Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
+      "standardized_filename": "Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
       "source_url": null,
       "is_placed": true,
       "is_active": true,
@@ -893,7 +893,7 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
   "release_date": "2026-03-15",
   "effective_date": null,
   "regulation_year": 2026,
-  "bidang": "Perbankan",
+  "bidang": "perbankan",
   "naming_format": [
     "nama",
     "jenis",
@@ -903,8 +903,8 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
   "naming_separator": "_",
   "source_url": null,
   "original_filename": "POJK 10 Tahun 2026 Bank Umum.pdf",
-  "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
-  "standardized_filename": "Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
+  "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
+  "standardized_filename": "Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
   "access_classification": "publik",
   "document_role": "corpus_eksisting",
   "status_keberlakuan": "tidak_diketahui",
@@ -1354,6 +1354,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 ### 9.1 Koreksi Metadata Dokumen
 - **Method & Path:** `PATCH /api/v1/documents/{document_id}/metadata`
 - **Body:** Mendukung pembaruan `title`, `regulation_number`, `regulation_type`, `release_date`, `effective_date`, `bidang`, `category_id`, `status_keberlakuan`, `access_classification`, `document_role`, `is_attachment`, `parent_document_id`, `attachment_label`.
+- **`bidang`:** dinormalkan ke kode kategori baku (lihat [12.14](#1214-kode-bidang--sektor-bidang)); bila nilai tersimpan sudah berupa kode, mengirim labelnya (`"IKNB"` untuk `iknb`) tidak tercatat sebagai perubahan. String kosong/spasi disimpan `null`.
 - **Validasi Khusus Lampiran:**
   - `parent_document_id` harus dokumen yang ada, bukan dirinya sendiri, dan bukan merupakan dokumen lampiran lain (HTTP 422 bila melanggar).
   - Jika `is_attachment = false`, sistem otomatis mengosongkan `parent_document_id`, `parent_identity_key`, dan `attachment_label`.
@@ -1374,7 +1375,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
   "release_date": "2026-03-15",
   "effective_date": null,
   "regulation_year": 2026,
-  "bidang": "Perbankan",
+  "bidang": "perbankan",
   "naming_format": [
     "nama",
     "jenis",
@@ -1384,8 +1385,8 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
   "naming_separator": "_",
   "source_url": null,
   "original_filename": "POJK 10 Tahun 2026 Bank Umum.pdf",
-  "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum Terkoreksi_POJK_2026_Perbankan.pdf",
-  "standardized_filename": "Penyelenggaraan Usaha Bank Umum Terkoreksi_POJK_2026_Perbankan.pdf",
+  "file_path_pdf": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum Terkoreksi_POJK_2026_perbankan.pdf",
+  "standardized_filename": "Penyelenggaraan Usaha Bank Umum Terkoreksi_POJK_2026_perbankan.pdf",
   "access_classification": "publik",
   "document_role": "corpus_eksisting",
   "status_keberlakuan": "tidak_diketahui",
@@ -1435,8 +1436,8 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
     "document_id": 1,
     "placed": true,
     "reason": "relokasi",
-    "old_path": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_Perbankan.pdf",
-    "new_path": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum Terkoreksi_POJK_2026_Perbankan.pdf",
+    "old_path": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum_POJK_2026_perbankan.pdf",
+    "new_path": "kb/POJK/2026/Penyelenggaraan Usaha Bank Umum Terkoreksi_POJK_2026_perbankan.pdf",
     "category_id": 8,
     "category_path": [
       "POJK",
@@ -1634,6 +1635,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 - **Aturan Duplikasi:** Bila regulasi berjenis dan bernomor sama (`identity_key` kanonik `JENIS|NOMOR|TAHUN`), sistem mempertahankan dokumen dengan `page_count` terbanyak (atau ukuran berkas terbesar jika halaman tidak diketahui, atau ID terlama jika masih seri). Dokumen yang kalah dinonaktifkan (`is_active=false`) dengan `duplicate_of_id` mengarah ke dokumen pemenang.
 - **Pengecualian:** Dokumen yang pernah menjadi duplikat lalu diaktifkan kembali secara manual oleh admin (`PUT /documents/{id}/active`) tidak akan dinonaktifkan ulang secara otomatis.
 - **Integrasi Ekstraksi (Data/ML):** `PATCH /api/v1/internal/documents/{id}/extraction`
+  - `bidang` (alias `sektor`, `sector`) dinormalkan ke kode kategori baku sebelum disimpan (lihat [12.14](#1214-kode-bidang--sektor-bidang)).
   - Mendukung field opsional `kunci_identitas` (alias `identity_key`, string maks 120) dan `jumlah_halaman` (alias `page_count`, integer >= 1).
   - Respons sukses 200 menyertakan objek `duplikat`:
     ```json
@@ -2394,6 +2396,26 @@ Field respons/parameter: `job_status`
 
 
 <!-- /AUTO:enum_tables -->
+
+### 12.14 Kode Bidang / Sektor (`bidang`)
+
+Field `bidang` pada dokumen KB berisi **kode kategori baku** (issue #275). Sumber aturan: `pipeline/config/kategori.yaml` (ADR-07, satu sumber aturan); backend memakai salinannya di `app/services/bidang_baku.py` yang dijaga tes sinkron.
+
+| Kode | Label UI | Contoh nilai lama yang disatukan |
+|---|---|---|
+| `perbankan` | Perbankan | `Perbankan`, `Perbankan; Syariah` |
+| `pasar-modal` | Pasar Modal, Derivatif & Bursa Karbon | `Pasar Modal`, `Pasar Modal, Keuangan Derivatif, dan Bursa Karbon` |
+| `iknb` | Industri Keuangan Non-Bank | `IKNB`, `IKNB (Sebelum UU Nomor 4 Tahun 2023)`, `Perasuransian, Penjaminan, dan Dana Pensiun`, `Asuransi`, `Fintech`, `PPDP`, `PVML` |
+| `perlindungan-konsumen` | Perilaku Usaha & Pelindungan Konsumen | `EPK`, `Perilaku Pelaku Usaha Jasa Keuangan, Edukasi dan Pelindungan Konsumen` |
+| `teknologi-informasi` | Teknologi Informasi & Inovasi Keuangan Digital | `Tata Kelola IT & AI`, `Teknologi Informasi`, `Inovasi Teknologi Sektor Keuangan, …` |
+| `apu-ppt` | APU-PPT | `APU PPT` |
+| `tata-kelola` | Tata Kelola & Manajemen Risiko | — |
+| `kelembagaan` | Kelembagaan OJK | — |
+
+- Berlaku saat backend **menulis** `bidang`: unggah manual, tarik kandidat ke KB, `PATCH /documents/{id}/metadata`, endpoint internal ekstraksi, dan hasil `extract-metadata`.
+- Nilai yang tidak dikenali (mis. `BMKS`) disimpan apa adanya, hanya spasinya dirapikan. Tidak ada sektor → `null` (bukan `lain-lain`).
+- `bidang` pada kandidat pindaian (`ScanCandidate`) tetap label asli situs sumber; dinormalkan saat kandidat ditarik menjadi dokumen.
+- Untuk tampilan, petakan kode ke label UI di tabel ini.
 
 ---
 

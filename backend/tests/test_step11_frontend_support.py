@@ -218,7 +218,7 @@ def test_f04_pull_candidate_jdih_dicabut(client: TestClient, db_session: Session
     doc = db_session.query(Document).filter(Document.id == cand.document_id).first()
     assert doc is not None
     assert doc.status_keberlakuan == StatusKeberlakuan.dicabut
-    assert doc.bidang == "Perasuransian"
+    assert doc.bidang == "iknb"
     assert doc.regulation_type == "POJK"
 
 

@@ -27,6 +27,7 @@ from app.models.enums import (
 )
 from app.models.job_ingest import JobIngest
 from app.services.audit_service import record_audit, UPLOAD_DOCUMENT, PUBLIKASI_DRAFT
+from app.services.bidang_baku import normalisasi_bidang
 from app.services.file_validation import (
     FileFingerprint,
     FileRejectCode,
@@ -351,9 +352,9 @@ class IngestService:
 
             doc_release_date = options.metadata.release_date if options.metadata else None
 
-            doc_bidang = None
-            if options.metadata and options.metadata.bidang and options.metadata.bidang.strip():
-                doc_bidang = options.metadata.bidang.strip()[:150]
+            # Kode kategori baku (#275); nilai tak dikenal disimpan apa adanya.
+            doc_bidang = normalisasi_bidang(options.metadata.bidang) if options.metadata else None
+            doc_bidang = doc_bidang[:150] if doc_bidang else None
 
             doc_status_keberlakuan = StatusKeberlakuan.tidak_diketahui
             doc_status_source = None
