@@ -45,6 +45,7 @@ import NamingFormatPicker from './components/NamingFormatPicker';
 import PullResultSummary from './components/PullResultSummary';
 import JobHistory from './components/JobHistory';
 import { getStatusPindaiLabel, formatIngestApiError, KLASIFIKASI_AKSES_LABELS } from './labels';
+import { alamatSumberTampil } from '../../lib/urlSumber';
 
 const MIN_ONEDRIVE_CRAWL_DEPTH = 1;
 const MAX_ONEDRIVE_CRAWL_DEPTH = 5;
@@ -147,6 +148,9 @@ export default function RealSyncTab() {
   const [scanActionError, setScanActionError] = useState<string | null>(null);
   const isScanSubmittingRef = useRef<boolean>(false);
   const isSelectionSubmittingRef = useRef<boolean>(false);
+  // Pemindaian yang dimulai di sesi ini: centang awal dari backend (semua "baru", termasuk
+  // abstrak/FAQ/lampiran) diselaraskan sekali dengan aturan "Pilih Semua Baru" (temuan UAT #17).
+  const scanPerluSelarasRef = useRef<Set<number>>(new Set());
   const isPullSubmittingRef = useRef<boolean>(false);
 
   // Candidate Table state (Step 2)
@@ -282,6 +286,10 @@ export default function RealSyncTab() {
     resetKey: activeScanId,
     onSuccess: (data) => {
       setManualScanSession(data);
+      if (data.status === 'siap_dipilih' && scanPerluSelarasRef.current.has(data.id)) {
+        scanPerluSelarasRef.current.delete(data.id);
+        void handleSelectAllNew();
+      }
     },
     onError: (err) => {
       console.error('Scan polling error:', err);
@@ -600,6 +608,7 @@ export default function RealSyncTab() {
         setDocKindFilter('utama');
         setLastScanParams(scanPayload);
         resetScanSessionState();
+        scanPerluSelarasRef.current.add(res.scan_id);
         setActiveScanId(res.scan_id);
         setStep(2);
       } catch (err: unknown) {
@@ -650,6 +659,7 @@ export default function RealSyncTab() {
       setDocKindFilter('all');
       setLastScanParams(scanPayload);
       resetScanSessionState();
+      scanPerluSelarasRef.current.add(res.scan_id);
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
@@ -714,6 +724,7 @@ export default function RealSyncTab() {
 
       setLastScanParams(retryPayload);
       resetScanSessionState();
+      scanPerluSelarasRef.current.add(res.scan_id);
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
@@ -1453,10 +1464,10 @@ export default function RealSyncTab() {
       missedSubfolders > 0 && (isScanReady || isScanCancelled);
 
     const sessionSourceLabel = isOneDriveView
-      ? activeOneDriveSource?.name || oneDriveName.trim() || scanSession?.start_url || '-'
+      ? activeOneDriveSource?.name || oneDriveName.trim() || alamatSumberTampil(scanSession?.start_url) || '-'
       : selectedFolder?.name || scanSession?.start_url || '-';
     const sessionSourceAddress = isOneDriveView
-      ? scanSession?.start_url || activeOneDriveSource?.url || oneDriveUrl.trim()
+      ? alamatSumberTampil(scanSession?.start_url || activeOneDriveSource?.url || oneDriveUrl.trim())
       : selectedFolder?.path || scanSession?.start_url || '';
 
     return (
@@ -1766,7 +1777,7 @@ export default function RealSyncTab() {
               </span>
               <span className="text-xs font-mono text-gray-500 mt-0.5 block truncate">
                 {isOneDriveView
-                  ? scanSession?.start_url || activeOneDriveSource?.url || oneDriveUrl.trim()
+                  ? alamatSumberTampil(scanSession?.start_url || activeOneDriveSource?.url || oneDriveUrl.trim())
                   : selectedFolder?.path}
               </span>
             </div>

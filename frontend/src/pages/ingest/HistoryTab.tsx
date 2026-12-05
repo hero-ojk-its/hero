@@ -225,7 +225,7 @@ export default function HistoryTab() {
     }
   };
 
-  // Aksi Proses Ulang (C04) — Menampilkan respons backend apa adanya
+  // Aksi Proses Ulang (C04) — pesan bahasa awam; respons mentah hanya di "Detail teknis"
   const handleRetrySingle = async (failure: FailureResponse) => {
     setActionLoadingId(failure.id);
     try {
@@ -246,8 +246,8 @@ export default function HistoryTab() {
         isOpen: true,
         status: 'sukses',
         httpStatus: 200,
-        title: 'Hasil Proses Ulang Dokumen Berhasil',
-        message: res.message || 'Dokumen berhasil diproses ulang dan dimasukkan ke antrean ekstraksi.',
+        title: 'Proses Ulang Dimulai',
+        message: `Berkas "${failure.original_filename}" sudah dimasukkan kembali ke antrean dan akan diproses ulang. Pantau statusnya di daftar ini.`,
         detail: res,
       });
       await fetchFailures();
@@ -265,7 +265,7 @@ export default function HistoryTab() {
           isOpen: true,
           status: err.status === 409 ? 'konflik' : 'gagal',
           httpStatus: err.status,
-          title: err.status === 409 ? 'Proses Ulang Ditolak (Conflict)' : 'Proses Ulang Gagal',
+          title: err.status === 409 ? 'Proses Ulang Ditolak' : 'Proses Ulang Gagal',
           message: messageText,
           detail: errorDetail,
         });
@@ -301,7 +301,7 @@ export default function HistoryTab() {
       }
 
       const res = await batchRetryIngestFailures({ failure_ids: selectedFailureIds });
-      const summaryMsg = `Batch retry selesai: ${res.success_count} berhasil, ${res.duplicate_count} duplikat, ${res.failed_count} gagal, ${res.skipped_count} dilewati.`;
+      const summaryMsg = `Proses ulang selesai: ${res.success_count} berkas dimasukkan kembali ke antrean, ${res.duplicate_count} ternyata sudah ada di Knowledge Base, ${res.failed_count} gagal, ${res.skipped_count} dilewati.`;
 
       setRetryModalData({
         isOpen: true,
@@ -328,7 +328,7 @@ export default function HistoryTab() {
           isOpen: true,
           status: 'gagal',
           httpStatus: err.status,
-          title: 'Gagal Menjalankan Batch Retry',
+          title: 'Proses Ulang Massal Gagal',
           message: messageText,
           detail: errorDetail,
         });
@@ -519,7 +519,7 @@ export default function HistoryTab() {
                   onClick={fetchJobs}
                   className="mt-3 px-3 py-1.5 bg-red-700 text-white rounded-lg text-xs font-semibold"
                 >
-                  Coba Lagi
+                  Muat Ulang Daftar
                 </button>
               </div>
             ) : jobs.length === 0 ? (
@@ -724,7 +724,7 @@ export default function HistoryTab() {
                   onClick={fetchFailures}
                   className="mt-3 px-3 py-1.5 bg-red-700 text-white rounded-lg text-xs font-semibold"
                 >
-                  Coba Lagi
+                  Muat Ulang Daftar
                 </button>
               </div>
             ) : failures.length === 0 ? (
@@ -884,7 +884,7 @@ export default function HistoryTab() {
                                 onClick={() => handleRetrySingle(f)}
                                 disabled={actionLoadingId === f.id}
                                 className="px-2.5 py-1 text-xs font-semibold text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 hover:text-gray-900 transition-colors shadow-sm flex items-center disabled:opacity-50"
-                                title="Proses Ulang Dokumen (Retry)"
+                                title="Proses ulang dokumen ini"
                               >
                                 <RotateCw
                                   size={13}

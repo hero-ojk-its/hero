@@ -43,11 +43,6 @@ export default function RetryResponseModal({ data, onClose }: RetryResponseModal
               <h3 className="text-base font-bold text-gray-900 leading-tight">
                 {data.title}
               </h3>
-              {data.httpStatus && (
-                <span className="text-[11px] font-mono font-medium text-gray-600">
-                  HTTP Status: {data.httpStatus} {isConflict ? '(Conflict)' : ''}
-                </span>
-              )}
             </div>
           </div>
           <button
@@ -62,9 +57,6 @@ export default function RetryResponseModal({ data, onClose }: RetryResponseModal
         {/* Modal Content */}
         <div className="p-6 space-y-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
-              Respons Backend Apa Adanya:
-            </p>
             <div className={`p-4 rounded-lg border text-sm leading-relaxed ${
               isSuccess
                 ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900 font-medium'
@@ -76,13 +68,21 @@ export default function RetryResponseModal({ data, onClose }: RetryResponseModal
             </div>
           </div>
 
-          {Boolean(data.detail) && (
-            <div>
-              <p className="text-xs font-medium text-gray-500 mb-1">Potongan Data Mentah (Payload):</p>
-              <pre className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs font-mono overflow-x-auto max-h-48 border border-gray-800">
-                {typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail, null, 2)}
-              </pre>
-            </div>
+          {/* Detail teknis disembunyikan secara bawaan; hanya untuk admin/tim teknis saat melapor */}
+          {(Boolean(data.detail) || Boolean(data.httpStatus)) && (
+            <details className="group text-xs text-gray-500">
+              <summary className="cursor-pointer select-none font-medium hover:text-gray-700">
+                Detail teknis (untuk admin)
+              </summary>
+              <div className="mt-2 space-y-1">
+                {data.httpStatus && <p className="font-mono">Kode status: {data.httpStatus}</p>}
+                {Boolean(data.detail) && (
+                  <pre className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs font-mono overflow-x-auto max-h-48 border border-gray-800">
+                    {typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail, null, 2)}
+                  </pre>
+                )}
+              </div>
+            </details>
           )}
         </div>
 

@@ -64,6 +64,11 @@ export default function PullResultSummary({
   const isZip = destination === 'unduh_folder';
   const isEmptyResult = displayItems.length === 0;
   const allFailed = !isEmptyResult && successCount === 0 && duplicateCount === 0 && failedCount > 0;
+  // Judul mengikuti hasil sebenarnya: "Berhasil" hanya bila ada dokumen yang benar-benar masuk
+  const noneNew = !isEmptyResult && successCount === 0 && failedCount === 0 && duplicateCount > 0;
+  const noneSucceeded = !isEmptyResult && successCount === 0 && failedCount > 0 && duplicateCount > 0;
+  const partial = !isEmptyResult && successCount > 0 && failedCount > 0;
+  const isWarning = allFailed || isEmptyResult || noneNew || noneSucceeded;
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
@@ -71,12 +76,12 @@ export default function PullResultSummary({
       <div className="text-center py-6 border-b border-gray-100">
         <div
           className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3 shadow-inner ${
-            allFailed || isEmptyResult
+            isWarning
               ? 'bg-amber-100 text-amber-600'
               : 'bg-emerald-100 text-emerald-600'
           }`}
         >
-          {allFailed || isEmptyResult ? (
+          {isWarning ? (
             <AlertTriangle size={30} className="stroke-[2.2]" />
           ) : (
             <CheckCircle size={32} className="stroke-[2.5]" />
@@ -85,15 +90,25 @@ export default function PullResultSummary({
         <h3 className="text-xl font-bold text-gray-900">
           {isEmptyResult
             ? 'Penarikan Selesai Tanpa Dokumen'
-            : allFailed
+            : noneNew
+            ? 'Tidak Ada Dokumen Baru'
+            : allFailed || noneSucceeded
             ? 'Penarikan Selesai dengan Kegagalan'
+            : partial
+            ? 'Penarikan Selesai Sebagian'
             : 'Penarikan Dokumen Berhasil'}
         </h3>
         <p className="text-sm text-gray-600 mt-1 max-w-md mx-auto">
           {isEmptyResult
             ? 'Tidak ada dokumen hasil penarikan yang tercatat pada sesi ini.'
+            : noneNew
+            ? 'Semua dokumen yang dipilih ternyata sudah ada di Knowledge Base, jadi tidak ada yang ditambahkan.'
             : allFailed
             ? 'Seluruh dokumen yang dipilih gagal diproses. Silakan tinjau rincian pesan kesalahan di bawah.'
+            : noneSucceeded
+            ? `Tidak ada dokumen baru yang masuk: ${duplicateCount} sudah ada dan ${failedCount} gagal diproses. Tinjau rinciannya di bawah.`
+            : partial
+            ? `${successCount} dokumen berhasil, ${failedCount} gagal diproses. Tinjau rincian yang gagal di bawah.`
             : isZip
             ? 'Dokumen terpilih telah dipaketkan ke dalam berkas arsip ZIP sesuai format penamaan standar.'
             : 'Dokumen terpilih telah berhasil dimasukkan ke basis pengetahuan Knowledge Base HERO.'}

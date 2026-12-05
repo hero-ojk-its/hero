@@ -301,13 +301,13 @@ export default function SourceFormModal({
             />
             {sourceType === 'situs_web' ? (
               <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
-                Gunakan URL halaman utama sumber dan akhiri dengan{' '}
-                <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/</code>{' '}
-                agar halaman turunan di bawah jalur tersebut dapat dipindai (contoh portal OJK:{' '}
-                <span className="font-mono text-gray-700 break-all">
-                  https://ojk.go.id/id/regulasi/default.aspx
-                </span>
-                ). Pemindaian tetap mengikuti batas kedalaman dan jumlah halaman yang ditentukan crawler.
+                Isi alamat halaman yang memuat daftar dokumen. Agar halaman di bawah jalur itu ikut dipindai, akhiri
+                dengan <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/</code> atau{' '}
+                <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/*</code> (keduanya sama;
+                sistem menyimpannya sebagai <code className="px-1 py-0.5 bg-gray-100 rounded text-gray-700 font-mono">/</code>).
+                Contoh portal regulasi OJK:{' '}
+                <span className="font-mono text-gray-700 break-all">https://ojk.go.id/id/regulasi/*</span>. Pemindaian tetap
+                mengikuti batas kedalaman dan jumlah halaman yang dipilih.
               </p>
             ) : (
               <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">

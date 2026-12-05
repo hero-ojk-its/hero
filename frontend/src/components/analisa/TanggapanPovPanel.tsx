@@ -33,6 +33,7 @@ import type {
 } from '../../lib/tanggapanApi';
 import { TanggapanPovExportModal } from './TanggapanPovExportModal';
 import { TanggapanPovVersionHistory } from './TanggapanPovVersionHistory';
+import { formatKunciRelasi } from '../../lib/labelStatus';
 
 export interface TanggapanPovPanelProps {
   documentId: number;
@@ -1176,7 +1177,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                               {p.harmonisasi.pembanding && (
                                 <p className="text-gray-500 text-[11px]">
                                   <span className="font-medium text-gray-600">Regulasi Pembanding: </span>
-                                  {p.harmonisasi.pembanding.judul || p.harmonisasi.pembanding.nomor || p.harmonisasi.pembanding.key || '-'}
+                                  {p.harmonisasi.pembanding.judul || p.harmonisasi.pembanding.nomor || formatKunciRelasi(p.harmonisasi.pembanding.key) || '-'}
                                   {p.harmonisasi.pembanding.pasal ? ` (${p.harmonisasi.pembanding.pasal})` : ''}
                                 </p>
                               )}

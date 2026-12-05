@@ -118,7 +118,8 @@ export default function Dashboard() {
     }
 
     if (statDimension === 'Tahun') {
-      return (summary.kb.by_year || []).map((item) => {
+      const byYear = summary.kb.by_year || [];
+      const rows: { label: string; value: number; pct: string; to: string | null }[] = byYear.map((item) => {
         const pct = `${((item.count / total) * 100).toFixed(1)}%`;
         const to =
           item.year !== null ? `/knowledge?year=${encodeURIComponent(String(item.year))}` : null;
@@ -129,6 +130,20 @@ export default function Dashboard() {
           to,
         };
       });
+      // Backend hanya mengirim 15 tahun terbaru; sisanya dirangkum agar jumlahnya tetap sama dengan total
+      const shown = byYear.reduce((acc, item) => acc + item.count, 0);
+      const sisa = totalCorpus - shown;
+      const tahunTerlama = Math.min(...byYear.filter((i) => i.year !== null).map((i) => i.year as number));
+      if (sisa > 0 && Number.isFinite(tahunTerlama)) {
+        const adaTanpaTahun = byYear.some((i) => i.year === null);
+        rows.push({
+          label: adaTanpaTahun ? `Sebelum ${tahunTerlama}` : `Sebelum ${tahunTerlama} / tanpa tahun`,
+          value: sisa,
+          pct: `${((sisa / total) * 100).toFixed(1)}%`,
+          to: null,
+        });
+      }
+      return rows;
     }
 
     return [];

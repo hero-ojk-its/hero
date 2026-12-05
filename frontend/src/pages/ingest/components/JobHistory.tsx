@@ -4,6 +4,7 @@ import { listScans, type ScanSessionResponse } from '../../../lib/ingestApi';
 import { isApiConfigured } from '../../../lib/api';
 import { mockScrapingHistory } from '../mock';
 import { getStatusPindaiLabel } from '../labels';
+import { alamatSumberTampil } from '../../../lib/urlSumber';
 
 interface JobHistoryProps {
   onSelectScan?: (scan: ScanSessionResponse) => void;
@@ -148,8 +149,8 @@ export default function JobHistory({ onSelectScan }: JobHistoryProps) {
                     <td className="py-3.5 px-4">
                       <div className="flex items-center text-xs font-medium text-gray-900">
                         <Globe size={14} className="text-gray-400 mr-2 shrink-0" />
-                        <span className="truncate max-w-sm" title={scan.start_url}>
-                          {scan.start_url}
+                        <span className="truncate max-w-sm" title={alamatSumberTampil(scan.start_url)}>
+                          {alamatSumberTampil(scan.start_url)}
                         </span>
                       </div>
                     </td>

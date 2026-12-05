@@ -25,7 +25,8 @@ import {
   getCategories,
   type CategoryDetailResponse,
   type IngestUploadResponse,
-  type IngestItemDetailResponse
+  type IngestItemDetailResponse,
+  type NamingSampleInput
 } from '../../lib/ingestApi';
 import { isApiConfigured, ApiError } from '../../lib/api';
 import { labelAlasanGagal } from '../../lib/labelStatus';
@@ -750,19 +751,19 @@ export default function UploadTab() {
     setUploadProgress(0);
   };
 
-  // Sample input for NamingFormatPicker live preview
-  const sampleInput =
+  // Contoh untuk pratinjau nama berkas: hanya metadata yang benar-benar terisi (temuan UAT #21).
+  // Nilai karangan (mis. nomor "POJK-1-2026") dulu membuat pratinjau seperti "KEPDK-POJK-1-2026-2026.pdf";
+  // field kosong kini dibiarkan kosong sehingga pratinjau menandainya sebagai komponen yang belum ada.
+  const tahunContoh = metaReleaseDate ? Number(metaReleaseDate.substring(0, 4)) : metaDetectedYear || null;
+  const sampleInput: NamingSampleInput | null =
     queuedFiles.length === 1
       ? {
           title: metaTitle || queuedFiles[0].name.replace(/\.[^/.]+$/, ''),
-          regulation_number: metaRegulationNumber || 'POJK-1-2026',
-          regulation_type: metaRegulationType || 'POJK',
-          bidang: metaBidang || 'perbankan',
-          year: metaReleaseDate
-            ? metaReleaseDate.substring(0, 4)
-            : metaDetectedYear
-            ? String(metaDetectedYear)
-            : '2026',
+          regulation_number: metaRegulationNumber.trim() || null,
+          regulation_type: metaRegulationType || null,
+          bidang: metaBidang || null,
+          release_date: metaReleaseDate || null,
+          regulation_year: tahunContoh && Number.isFinite(tahunContoh) ? tahunContoh : null,
         }
       : null;
 
@@ -1523,12 +1524,24 @@ export default function UploadTab() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h3 className="text-2xl font-bold text-gray-900 tracking-tight">
-                  {isUploading ? 'Memproses Unggahan Dokumen' : 'Unggahan Selesai'}
+                  {isUploading
+                    ? 'Memproses Unggahan Dokumen'
+                    : successCount > 0
+                    ? failedCount > 0
+                      ? 'Unggahan Selesai Sebagian'
+                      : 'Unggahan Selesai'
+                    : failedCount > 0
+                    ? 'Unggahan Gagal'
+                    : 'Tidak Ada Berkas Baru'}
                 </h3>
                 <p className="text-gray-600 mt-0.5 text-sm">
                   {isUploading
                     ? `Mengunggah berkas secara paralel (maksimal 2 bersamaan) ke Knowledge Base.`
-                    : `Pemrosesan seluruh berkas telah selesai.`}
+                    : successCount > 0
+                    ? `${successCount} berkas masuk ke Knowledge Base${duplicateCount > 0 ? `, ${duplicateCount} sudah ada sebelumnya` : ''}${failedCount > 0 ? `, ${failedCount} gagal` : ''}.`
+                    : failedCount > 0
+                    ? `Tidak ada berkas yang masuk ke Knowledge Base: ${failedCount} gagal${duplicateCount > 0 ? ` dan ${duplicateCount} sudah ada sebelumnya` : ''}. Tinjau rinciannya di bawah.`
+                    : 'Semua berkas yang diunggah ternyata sudah ada di Knowledge Base, jadi tidak ada yang ditambahkan.'}
                 </p>
               </div>
 

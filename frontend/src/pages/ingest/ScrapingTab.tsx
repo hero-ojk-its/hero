@@ -45,6 +45,7 @@ import JobHistory from './components/JobHistory';
 import { ErrorState } from '../../components/ErrorState';
 import { getStatusPindaiLabel, formatIngestApiError } from './labels';
 import { mockScrapedDocs, type MockScrapedDoc } from './mock';
+import { alamatSumberTampil } from '../../lib/urlSumber';
 
 // "Semua Halaman (Penuh)" harus benar-benar berarti "tanpa batas buatan", bukan
 // angka tetap yang bisa jadi usang begitu register sumber bertambah halaman.
@@ -77,6 +78,9 @@ export default function ScrapingTab() {
   // Form parameter states
   const [crawlDepth, setCrawlDepth] = useState<number>(1);
   const [maxPages, setMaxPages] = useState<number>(3);
+  // Klasifikasi akses untuk pemindaian ini (temuan UAT #18). Bawaan = klasifikasi sumber terpilih;
+  // bila diubah, sumber diperbarui (PATCH) sebelum pemindaian dimulai — sama seperti tab Sinkronisasi.
+  const [klasifikasiPilihan, setKlasifikasiPilihan] = useState<{ sourceId: number; nilai: 'publik' | 'non_publik' } | null>(null);
   const [allPagesWarning, setAllPagesWarning] = useState<boolean>(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [categories, setCategories] = useState<CategoryDetailResponse[]>([]);
@@ -116,6 +120,9 @@ export default function ScrapingTab() {
   const [pullError, setPullError] = useState<string | null>(null);
 
   const isSelectionSubmittingRef = useRef<boolean>(false);
+  // Pemindaian yang dimulai di sesi ini: centang awal dari backend (semua "baru", termasuk
+  // abstrak/FAQ/lampiran) diselaraskan sekali dengan aturan "Pilih Semua Baru" (temuan UAT #17).
+  const scanPerluSelarasRef = useRef<Set<number>>(new Set());
   const isPullSubmittingRef = useRef<boolean>(false);
   const isScanSubmittingRef = useRef<boolean>(false);
 
@@ -228,6 +235,10 @@ export default function ScrapingTab() {
     resetKey: activeScanId,
     onSuccess: (data) => {
       setManualScanSession(data);
+      if (data.status === 'siap_dipilih' && scanPerluSelarasRef.current.has(data.id)) {
+        scanPerluSelarasRef.current.delete(data.id);
+        void handleSelectAllNew();
+      }
     },
     onError: (err) => {
       console.error('Scan polling error:', err);
@@ -414,7 +425,7 @@ export default function ScrapingTab() {
       setSources((prev) => [created, ...prev]);
       setSelectedSource(created);
       setCrawlDepth(created.crawl_depth || 1);
-      setSourceSuccessMessage(`Sumber "${created.name}" (${created.url}) berhasil ditambahkan dan dipilih.`);
+      setSourceSuccessMessage(`Sumber "${created.name}" (${alamatSumberTampil(created.url)}) berhasil ditambahkan dan dipilih.`);
       void loadSources(created.id);
     }
   };
@@ -467,6 +478,11 @@ export default function ScrapingTab() {
   // --------------------------------------------------------------------------
   // Start Scan Flow (Step 1 -> 2)
   // --------------------------------------------------------------------------
+  const klasifikasiSumber: 'publik' | 'non_publik' =
+    selectedSource?.default_access_classification === 'non_publik' ? 'non_publik' : 'publik';
+  const klasifikasiScan =
+    klasifikasiPilihan && klasifikasiPilihan.sourceId === selectedSource?.id ? klasifikasiPilihan.nilai : klasifikasiSumber;
+
   const handleStartScan = async () => {
     if (!isApiConfigured) {
       // Mock Mode Flow
@@ -506,6 +522,21 @@ export default function ScrapingTab() {
     setPullStatusMessage(null);
 
     try {
+      if (isApiConfigured && klasifikasiScan !== klasifikasiSumber) {
+        try {
+          const updated = await updateScrapingSource(selectedSource.id, {
+            default_access_classification: klasifikasiScan,
+          } as ScrapingSourceUpdate);
+          setSelectedSource(updated);
+          setKlasifikasiPilihan(null);
+        } catch (err: unknown) {
+          setScanInitError(
+            formatIngestApiError(err, 'Gagal menyimpan klasifikasi akses sumber. Pemindaian belum dimulai.')
+          );
+          return;
+        }
+      }
+
       const scanPayload: ScanCreate = {
         source_id: selectedSource.id,
         crawl_depth: crawlDepth,
@@ -514,6 +545,7 @@ export default function ScrapingTab() {
       const res = await createScan(scanPayload);
 
       setLastScanParams(scanPayload);
+      scanPerluSelarasRef.current.add(res.scan_id);
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
@@ -591,6 +623,7 @@ export default function ScrapingTab() {
       setRejectedSelections([]);
       setPullError(null);
       setPullStatusMessage(null);
+      scanPerluSelarasRef.current.add(res.scan_id);
       setActiveScanId(res.scan_id);
       setStep(2);
     } catch (err: unknown) {
@@ -826,7 +859,7 @@ export default function ScrapingTab() {
         title: 'Ketahanan dan Keamanan Siber Bank Umum',
         regulation_type: 'POJK',
         regulation_year: 2024,
-        bidang: 'Perbankan',
+        bidang: 'perbankan',
       };
 
   // Status checks for UI
@@ -949,7 +982,7 @@ export default function ScrapingTab() {
             )}
 
             {/* Parameter Batas Halaman, Kedalaman, Kategori */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-2 border-t border-gray-100">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 pt-2 border-t border-gray-100">
               {/* Kedalaman Scraping */}
               <div>
                 <label className="block text-sm font-semibold text-gray-900 mb-1">
@@ -1016,6 +1049,31 @@ export default function ScrapingTab() {
                 </select>
                 <p className="text-[11px] text-gray-500 mt-1">
                   Penempatan otomatis ke struktur folder Knowledge Base.
+                </p>
+              </div>
+
+              {/* Klasifikasi Akses */}
+              <div>
+                <label htmlFor="select-scrape-klasifikasi" className="block text-sm font-semibold text-gray-900 mb-1">
+                  Klasifikasi Akses
+                </label>
+                <select
+                  id="select-scrape-klasifikasi"
+                  value={klasifikasiScan}
+                  disabled={!selectedSource}
+                  onChange={(e) =>
+                    selectedSource &&
+                    setKlasifikasiPilihan({ sourceId: selectedSource.id, nilai: e.target.value as 'publik' | 'non_publik' })
+                  }
+                  className="block w-full py-2.5 px-3 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500 disabled:bg-gray-100"
+                >
+                  <option value="publik">Publik (Terbuka)</option>
+                  <option value="non_publik">Non-Publik (Internal)</option>
+                </select>
+                <p className={`text-[11px] mt-1 ${selectedSource && klasifikasiScan !== klasifikasiSumber ? 'text-amber-700' : 'text-gray-500'}`}>
+                  {selectedSource && klasifikasiScan !== klasifikasiSumber
+                    ? 'Klasifikasi bawaan sumber ini akan diperbarui saat pemindaian dimulai.'
+                    : 'Hak akses dokumen hasil pemindaian (mengikuti pengaturan sumber).'}
                 </p>
               </div>
             </div>
@@ -1336,7 +1394,7 @@ export default function ScrapingTab() {
                 </span>
               </div>
               <p className="text-xs text-gray-500 font-mono mt-1 break-all max-w-xl">
-                {scanSession?.start_url || selectedSource?.url}
+                {alamatSumberTampil(scanSession?.start_url || selectedSource?.url)}
               </p>
             </div>
 
