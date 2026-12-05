@@ -21,6 +21,7 @@ import {
   type PeranDokumen 
 } from '../lib/ingestApi';
 import { apiFetch, ApiError, type DocumentItem } from '../lib/api';
+import { BidangOptions } from '../components/BidangOptions';
 import { getPohonKategori, jalurTeks, ratakanPohon, type KategoriTerindeks } from '../lib/kategoriApi';
 
 /** 422 penempatan_gagal: backend me-rollback seluruh koreksi (routers/documents.py patch_document_metadata) */
@@ -406,13 +407,13 @@ function EditMetadataModalContent({
               <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">
                 Bidang / Sektor
               </label>
-              <input
-                type="text"
+              <select
                 value={bidang}
                 onChange={(e) => setBidang(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-colors"
-                placeholder="Contoh: Perbankan, PVML, Pasar Modal"
-              />
+              >
+                <BidangOptions nilai={bidang} placeholder="-- Tanpa bidang --" />
+              </select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

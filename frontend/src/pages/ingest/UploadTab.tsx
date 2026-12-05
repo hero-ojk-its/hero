@@ -47,6 +47,7 @@ import {
   type KonfigurasiResponse,
 } from '../../lib/configApi';
 import { PeringatanIsiAlert } from '../../components/PeringatanIsiAlert';
+import { BidangOptions } from '../../components/BidangOptions';
 import NamingFormatPicker from './components/NamingFormatPicker';
 import ManualUploadJobHistory from './components/ManualUploadJobHistory';
 
@@ -756,7 +757,7 @@ export default function UploadTab() {
           title: metaTitle || queuedFiles[0].name.replace(/\.[^/.]+$/, ''),
           regulation_number: metaRegulationNumber || 'POJK-1-2026',
           regulation_type: metaRegulationType || 'POJK',
-          bidang: metaBidang || 'Perbankan',
+          bidang: metaBidang || 'perbankan',
           year: metaReleaseDate
             ? metaReleaseDate.substring(0, 4)
             : metaDetectedYear
@@ -1344,15 +1345,15 @@ export default function UploadTab() {
                             </span>
                           )}
                         </div>
-                        <input
+                        <select
                           id="input-meta-bidang"
-                          type="text"
                           disabled={!hasSingleFile}
                           value={metaBidang}
                           onChange={(e) => handleManualFieldChange('bidang', setMetaBidang, e.target.value)}
-                          placeholder="Contoh: Perbankan, Pasar Modal, Fintech"
-                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400 placeholder-gray-400"
-                        />
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 bg-white focus:ring-red-600 focus:border-red-600 disabled:bg-gray-100 disabled:text-gray-400"
+                        >
+                          <BidangOptions nilai={metaBidang} placeholder="-- Pilih bidang (opsional) --" />
+                        </select>
                       </div>
 
                       {/* Tanggal Terbit */}

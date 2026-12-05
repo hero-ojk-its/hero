@@ -23,7 +23,7 @@ const MOCK_SAMPLE: NamingSampleInput = {
   title: 'Ketahanan dan Keamanan Siber Bank Umum',
   regulation_type: 'POJK',
   regulation_year: 2024,
-  bidang: 'Perbankan',
+  bidang: 'perbankan',
 };
 
 /** Susun pratinjau nama secara lokal dari data contoh (tanpa memanggil API). */
@@ -33,7 +33,7 @@ function buildMockPreview(format: string[], sep: string): string {
     jenis: 'POJK',
     tahun: '2024',
     nama: 'Ketahanan dan Keamanan Siber Bank Umum',
-    bidang: 'Perbankan',
+    bidang: 'perbankan',
   };
   const parts = format.map((k) => fieldMap[k] ?? 'NA');
   return parts.join(sep) + '.pdf';

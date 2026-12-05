@@ -42,6 +42,7 @@ import type {
 import { LoadingState } from '../components/LoadingState';
 import { ErrorState } from '../components/ErrorState';
 import { EmptyState } from '../components/EmptyState';
+import { BIDANG_BAKU, cariKodeBidang, labelBidang } from '../lib/bidang';
 
 // Opsi statis untuk mode contoh (fallback regulasiData)
 const fallbackFilterOptions: Record<string, string[]> = {
@@ -339,23 +340,12 @@ export default function KnowledgeBase() {
     return ['Semua Tahun', '2026', '2025', '2024', '2023', '2022'];
   }, [summaryData]);
 
-  // Opsi Bidang:
-  // Catatan Keterbatasan Backend:
-  // Kontrak OpenAPI Fase 1 (openapi-fase1.json) dan KONTRAK-API-FASE1.md tidak menyediakan
-  // endpoint khusus master data bidang (dashboard/summary hanya menyediakan by_regulation_type dan by_year).
-  // Sektor regulasi resmi yang disebutkan pada Alur 6 adalah: Perbankan, Pasar Modal, IKNB, dan BMKS.
-  // Untuk mode API, opsi diambil dari daftar sektor resmi kontrak digabung nilai bidang aktual dari data dokumen.
-  const bidangOptions = useMemo(() => {
-    if (!isApiConfigured) return fallbackFilterOptions.Bidang;
-
-    const contractSectors = ['Perbankan', 'Pasar Modal', 'IKNB', 'BMKS'];
-    const fromLoadedData = (apiDocuments?.items || [])
-      .map((item) => item.bidang)
-      .filter((b): b is string => Boolean(b && b.trim() !== ''));
-
-    const uniqueSectors = Array.from(new Set([...contractSectors, ...fromLoadedData]));
-    return ['Semua Bidang', ...uniqueSectors];
-  }, [apiDocuments]);
+  // Opsi Bidang: mode API memakai 8 kode bidang baku (KONTRAK §12.14); nilai yang dikirim ke
+  // backend adalah kode, teks yang tampil adalah labelnya. Mode contoh tetap memakai label statis.
+  const bidangOptions = useMemo(
+    () => (isApiConfigured ? ['Semua Bidang', ...BIDANG_BAKU.map((b) => b.kode)] : fallbackFilterOptions.Bidang),
+    []
+  );
 
   // Tangani query param dari URL Dashboard (regulation_type, year, category_id, status_keberlakuan, q, topik, dll.)
   useEffect(() => {
@@ -422,8 +412,9 @@ export default function KnowledgeBase() {
 
       // Topik dari dashboard dipetakan ke bidang bila cocok, atau diabaikan tanpa error
       if (topikParam) {
-        const knownSectors = ['Perbankan', 'Pasar Modal', 'IKNB', 'BMKS', 'Fintech', 'Asuransi', 'Tata Kelola IT & AI'];
-        const matched = knownSectors.find((b) => b.toLowerCase() === topikParam.toLowerCase());
+        const matched = isApiConfigured
+          ? cariKodeBidang(topikParam)
+          : fallbackFilterOptions.Bidang.find((b) => b.toLowerCase() === topikParam.toLowerCase());
         if (matched) {
           setSelectedBidang((prev) => (matched !== prev ? matched : prev));
         }
@@ -836,7 +827,7 @@ export default function KnowledgeBase() {
                   : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
               }`}
             >
-              <span>{selectedBidang}</span>
+              <span className="max-w-[14rem] truncate" title={labelBidang(selectedBidang)}>{labelBidang(selectedBidang)}</span>
               <ChevronDown
                 className={`w-4 h-4 transition-transform ${
                   openFilter === 'Bidang' ? 'rotate-180 text-red-500' : 'text-gray-400'
@@ -845,7 +836,7 @@ export default function KnowledgeBase() {
             </button>
 
             {openFilter === 'Bidang' && (
-              <div className="absolute top-full left-0 mt-2 w-56 bg-white border border-gray-200 rounded-xl shadow-xl z-30 py-2 max-h-60 overflow-y-auto">
+              <div className="absolute top-full left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-xl z-30 py-2 max-h-60 overflow-y-auto">
                 {bidangOptions.map((option) => (
                   <button
                     key={option}
@@ -858,7 +849,7 @@ export default function KnowledgeBase() {
                       selectedBidang === option ? 'bg-red-50 text-red-700 font-semibold' : 'text-gray-700 hover:bg-gray-50'
                     }`}
                   >
-                    <span>{option}</span>
+                    <span>{labelBidang(option)}</span>
                     {selectedBidang === option && <CheckCircle className="w-4 h-4 text-red-600" />}
                   </button>
                 ))}
@@ -1068,7 +1059,7 @@ export default function KnowledgeBase() {
                           : '-')
                       : (item as RegulasiItem).kategori;
                     const bidang = isApiItem
-                      ? (item as DocumentItem).bidang || '-'
+                      ? labelBidang((item as DocumentItem).bidang)
                       : (item as RegulasiItem).topik;
                     const docItem = item as DocumentItem;
                     const tahun = isApiItem
