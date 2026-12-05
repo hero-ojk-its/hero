@@ -7,6 +7,10 @@ Catatan Dinas; format final menyusul setelah divalidasi pilot user (#29).
 Sumber isi: `surat` pada laporan tanggapan layanan analisa (pipeline/hero/tanggapan/pov.py, `_surat`) yang
 SUDAH disaring gerbang. Teks bebas dari pipeline (pembuka, isi, narasi, usulan) tidak diubah isinya.
 Tanggapan analis per pasal (`sudah`) menggantikan usulan sistem pasal yang diisi (lihat build_tanggapan_pov_data).
+Temuan UAT Fase 3-4 No 3-4: pasal yang masih berisi usulan sistem diberi PENANDA_USULAN_SISTEM, butir "Pokok
+Tanggapan" diawali ringkasan "N dari M pasal telah ditanggapi analis", dan pernyataan "Draft / Rekomendasi"
+(teks sama dengan layar) ditulis di bawah blok identitas. Yang ditambahkan backend hanya penanda, ringkasan,
+dan pernyataan itu; teks bebas layanan analisa tetap apa adanya.
 """
 import re
 import urllib.parse
@@ -23,6 +27,7 @@ from app.services.catatan_dinas_export_service import (
     bersihkan_nama_berkas,
     format_tanggal_indonesia,
     get_letter_label,
+    pilih_pernyataan_draft,
     rapikan_judul_ojk,
     render_catatan_dinas_docx,
     render_catatan_dinas_pdf,
@@ -37,6 +42,15 @@ AWALAN_HAL = "tanggapan atas "
 JUDUL_BUTIR_POKOK = "pokok tanggapan"
 PEMBUKA_CADANGAN = "Bersama ini kami sampaikan tanggapan sebagai berikut:"
 PENUTUP_CADANGAN = "Demikian kami sampaikan, atas perhatian Bapak/Ibu kami ucapkan terima kasih."
+
+# Temuan UAT Fase 3-4 No 3: pasal yang masih berisi usulan sistem ditandai (opsi a: tetap diekspor).
+PENANDA_USULAN_SISTEM = "[Usulan sistem — belum ditinjau analis]"
+# Temuan UAT Fase 3-4 No 4: teks sama dengan catatan layar Draft Tanggapan (`laporan.catatan`, CATATAN di
+# pipeline/hero/tanggapan/pov.py); dipakai bila laporan tidak memuat catatan berlabel "Draft / Rekomendasi".
+PERNYATAAN_DRAFT_TANGGAPAN = (
+    "Draft / Rekomendasi — disusun otomatis dari teks draft dan profil PoV. Wajib ditelaah dan "
+    "disunting analis sebelum dikirim; keputusan final tetap kewenangan unit."
+)
 
 _SPASI = re.compile(r"\s+")
 _KATA_BERISI = re.compile(r"\w{3,}")
@@ -136,7 +150,8 @@ def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = Non
     Narasi pipeline umumnya diawali nama pasal ("Pasal 5 mengatur …"), maka label huruf cukup
     diletakkan di depannya agar nama pasal tidak tertulis dua kali.
     Bila analis mengisi tanggapan pasal itu (`tanggapan`, hasil peta_tanggapan_analis), teks analis
-    MENGGANTIKAN usulan sistem; pasal yang tidak diisi tetap memakai usulan sistem.
+    MENGGANTIKAN usulan sistem; pasal yang tidak diisi tetap memakai usulan sistem dan diberi
+    PENANDA_USULAN_SISTEM (tepat di bawah paragraf pasal). Pasal yang diisi analis tanpa penanda.
     """
     tanggapan = tanggapan or {}
     hasil: List[PasalGroupItem] = []
@@ -147,7 +162,8 @@ def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = Non
         label = f"{huruf} {nama}"
 
         narasi = _teks(ps.get("narasi"))
-        usulan = tanggapan.get(kunci_pasal(ps.get("pasal"))) or _teks(ps.get("usulan"))
+        teks_analis = tanggapan.get(kunci_pasal(ps.get("pasal")))
+        usulan = teks_analis or _teks(ps.get("usulan"))
         bagian = [t for t in (narasi, usulan) if t.strip()]
         temuan = _teks(ps.get("temuan")).strip()
         if temuan:
@@ -160,8 +176,43 @@ def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = Non
             paragraf = f"{huruf} {isi}"
         else:
             paragraf = f"{label}: {isi}"
-        hasil.append(PasalGroupItem(pasal_label=label, kutipan_paragraf=paragraf, temuan_items=[]))
+        hasil.append(
+            PasalGroupItem(
+                pasal_label=label,
+                kutipan_paragraf=paragraf,
+                temuan_items=[],
+                penanda=None if teks_analis else PENANDA_USULAN_SISTEM,
+            )
+        )
     return hasil
+
+
+def ringkasan_tanggapan_analis(ditanggapi: int, total: int, tidak_dimuat: int = 0) -> Optional[str]:
+    """
+    Ringkasan di awal butir "Pokok Tanggapan" (temuan UAT Fase 3-4 No 3).
+    `ditanggapi` = pasal yang memuat teks analis; `tidak_dimuat` = isian `sudah` yang tidak tertulis ke berkas
+    (kunci tidak cocok dengan pasal mana pun, kunci ganda, atau isi tanpa kata bermakna).
+    """
+    if total <= 0:
+        return None
+    if ditanggapi >= total:
+        kalimat = f"Seluruh {total} pasal telah ditanggapi analis."
+    else:
+        kalimat = (
+            f"{ditanggapi} dari {total} pasal telah ditanggapi analis. Pasal lainnya berisi usulan sistem yang "
+            "belum ditinjau dan wajib ditelaah sebelum dokumen digunakan."
+        )
+    if tidak_dimuat > 0:
+        kalimat += (
+            f" Sebanyak {tidak_dimuat} isian tanggapan analis tidak dimuat karena tidak cocok dengan pasal "
+            "pada draft tanggapan ini atau isinya belum memadai."
+        )
+    return kalimat
+
+
+def _jumlah_isian_terisi(sudah: Optional[Dict[str, Any]]) -> int:
+    """Isian `sudah` yang tidak kosong (aturan sama dengan hitungan "N pasal ditanggapi" pada versi di layar)."""
+    return sum(1 for k, v in (sudah or {}).items() if str(k).strip() and isinstance(v, str) and v.strip())
 
 
 def jumlah_pasal_surat(surat: Dict[str, Any]) -> int:
@@ -229,6 +280,18 @@ def build_tanggapan_pov_data(
             )
         )
 
+    # Ringkasan tanggapan analis di awal butir "Pokok Tanggapan" (atau butir pertama yang memiliki daftar pasal)
+    semua_pasal = [pg for bi in butir_list for pg in (bi.pasal_groups or [])]
+    if semua_pasal:
+        ditanggapi = sum(1 for pg in semua_pasal if pg.penanda is None)
+        pokok_item = next(
+            (bi for bi in butir_list if bi.pasal_groups and bi.judul_butir.strip().lower() == JUDUL_BUTIR_POKOK),
+            next(bi for bi in butir_list if bi.pasal_groups),
+        )
+        pokok_item.catatan_awal = ringkasan_tanggapan_analis(
+            ditanggapi, len(semua_pasal), max(0, _jumlah_isian_terisi(sudah) - ditanggapi)
+        )
+
     if catatan_akses and butir_list:
         sasaran = next(
             (bi for bi in butir_list if bi.judul_butir.strip().lower() == JUDUL_BUTIR_POKOK),
@@ -249,6 +312,7 @@ def build_tanggapan_pov_data(
         footer_urd=FOOTER_URD,
         ai_footnote=None,
         tampilkan_judul_butir=True,
+        pernyataan_draft=pilih_pernyataan_draft(laporan.get("catatan"), PERNYATAAN_DRAFT_TANGGAPAN),
     )
 
 

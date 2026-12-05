@@ -2097,6 +2097,12 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
   - `Content-Type`: `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (DOCX) atau `application/pdf` (PDF)
   - `Content-Disposition`: `attachment; filename="catatan_dinas_<slug>_<id>.<ext>"; filename*="UTF-8''..."`
   - `X-Catatan-Dinas-AI`: `"dipakai"` | `"tidak_tersedia"` (bila `pakai_ai=true`)
+- **Isi berkas (temuan UAT Fase 3-4 No 4–6; rincian di `docs/api/catatan-dinas-export-contract.md`):**
+  - Pernyataan miring di bawah blok identitas (sebelum kalimat pembuka) = `catatan` hasil harmonisasi yang tampil di layar (cadangan: `Draft / Rekomendasi — keluaran sistem bukan keputusan. Keputusan final tetap kewenangan Pengawas / unit terkait DPEA.`), selain catatan kaki `Keputusan final tetap kewenangan Pengawas / unit terkait.`
+  - Butir 3 diawali `Rekap penilaian analis: Valid: x · Tidak Relevan: y · Belum Dinilai: z (total n temuan).` dari butir temuan yang ditulis (temuan tersaring akses tidak dihitung).
+  - Kutipan pasal draft dan uraian temuan: utuh bila ≤ 600 karakter; selain itu dipotong pada akhir kalimat/butir terakhir (`. `, `;`, `:`, sebelum `(2)`/`3.`/`b.`) lalu ` …`; titik sesudah penomoran `a.`/`1.` bukan akhir kalimat, tetapi `;`/`:` selalu akhir butir; nomor yang didahului `,` atau kata `ayat`/`huruf`/`angka`/`pasal`/`butir`/`dan`/`atau`/`serta`/`dengan`/`pada`/`dalam` adalah rujukan (mis. `pada ayat (1)`), bukan awal butir; batas kalimat terakhir dipakai walaupun letaknya dini; tanpa batas kalimat sama sekali sebelum karakter ke-600 → batas kata.
+  - Pasal pembanding ditulis `Pasal N` (`1` → `Pasal 1`, `12A` → `Pasal 12A`, `Pasal 1` tidak digandakan); ekspor XLSX tidak berubah.
+  - PDF: setiap butir temuan dalam `KeepTogether`, paragraf pasal ikut butir temuan pertamanya; DOCX: `keep_together` / `keep_with_next` setara.
 - **Kode Galat:** 404 `harmonisasi_belum_ada`, 422 `bukan_draft`, 422 jika batas panjang field terlampaui.
 - **Audit:** Mencatat jejak audit `EXPORT_HARMONIZATION`.
 
@@ -2138,6 +2144,12 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
     - Kunci yang tidak cocok dengan pasal mana pun diabaikan (tidak ditulis ke berkas).
     - Teks analis dipakai apa adanya: hanya di-strip, karakter kontrol dibuang, dan baris baru diganti spasi (satu paragraf per pasal). Karakter HTML (`<`, `&`) ditampilkan apa adanya di PDF (di-escape).
     - Kalimat pembuka butir "Pokok Tanggapan" (jumlah pasal dari layanan analisa) dan `jumlah_pasal` di audit tidak berubah.
+  - **Penanda usulan sistem (temuan UAT Fase 3-4 No 3, opsi a — semua pasal tetap diekspor):**
+    - Pasal yang tidak diisi analis diberi baris miring abu-abu tepat di bawah paragraf pasal: `[Usulan sistem — belum ditinjau analis]`. Pasal yang diisi analis tanpa penanda.
+    - Butir "Pokok Tanggapan" diawali ringkasan miring di bawah judul butir: `N dari M pasal telah ditanggapi analis. Pasal lainnya berisi usulan sistem yang belum ditinjau dan wajib ditelaah sebelum dokumen digunakan.`; bila semua diisi: `Seluruh M pasal telah ditanggapi analis.` (tanpa penanda). `N` = pasal bertanggapan analis pada `sudah` yang diekspor (body atau versi `?versi=n`, bukan isian terbaru di editor).
+    - Isian `sudah` tidak kosong yang tidak tertulis ke berkas (kunci tidak cocok, kunci ganda, atau isi tanpa kata ≥ 3 karakter) disebut: `Sebanyak K isian tanggapan analis tidak dimuat …`.
+  - **Pernyataan Draft / Rekomendasi (No 4):** miring di bawah blok identitas, sebelum kalimat pembuka = `catatan` laporan (teks layar Draft Tanggapan); cadangan `Draft / Rekomendasi — disusun otomatis dari teks draft dan profil PoV. Wajib ditelaah dan disunting analis sebelum dikirim; keputusan final tetap kewenangan unit.` Catatan kaki `Keputusan final tetap kewenangan Pengawas / unit terkait.` tetap ada.
+  - Paragraf pasal dan penandanya tidak terpisah halaman (PDF `KeepTogether`, DOCX `keep_with_next`).
   - Bila `harmonisasi_disaring`, `catatan_akses` ditambahkan sebagai paragraf penutup butir "Pokok Tanggapan".
   - Tidak ada yang disimpan selain jejak audit.
 - **Headers Respons:**
