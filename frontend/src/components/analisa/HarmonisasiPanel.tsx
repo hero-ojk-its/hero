@@ -964,7 +964,12 @@ export default function HarmonisasiPanel({
               </p>
               <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white overflow-hidden">
                 {kandidatPembanding.slice(0, 5).map((k, kIdx) => {
-                  const skorPersen = typeof k.skor === 'number' ? Math.round(k.skor * 100) : null;
+                  // Skor relevansi dari layanan analisa bisa melebihi 1 (skor gabungan internal);
+                  // tampilan dibatasi 0-100% agar tidak membingungkan (temuan UAT Fase 3-4 No 2)
+                  const skorPersen =
+                    typeof k.skor === 'number' && Number.isFinite(k.skor)
+                      ? Math.min(100, Math.max(0, Math.round(k.skor * 100)))
+                      : null;
                   const judulTeks = k.judul || ('nomor' in k ? String((k as { nomor?: string }).nomor || '') : '') || 'Dokumen Korpus';
                   const docId = k.document_id || (k as { doc_id?: number }).doc_id;
                   return (
@@ -973,13 +978,16 @@ export default function HarmonisasiPanel({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-gray-900">{judulTeks}</span>
                           {skorPersen !== null && (
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            <span
+                              className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200"
+                              title="Perkiraan kemiripan topik dokumen ini dengan draf, dibatasi maksimal 100%"
+                            >
                               Relevansi Dokumen: {skorPersen}%
                             </span>
                           )}
                           {docId && (
                             <a
-                              href={`/hero/knowledge-base/dokumen/${docId}`}
+                              href={`#/knowledge/detail/${docId}`}
                               target="_blank"
                               rel="noreferrer"
                               className="text-xs text-red-700 hover:underline inline-flex items-center gap-0.5 font-medium ml-1"
@@ -1376,6 +1384,11 @@ export default function HarmonisasiPanel({
                               placeholder="Tuliskan catatan atau justifikasi analis..."
                               className="w-full text-xs p-2.5 bg-white border border-gray-200 rounded-md focus:outline-none focus:ring-1 focus:ring-red-700 focus:border-red-700 resize-y"
                             />
+                            {!penilaianAktif && (
+                              <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                                Nilai temuan dulu (Valid / Tidak Relevan) untuk menyimpan catatan.
+                              </p>
+                            )}
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
