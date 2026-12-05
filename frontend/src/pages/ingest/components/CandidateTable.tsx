@@ -10,6 +10,8 @@ import {
   Loader2, 
   Filter
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { getScanCandidates } from '../../../lib/ingestApi';
 import type { 
   CandidateResponse, 
   ScanSummaryCount, 
@@ -31,7 +33,28 @@ function isEligibleForSelectAllNew(cand: CandidateResponse): boolean {
   return cand.match_status !== 'sudah_ada' && !NON_UTAMA_DOC_KINDS.has(kind);
 }
 
+/**
+ * Jumlah kandidat yang layak "Pilih Semua Baru" (utama, bukan Sudah Ada) tetapi belum tercentang,
+ * dihitung dari seluruh hasil scan (bukan hanya halaman aktif). Ringkasan scan tidak memuat angka
+ * ini karena "Baru" ikut menghitung abstrak/FAQ/lampiran, jadi diambil dari daftar kandidat
+ * yang belum tercentang lalu disaring dengan aturan yang sama dengan backend.
+ */
+async function hitungLayakBelumDipilih(scanId: number, signal: AbortSignal): Promise<number> {
+  const BATAS = 200;
+  let jumlah = 0;
+  for (const status of ['baru', 'mungkin_ada']) {
+    for (let skip = 0; ; skip += BATAS) {
+      const res = await getScanCandidates(scanId, { match_status: status, selected: false, skip, limit: BATAS }, signal);
+      jumlah += res.items.filter(isEligibleForSelectAllNew).length;
+      if (skip + BATAS >= res.total) break;
+    }
+  }
+  return jumlah;
+}
+
 interface CandidateTableProps {
+  /** ID sesi scan, dipakai untuk menghitung status checkbox header di seluruh hasil scan */
+  scanId?: number | null;
   candidates: CandidateResponse[];
   summary?: ScanSummaryCount | null;
   total: number;
@@ -57,6 +80,7 @@ interface CandidateTableProps {
 }
 
 export default function CandidateTable({
+  scanId = null,
   candidates,
   summary,
   total,
@@ -93,12 +117,28 @@ export default function CandidateTable({
   const selectableOnPage = candidates.filter(isEligibleForSelectAllNew);
   const allSelectedOnPage =
     selectableOnPage.length > 0 && selectableOnPage.every((c) => c.selected);
-  // Checkbox header tiga keadaan (catatan retest UAT Fase 1-2): penuh hanya bila semua kandidat yang
-  // bisa dipilih (Baru + Mungkin Sudah Ada) di seluruh hasil scan sudah terpilih, bukan hanya di halaman ini
+  // Checkbox header tiga keadaan (retest UAT Fase 1-2): penuh bila tidak ada lagi kandidat layak
+  // (utama, bukan Sudah Ada) yang belum tercentang di SELURUH hasil scan; abstrak/FAQ/lampiran
+  // tidak ikut syarat penuh karena "Pilih Semua Baru" memang tidak mencentangnya
+  const [sisaLayak, setSisaLayak] = useState<{ kunci: string; jumlah: number } | null>(null);
+  const kunciHitung = `${scanId}|${totalCount}|${terpilihCount}|${baruCount}|${mungkinAdaCount}`;
+  useEffect(() => {
+    if (!scanId || !summary) return;
+    const ctrl = new AbortController();
+    hitungLayakBelumDipilih(scanId, ctrl.signal)
+      .then((jumlah) => setSisaLayak({ kunci: kunciHitung, jumlah }))
+      .catch(() => {
+        /* gagal menghitung: kembali ke perhitungan per halaman */
+      });
+    return () => ctrl.abort();
+    // kunciHitung sudah mewakili perubahan scan & ringkasan yang relevan
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kunciHitung]);
+  const sisaLayakTerkini = sisaLayak && sisaLayak.kunci === kunciHitung ? sisaLayak.jumlah : null;
+
   const adaTerpilih = summary ? terpilihCount > 0 : candidates.some((c) => c.selected);
-  const headerPenuh = summary
-    ? terpilihCount > 0 && terpilihCount >= baruCount + mungkinAdaCount && allSelectedOnPage
-    : allSelectedOnPage;
+  const headerPenuh =
+    adaTerpilih && (sisaLayakTerkini !== null ? sisaLayakTerkini === 0 : allSelectedOnPage);
   const headerSebagian = adaTerpilih && !headerPenuh;
   const canSelectAllNew = summary ? baruCount > 0 : selectableOnPage.length > 0;
   const noNewCandidatesAvailable =
