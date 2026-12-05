@@ -1651,6 +1651,7 @@ export default function RealSyncTab() {
           {(isScanReady || (isScanCancelled && (scanSession?.candidates_summary?.total ?? 0) > 0)) && (
             <div className="pt-4">
               <CandidateTable
+                scanId={activeScanId}
                 candidates={candidates}
                 summary={scanSession?.candidates_summary}
                 total={candidateTotal}
