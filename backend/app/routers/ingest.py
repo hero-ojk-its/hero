@@ -357,6 +357,8 @@ def upload_pdf(
         persetujuan_publik=persetujuan_data,
         # Dokumen dari scraping/sinkron (termasuk lampiran/FAQ) tidak diperiksa isinya.
         periksa_isi=settings.validasi_isi_regulasi and job_type == JenisJobIngest.unggah_manual,
+        # Unggah ulang draf yang sama dengan draf nonaktif -> draf lama diaktifkan kembali (hanya unggah manual).
+        aktifkan_draf_nonaktif=job_type == JenisJobIngest.unggah_manual,
     )
 
     actor_user_id = current_user.id if current_user and getattr(current_user, "id", None) else None
@@ -411,6 +413,9 @@ def upload_pdf(
                 "file_hash": r.file_hash,
                 "file_size_bytes": r.file_size_bytes,
                 "reason_code": r.reason_code or "duplikat",
+                "duplikat_peran": r.extra.get("duplikat_peran"),
+                "duplikat_aktif": r.extra.get("duplikat_aktif"),
+                "diaktifkan_kembali": r.extra.get("diaktifkan_kembali"),
             })
         else:
             details_output.append({
