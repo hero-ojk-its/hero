@@ -43,6 +43,42 @@ export interface TanggapanPovPanelProps {
 /**
  * Pemetaan label kategori temuan harmonisasi sesuai istilah baku mitra (backend kontrak).
  */
+/** Tanggapan analis yang valid: kunci pasal <= 40 karakter dan teks tidak kosong (keduanya di-trim) */
+function bersihkanSudah(sudah: Record<string, string>): Record<string, string> {
+  const res: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sudah)) {
+    if (typeof v === 'string' && v.trim().length > 0) {
+      const cleanKey = k.trim();
+      if (cleanKey.length <= 40) res[cleanKey] = v.trim();
+    }
+  }
+  return res;
+}
+
+/** Batas karakter kutipan sebelum dilipat (temuan UAT Fase 3-4 No 9: pasal definisi bisa lebih dari satu layar) */
+const BATAS_KUTIPAN = 600;
+
+function KutipanLipat({ teks }: { teks?: string | null }) {
+  const [terbuka, setTerbuka] = useState(false);
+  const isi = (teks ?? '').trim();
+  const panjang = isi.length > BATAS_KUTIPAN;
+  return (
+    <div className="p-3 bg-gray-50/60 border border-gray-200/80 rounded-lg text-xs font-sans text-gray-700 leading-relaxed">
+      <p className={panjang && !terbuka ? 'line-clamp-6' : undefined}>"{isi}"</p>
+      {panjang && (
+        <button
+          type="button"
+          onClick={() => setTerbuka((v) => !v)}
+          aria-expanded={terbuka}
+          className="mt-1.5 text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+        >
+          {terbuka ? 'Tampilkan lebih sedikit' : 'Tampilkan selengkapnya'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function labelHarmonisasi(jenis?: string | null): string {
   if (!jenis) return 'Temuan Harmonisasi';
   const j = jenis.toLowerCase().trim();
@@ -160,6 +196,9 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   const [exportVersiTarget, setExportVersiTarget] = useState<number | null>(null);
   const [pendingVersionDetail, setPendingVersionDetail] = useState<TanggapanVersiDetail | null>(null);
   const [isConfirmLoadModalOpen, setIsConfirmLoadModalOpen] = useState<boolean>(false);
+  // Isi tanggapan yang terakhir tersimpan di server (dari versi yang dibuka atau baru disimpan),
+  // dipakai sebagai patokan peringatan "perubahan belum disimpan" (temuan UAT Fase 3-4 No 7)
+  const [sudahTersimpan, setSudahTersimpan] = useState<Record<string, string> | null>(null);
 
   // --------------------------------------------------------------------------
   // 1. Pemuatan Profil PoV saat mount / coba lagi
@@ -196,6 +235,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
     setPasalHilang([]);
     setExportNotice(null);
     setActiveLoadedVersion(null);
+    setSudahTersimpan(null);
     setSaveVersionFeedback(null);
     setExportVersiTarget(null);
     setRiwayatVersiList([]);
@@ -207,6 +247,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   // Sinkronisasi pembersihan state saat selectedProfilId berubah
   useEffect(() => {
     setActiveLoadedVersion(null);
+    setSudahTersimpan(null);
     setSaveVersionFeedback(null);
     setExportVersiTarget(null);
     setRiwayatVersiList([]);
@@ -221,54 +262,19 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   }, [profilList, selectedProfilId]);
 
   // Tanggapan analis yang valid (kunci <= 40 karakter, teks tidak kosong)
-  const activeSudah = useMemo(() => {
-    const res: Record<string, string> = {};
-    for (const [k, v] of Object.entries(analystResponses)) {
-      if (typeof v === 'string' && v.trim().length > 0) {
-        const cleanKey = k.trim();
-        if (cleanKey.length <= 40) {
-          res[cleanKey] = v.trim();
-        }
-      }
-    }
-    return res;
-  }, [analystResponses]);
+  const activeSudah = useMemo(() => bersihkanSudah(analystResponses), [analystResponses]);
 
   const jumlahTanggapanTerisi = Object.keys(activeSudah).length;
 
   // Memeriksa apakah terdapat tanggapan analis di editor yang berbeda / belum disimpan ke versi
+  // Dibandingkan dengan isi yang terakhir tersimpan (versi yang dibuka ATAU baru saja disimpan),
+  // bukan dengan versi yang akan dibuka; belum ada patokan berarti editor kosong dianggap tersimpan
   const adaPerubahanBelumTersimpan = useMemo(() => {
-    const currentSudah = activeSudah;
-    const baseSudah = activeLoadedVersion?.sudah || null;
-
-    if (!baseSudah) {
-      // Belum pernah memuat versi arsip: ada perubahan bila editor sudah memiliki isian tanggapan
-      return Object.keys(currentSudah).length > 0;
-    }
-
-    // Versi historis sedang aktif: periksa apakah ada perbedaan data dengan versi aktif
-    const currentKeys = Object.keys(currentSudah);
-    const baseCleaned: Record<string, string> = {};
-    for (const [k, v] of Object.entries(baseSudah)) {
-      if (typeof v === 'string' && v.trim().length > 0) {
-        const cleanK = k.trim();
-        if (cleanK.length <= 40) {
-          baseCleaned[cleanK] = v.trim();
-        }
-      }
-    }
-    const baseKeys = Object.keys(baseCleaned);
-
-    if (currentKeys.length !== baseKeys.length) return true;
-
-    for (const k of currentKeys) {
-      if (currentSudah[k] !== baseCleaned[k]) {
-        return true;
-      }
-    }
-
-    return false;
-  }, [activeSudah, activeLoadedVersion]);
+    const currentKeys = Object.keys(activeSudah);
+    const base = sudahTersimpan ?? {};
+    if (currentKeys.length !== Object.keys(base).length) return true;
+    return currentKeys.some((k) => activeSudah[k] !== base[k]);
+  }, [activeSudah, sudahTersimpan]);
 
   // --------------------------------------------------------------------------
   // Handler Versioning Tanggapan Analis
@@ -301,6 +307,9 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
         catatan_versi: catatanVersiInput.trim() || undefined,
       });
 
+      // Isi editor kini sama dengan versi di server (baru dibuat atau identik dengan versi terakhir)
+      setSudahTersimpan(activeSudah);
+
       if (res.baru) {
         setSaveVersionFeedback({
           type: 'success',
@@ -329,6 +338,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
   const applyLoadedVersion = (detail: TanggapanVersiDetail) => {
     setAnalystResponses(detail.sudah || {});
     setActiveLoadedVersion(detail);
+    setSudahTersimpan(bersihkanSudah(detail.sudah || {}));
     const newlyExpanded: Record<string, boolean> = { ...expandedCards };
     Object.keys(detail.sudah || {}).forEach((pasal) => {
       newlyExpanded[pasal] = true;
@@ -1122,9 +1132,7 @@ export const TanggapanPovPanel: React.FC<TanggapanPovPanelProps> = ({
                             <span className="text-[11px] font-medium text-gray-500 uppercase tracking-wider block">
                               Kutipan Draft Regulasi:
                             </span>
-                            <div className="p-3 bg-gray-50/60 border border-gray-200/80 rounded-lg text-xs font-sans text-gray-700 leading-relaxed">
-                              "{p.kutipan}"
-                            </div>
+                            <KutipanLipat teks={p.kutipan} />
                           </div>
 
                           {/* 2. Alasan Dampak dan Dasar Penetapan (2 kolom desktop) */}

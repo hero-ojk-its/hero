@@ -93,6 +93,13 @@ export default function CandidateTable({
   const selectableOnPage = candidates.filter(isEligibleForSelectAllNew);
   const allSelectedOnPage =
     selectableOnPage.length > 0 && selectableOnPage.every((c) => c.selected);
+  // Checkbox header tiga keadaan (catatan retest UAT Fase 1-2): penuh hanya bila semua kandidat yang
+  // bisa dipilih (Baru + Mungkin Sudah Ada) di seluruh hasil scan sudah terpilih, bukan hanya di halaman ini
+  const adaTerpilih = summary ? terpilihCount > 0 : candidates.some((c) => c.selected);
+  const headerPenuh = summary
+    ? terpilihCount > 0 && terpilihCount >= baruCount + mungkinAdaCount && allSelectedOnPage
+    : allSelectedOnPage;
+  const headerSebagian = adaTerpilih && !headerPenuh;
   const canSelectAllNew = summary ? baruCount > 0 : selectableOnPage.length > 0;
   const noNewCandidatesAvailable =
     !isLoading && !candidateError && totalCount > 0 && baruCount === 0;
@@ -445,13 +452,17 @@ export default function CandidateTable({
                       <input
                         type="checkbox"
                         aria-label="Pilih semua kandidat baru"
-                        checked={allSelectedOnPage}
+                        title={summary ? `${terpilihCount} dari ${totalCount} kandidat terpilih` : undefined}
+                        ref={(el) => {
+                          if (el) el.indeterminate = headerSebagian;
+                        }}
+                        checked={headerPenuh}
                         disabled={isUpdatingSelection || !canSelectAllNew}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            onSelectAllNew();
-                          } else {
+                        onChange={() => {
+                          if (headerPenuh) {
                             onSelectNone();
+                          } else {
+                            onSelectAllNew();
                           }
                         }}
                         className="rounded border-gray-300 text-red-600 focus:ring-red-500 h-3.5 w-3.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
