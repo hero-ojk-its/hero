@@ -3,6 +3,7 @@
  */
 
 import { labelStatusKeberlakuan } from './labelStatus';
+import { labelBidang } from './bidang';
 
 export interface ValidationErrorItem {
   loc?: (string | number)[];
@@ -669,8 +670,8 @@ export function adaptDocumentToDetail(doc: DocumentItem): AdaptedRegulasiDoc {
     kategori:
       doc.category_path && doc.category_path.length > 0
         ? doc.category_path.join(' / ')
-        : doc.bidang || '-',
-    topik: doc.bidang || '-',
+        : labelBidang(doc.bidang),
+    topik: labelBidang(doc.bidang),
     tahun,
     tanggalPublikasi,
     status: labelStatusKeberlakuan(doc.status_keberlakuan),
