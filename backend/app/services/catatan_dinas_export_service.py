@@ -40,10 +40,51 @@ from app.services.harmonisasi_export_service import (
     _format_nama_pembanding,
     muat_data_harmonisasi_tersimpan,
     parse_pasal_sort_key,
-    potong_teks_di_batas_kata,
+    potong_teks_di_batas_kalimat,
 )
 
 logger = logging.getLogger("hero")
+
+# Batas kutipan pasal & alasan temuan (temuan UAT Fase 3-4 No 5; sebelumnya 300 karakter di batas kata).
+BATAS_KUTIPAN = 600
+
+# Pernyataan "Draft / Rekomendasi" di tubuh dokumen (temuan UAT Fase 3-4 No 4). Teks sama dengan catatan yang
+# tampil di layar Harmonisasi (`catatan` hasil harmonisasi, pipeline/hero/harmonisasi/engine.py); dipakai bila
+# hasil tersimpan tidak memuat catatan berlabel "Draft / Rekomendasi".
+LABEL_DRAFT_REKOMENDASI = "Draft / Rekomendasi"
+PERNYATAAN_DRAFT_HARMONISASI = (
+    "Draft / Rekomendasi — keluaran sistem bukan keputusan. Keputusan final "
+    "tetap kewenangan Pengawas / unit terkait DPEA."
+)
+
+
+def pilih_pernyataan_draft(catatan_sumber: Any, cadangan: str) -> str:
+    """Catatan dari hasil analisa (teks yang sama dengan layar) bila berlabel "Draft / Rekomendasi"; selain itu `cadangan`."""
+    if isinstance(catatan_sumber, str) and catatan_sumber.strip().startswith(LABEL_DRAFT_REKOMENDASI):
+        return catatan_sumber.strip()
+    return cadangan
+
+
+def rekap_penilaian(temuan_items: List["TemuanItem"]) -> Dict[str, int]:
+    """Hitung penilaian dari butir temuan yang DITULIS ke dokumen (temuan tersaring akses tidak ikut)."""
+    hasil = {"valid": 0, "tidak_relevan": 0, "belum_dinilai": 0}
+    for t in temuan_items:
+        if t.penilaian_analis == "Valid":
+            hasil["valid"] += 1
+        elif t.penilaian_analis == "Tidak Relevan":
+            hasil["tidak_relevan"] += 1
+        else:
+            hasil["belum_dinilai"] += 1
+    return hasil
+
+
+def kalimat_rekap_penilaian(rekap: Dict[str, int]) -> str:
+    """Label sama dengan filter penilaian di layar Harmonisasi (Valid / Tidak Relevan / Belum Dinilai)."""
+    total = rekap["valid"] + rekap["tidak_relevan"] + rekap["belum_dinilai"]
+    return (
+        f"Rekap penilaian analis: Valid: {rekap['valid']} · Tidak Relevan: {rekap['tidak_relevan']} · "
+        f"Belum Dinilai: {rekap['belum_dinilai']} (total {total} temuan)."
+    )
 
 BULAN_INDONESIA = {
     1: "Januari",
@@ -224,6 +265,8 @@ class PasalGroupItem:
     pasal_label: str  # misal: "a. Pasal 1"
     kutipan_paragraf: str  # misal: "Pasal 1 mengatur bahwa ..."
     temuan_items: List[TemuanItem]
+    # Penanda tepat di bawah paragraf pasal, mis. "[Usulan sistem — belum ditinjau analis]" (draft tanggapan PoV).
+    penanda: Optional[str] = None
 
 
 @dataclass
@@ -233,6 +276,8 @@ class ButirItem:
     paragraf_utama: str
     pasal_groups: Optional[List[PasalGroupItem]] = None
     paragraf_penutup: Optional[str] = None
+    # Catatan dari backend di awal butir (ringkasan tanggapan analis PoV / rekap penilaian Catatan Dinas), miring.
+    catatan_awal: Optional[str] = None
 
 
 @dataclass
@@ -251,6 +296,8 @@ class CatatanDinasData:
     # True: judul butir dicetak tebal di depan paragraf utama (draft tanggapan PoV).
     # Bawaan False agar keluaran Catatan Dinas harmonisasi tidak berubah.
     tampilkan_judul_butir: bool = False
+    # Pernyataan "Draft / Rekomendasi" di bawah blok identitas, sebelum kalimat pembuka (selain footer_urd).
+    pernyataan_draft: Optional[str] = None
 
 
 def slug_judul_berkas(teks: str) -> str:
@@ -569,7 +616,7 @@ def build_catatan_dinas_data(
                 break
 
         if kutipan_draft:
-            kutipan_potong = potong_teks_di_batas_kata(kutipan_draft, 300)
+            kutipan_potong = potong_teks_di_batas_kalimat(kutipan_draft, BATAS_KUTIPAN)
             kutipan_paragraf = f"{letter_label} {p_key} mengatur bahwa {kutipan_potong}"
         else:
             kutipan_paragraf = f"{letter_label} {p_key} mengatur ketentuan terkait regulasi ini."
@@ -586,11 +633,12 @@ def build_catatan_dinas_data(
                 pembanding_obj=pembanding_obj,
                 pasal_fallback=t.get("pasal_pembanding"),
                 allowed_ids=allowed_ids,
+                awali_pasal=True,
             )
 
             # Alasan
             alasan_raw = t.get("alasan") or t.get("deskripsi") or t.get("judul") or "-"
-            alasan_potong = potong_teks_di_batas_kata(str(alasan_raw), 300)
+            alasan_potong = potong_teks_di_batas_kalimat(str(alasan_raw), BATAS_KUTIPAN)
 
             # Keyakinan
             keyakinan_str = _format_keyakinan(t.get("tingkat"), t.get("keyakinan"))
@@ -655,6 +703,10 @@ def build_catatan_dinas_data(
     if disaring_count is not None and disaring_count > 0:
         butir_3_penutup = f"{disaring_count} temuan tidak ditampilkan karena pembandingnya tidak dapat diakses."
 
+    # Rekap penilaian dari butir temuan yang sama dengan yang ditulis per pasal (temuan tersaring tidak dihitung).
+    semua_temuan = [t for pg in pasal_group_items for t in pg.temuan_items]
+    butir_3_rekap = kalimat_rekap_penilaian(rekap_penilaian(semua_temuan)) if semua_temuan else None
+
     # 5. Susun daftar ButirItem
     butir_list: List[ButirItem] = []
     # Butir 1
@@ -681,6 +733,7 @@ def build_catatan_dinas_data(
             paragraf_utama=butir_3_intro,
             pasal_groups=pasal_group_items,
             paragraf_penutup=butir_3_penutup,
+            catatan_awal=butir_3_rekap,
         )
     )
 
@@ -725,6 +778,7 @@ def build_catatan_dinas_data(
         penandatangan_nip=penandatangan_nip,
         footer_urd=FOOTER_URD,
         ai_footnote=ai_footnote,
+        pernyataan_draft=pilih_pernyataan_draft(filtered_data.get("catatan"), PERNYATAAN_DRAFT_HARMONISASI),
     )
 
     return catatan_dinas, ai_status
@@ -831,6 +885,16 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
                       r'</w:pBdr>')
     pPr2.append(pBdr2)
 
+    # 2a. Pernyataan Draft / Rekomendasi (teks sama dengan layar), sebelum kalimat pembuka
+    if data.pernyataan_draft:
+        p_draft = doc.add_paragraph()
+        p_draft.paragraph_format.space_after = Pt(8)
+        p_draft.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        run_draft = p_draft.add_run(data.pernyataan_draft)
+        run_draft.italic = True
+        run_draft.font.size = Pt(9.5)
+        run_draft.font.color.rgb = RGBColor(90, 90, 90)
+
     # 3. Kalimat Pembuka
     p_buka = doc.add_paragraph(data.kalimat_pembuka)
     p_buka.paragraph_format.space_after = Pt(8)
@@ -846,26 +910,57 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
 
         run_num = p_butir.add_run(f"{butir.nomor}. ")
         run_num.bold = True
+        catatan_awal_ditulis = False
         if data.tampilkan_judul_butir and butir.judul_butir.strip():
             p_butir.add_run(butir.judul_butir).bold = True
+            if butir.catatan_awal:
+                # Ringkasan backend tepat di bawah judul butir, sebelum teks layanan analisa
+                p_butir.add_run("\n")
+                run_awal = p_butir.add_run(butir.catatan_awal)
+                run_awal.italic = True
+                catatan_awal_ditulis = True
             if butir.paragraf_utama:
                 p_butir.add_run("\n")
         p_butir.add_run(butir.paragraf_utama)
+
+        if butir.catatan_awal and not catatan_awal_ditulis:
+            p_awal = doc.add_paragraph()
+            p_awal.paragraph_format.left_indent = Mm(7)
+            p_awal.paragraph_format.space_after = Pt(6)
+            p_awal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p_awal.paragraph_format.keep_with_next = True
+            p_awal.add_run(butir.catatan_awal).italic = True
 
         # Jika ada kelompok pasal (Butir 3: Tanggapan)
         if butir.pasal_groups:
             for pg in butir.pasal_groups:
                 p_pasal = doc.add_paragraph()
                 p_pasal.paragraph_format.left_indent = Mm(14)
-                p_pasal.paragraph_format.space_after = Pt(4)
+                p_pasal.paragraph_format.space_after = Pt(1) if pg.penanda else Pt(4)
                 p_pasal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                # Label pasal tidak tertinggal sendirian di akhir halaman: menempel ke butir/penanda berikutnya
+                p_pasal.paragraph_format.keep_together = True
+                p_pasal.paragraph_format.keep_with_next = bool(pg.temuan_items or pg.penanda)
                 p_pasal.add_run(pg.kutipan_paragraf)
+
+                if pg.penanda:
+                    p_penanda = doc.add_paragraph()
+                    p_penanda.paragraph_format.left_indent = Mm(14)
+                    p_penanda.paragraph_format.space_after = Pt(6)
+                    p_penanda.paragraph_format.keep_together = True
+                    p_penanda.paragraph_format.keep_with_next = bool(pg.temuan_items)
+                    run_penanda = p_penanda.add_run(pg.penanda)
+                    run_penanda.italic = True
+                    run_penanda.font.size = Pt(10)
+                    run_penanda.font.color.rgb = RGBColor(100, 100, 100)
 
                 for t_idx, t in enumerate(pg.temuan_items, start=1):
                     p_temuan = doc.add_paragraph()
                     p_temuan.paragraph_format.left_indent = Mm(21)
                     p_temuan.paragraph_format.space_after = Pt(4)
                     p_temuan.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                    # Satu butir temuan (temuan + pembanding + penilaian analis) tidak terpecah antarhalaman
+                    p_temuan.paragraph_format.keep_together = True
 
                     roman_num = int_to_roman_lower(t_idx)
                     p_temuan.add_run(f"{roman_num}. ").bold = True
@@ -953,7 +1048,17 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
         topMargin=25 * mm,
         bottomMargin=25 * mm,
     )
+    doc.build(susun_story_pdf(data))
+    buf.seek(0)
+    return buf.getvalue()
 
+
+def susun_story_pdf(data: CatatanDinasData) -> List[Any]:
+    """
+    Menyusun daftar flowable PDF Catatan Dinas (dipisah dari render agar susunannya dapat diuji).
+    Setiap butir temuan dibungkus KeepTogether; label pasal ikut dalam KeepTogether butir pertamanya
+    (atau penanda usulan sistem) agar tidak tertinggal sendirian di akhir halaman.
+    """
     styles = getSampleStyleSheet()
 
     # Style standar serif Times-Roman
@@ -1040,6 +1145,36 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
         textColor=colors.HexColor("#777777"),
         spaceAfter=2,
     )
+    style_draft = ParagraphStyle(
+        "CDDraft",
+        parent=styles["Normal"],
+        fontName="Times-Italic",
+        fontSize=9.5,
+        leading=12.5,
+        alignment=TA_JUSTIFY,
+        textColor=colors.HexColor("#5A5A5A"),
+        spaceAfter=8,
+    )
+    style_catatan_awal = ParagraphStyle(
+        "CDCatatanAwal",
+        parent=styles["Normal"],
+        fontName="Times-Italic",
+        fontSize=10.5,
+        leading=14,
+        leftIndent=18,
+        alignment=TA_JUSTIFY,
+        spaceAfter=6,
+    )
+    style_penanda = ParagraphStyle(
+        "CDPenanda",
+        parent=styles["Normal"],
+        fontName="Times-Italic",
+        fontSize=10,
+        leading=13,
+        leftIndent=24,
+        textColor=colors.HexColor("#646464"),
+        spaceAfter=6,
+    )
 
     story: List[Any] = []
 
@@ -1078,22 +1213,38 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
     story.append(tbl_id)
     story.append(HRFlowable(width="100%", thickness=0.8, color=colors.black, spaceBefore=6, spaceAfter=8))
 
+    # 2a. Pernyataan Draft / Rekomendasi (teks sama dengan layar), sebelum kalimat pembuka
+    if data.pernyataan_draft:
+        story.append(Paragraph(html.escape(data.pernyataan_draft), style_draft))
+
     # 3. Kalimat Pembuka
     story.append(Paragraph(html.escape(data.kalimat_pembuka), style_body))
 
     # 4. Butir Bernomor
     for butir in data.butir_items:
         escaped_utama = html.escape(butir.paragraf_utama).replace("\r\n", "<br/>").replace("\n", "<br/>")
+        catatan_awal_ditulis = False
         if data.tampilkan_judul_butir and butir.judul_butir.strip():
             sambung = "<br/>" if escaped_utama else ""
-            text_b = f"<b>{butir.nomor}. {html.escape(butir.judul_butir)}</b>{sambung}{escaped_utama}"
+            awal = ""
+            if butir.catatan_awal:
+                # Ringkasan backend tepat di bawah judul butir, sebelum teks layanan analisa
+                awal = f"<br/><i>{html.escape(butir.catatan_awal)}</i>"
+                catatan_awal_ditulis = True
+            text_b = f"<b>{butir.nomor}. {html.escape(butir.judul_butir)}</b>{awal}{sambung}{escaped_utama}"
         else:
             text_b = f"<b>{butir.nomor}.</b> {escaped_utama}"
         story.append(Paragraph(text_b, style_butir))
 
+        if butir.catatan_awal and not catatan_awal_ditulis:
+            story.append(Paragraph(html.escape(butir.catatan_awal), style_catatan_awal))
+
         if butir.pasal_groups:
             for pg in butir.pasal_groups:
-                story.append(Paragraph(html.escape(pg.kutipan_paragraf), style_pasal))
+                # Label pasal menunggu butir pertamanya (penanda atau temuan i.) dalam satu KeepTogether
+                tertunda: List[Any] = [Paragraph(html.escape(pg.kutipan_paragraf), style_pasal)]
+                if pg.penanda:
+                    tertunda.append(Paragraph(html.escape(pg.penanda), style_penanda))
 
                 for t_idx, t in enumerate(pg.temuan_items, start=1):
                     roman_num = int_to_roman_lower(t_idx)
@@ -1120,7 +1271,13 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
                         pen_str += f". Catatan analis: {html.escape(t.catatan_analis)}"
                     parts_t.append(pen_str)
 
-                    story.append(Paragraph("".join(parts_t), style_temuan))
+                    # Satu butir temuan (temuan + pembanding + penilaian analis) tidak terpecah antarhalaman
+                    tertunda.append(Paragraph("".join(parts_t), style_temuan))
+                    story.append(KeepTogether(tertunda))
+                    tertunda = []
+
+                if tertunda:
+                    story.append(KeepTogether(tertunda))
 
         if butir.paragraf_penutup:
             escaped_penutup = html.escape(butir.paragraf_penutup).replace("\r\n", "<br/>").replace("\n", "<br/>")
@@ -1173,9 +1330,7 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
     if data.ai_footnote:
         story.append(Paragraph(f"*{html.escape(data.ai_footnote)}", style_foot))
 
-    doc.build(story)
-    buf.seek(0)
-    return buf.getvalue()
+    return story
 
 
 # ==============================================================================

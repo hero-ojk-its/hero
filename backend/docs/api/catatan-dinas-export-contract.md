@@ -89,6 +89,7 @@ CD_PLACEHOLDER_HAL_ND="…"
    - **3.** Tanggapan atas seluruh temuan harmonisasi (dikelompokkan per pasal draf).
    - **4.** *(Butir Catatan Tambahan otomatis dilewati karena kosong).*
    - **4.** `Apabila Bapak/Ibu sependapat, terlampir konsep nota dinas tanggapan untuk ditindaklanjuti.` *(penomoran otomatis bergeser ke 4).*
+   - Butir 3 diawali rekap penilaian analis (lihat "Penanda dan Rekap" di bawah).
 5. **Kalimat Penutup:**
    `Demikian kami sampaikan, atas perhatian Bapak/Ibu kami ucapkan terima kasih.`
 6. **Blok Penandatangan:**
@@ -108,3 +109,66 @@ CD_PLACEHOLDER_HAL_ND="…"
   - `Content-Disposition`: `attachment; filename="catatan_dinas_<slug>_<id>.pdf"; filename*="UTF-8''..."`
 - **Status AI (saat `pakai_ai: true`):**
   - `X-Catatan-Dinas-AI`: `"dipakai"` | `"tidak_tersedia"`
+
+---
+
+## Penanda, Rekap, dan Pemotongan Kutipan (Temuan UAT Fase 3-4 No 3–6)
+
+Berlaku untuk ekspor Catatan Dinas harmonisasi (endpoint di atas) dan ekspor Draft Tanggapan PoV
+(`POST /api/v1/ml/tanggapan/{document_id}/ekspor`, KONTRAK 11.11), DOCX maupun PDF. Yang ditambahkan backend hanya
+penanda, ringkasan/rekap, dan pernyataan di bawah ini; teks bebas dari layanan analisa (pembuka, narasi, usulan)
+tidak diubah isinya.
+
+### Pernyataan "Draft / Rekomendasi" (No 4)
+- Ditulis miring di bawah blok identitas, sebelum kalimat pembuka, **selain** catatan kaki
+  `Keputusan final tetap kewenangan Pengawas / unit terkait.` yang tetap ada.
+- Teks sama dengan layar:
+  - Catatan Dinas: `catatan` hasil harmonisasi tersimpan (layar Harmonisasi); bila tidak ada / tidak berlabel
+    "Draft / Rekomendasi": `Draft / Rekomendasi — keluaran sistem bukan keputusan. Keputusan final tetap kewenangan Pengawas / unit terkait DPEA.`
+  - Draft Tanggapan PoV: `catatan` laporan tanggapan (layar Draft Tanggapan); cadangan:
+    `Draft / Rekomendasi — disusun otomatis dari teks draft dan profil PoV. Wajib ditelaah dan disunting analis sebelum dikirim; keputusan final tetap kewenangan unit.`
+
+### Rekap penilaian temuan — Catatan Dinas (No 4)
+- Paragraf miring tepat sesudah kalimat pengantar Butir 3, sebelum pasal pertama:
+  `Rekap penilaian analis: Valid: x · Tidak Relevan: y · Belum Dinilai: z (total n temuan).`
+- Dihitung dari butir temuan yang ditulis di dokumen (data yang sama dengan "Penilaian analis" per temuan).
+  Temuan yang disaring karena pembandingnya tidak dapat diakses **tidak** dihitung (sudah dinyatakan terpisah dalam
+  kalimat `<n> temuan tidak ditampilkan …`). Tanpa temuan: rekap tidak ditulis.
+
+### Penanda usulan sistem — Draft Tanggapan PoV (No 3)
+- Pasal yang tidak diisi analis (tidak ada di `sudah` dari body / versi yang diekspor) tetap diekspor dengan usulan
+  sistem, dan diberi baris miring abu-abu tepat di bawah paragraf pasal: `[Usulan sistem — belum ditinjau analis]`.
+  Pasal yang diisi analis tidak diberi penanda.
+- Butir "Pokok Tanggapan" diawali ringkasan miring (di bawah judul butir, sebelum kalimat pembuka layanan analisa):
+  - sebagian: `N dari M pasal telah ditanggapi analis. Pasal lainnya berisi usulan sistem yang belum ditinjau dan wajib ditelaah sebelum dokumen digunakan.`
+  - semua: `Seluruh M pasal telah ditanggapi analis.` (tanpa penanda)
+  - bila ada isian `sudah` tidak kosong yang tidak tertulis ke berkas (kunci tidak cocok dengan pasal mana pun,
+    kunci ganda, atau isi tanpa kata ≥ 3 karakter), ditambah: `Sebanyak K isian tanggapan analis tidak dimuat karena tidak cocok dengan pasal pada draft tanggapan ini atau isinya belum memadai.`
+- `N` = pasal yang memuat teks analis; `M` = seluruh pasal pada butir berdaftar pasal (wajib + tambahan analis).
+  Untuk ekspor `?versi=n`, `N + K` sama dengan `jumlah_pasal` ("N pasal ditanggapi") versi itu bila semua isian
+  versi tidak kosong (perilaku editor).
+
+### Pemotongan kutipan (No 5)
+- Kutipan pasal draft dan alasan (uraian) temuan Catatan Dinas: batas **600** karakter (sebelumnya 300).
+- Teks ≤ 600 ditulis utuh tanpa `…`. Teks lebih panjang dipotong pada akhir kalimat/butir terakhir sebelum batas
+  (`. `, `;`, `:` diikuti spasi, atau tepat sebelum butir bernomor `(2)`, `3.`, `b.`), tanda baca akhir
+  dipertahankan, lalu diberi ` …`. Titik sesudah penomoran `a.`/`1.` dan angka `Rp1.000` bukan akhir kalimat;
+  `;` dan `:` selalu akhir butir (`… pada huruf a;`, `… angka 1;`). Nomor yang didahului `,` atau kata rujukan/sambung
+  (`ayat`, `huruf`, `angka`, `pasal`, `butir`, `dan`, `atau`, `serta`, `dengan`, `pada`, `dalam`; tanpa peduli huruf
+  besar) adalah rujukan di tengah kalimat, bukan awal butir (mis. `sebagaimana dimaksud pada ayat (1)`). Batas kalimat
+  terakhir dipakai walaupun letaknya dini (kutipan menjadi lebih pendek tetapi utuh per kalimat); hanya bila tidak
+  ada batas kalimat sama sekali sebelum karakter ke-600, dipotong di batas kata (`kata…`).
+- Draft Tanggapan PoV tidak memotong apa pun di backend; kutipan dalam narasi dipotong oleh layanan analisa.
+
+### Rujukan pembanding (No 6)
+- Catatan Dinas menulis pasal pembanding dengan kata "Pasal": `1` → `Pasal 1`, `12A` → `Pasal 12A`,
+  `pasal 1 ayat (2)` → `Pasal 1 ayat (2)`, `Pasal 1` tetap (tidak menjadi `Pasal Pasal 1`). Nilai lain
+  (`Lampiran I`, `Penjelasan Pasal 3`) apa adanya. Contoh: `POJK … (Nomor 50/POJK.04/2020), Pasal 1`.
+- Kolom pembanding ekspor XLSX harmonisasi **tidak** berubah.
+
+### Pemecahan halaman (No 6)
+- PDF: setiap butir temuan (baris temuan + pembanding + uraian + penilaian analis) dibungkus `KeepTogether`;
+  paragraf pasal ikut satu `KeepTogether` dengan butir temuan pertamanya (atau penanda usulan sistem) sehingga
+  tidak tertinggal sendirian di akhir halaman.
+- DOCX: paragraf pasal `keep_together` + `keep_with_next` (bila diikuti temuan/penanda); paragraf temuan dan
+  penanda `keep_together`; rekap Butir 3 `keep_with_next`.
