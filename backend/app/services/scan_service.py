@@ -63,6 +63,16 @@ from app.services.folder_connector import list_pdf_files, FolderAccessError
 # Peran dokumen yang bukan regulasi berdiri sendiri (lihat determine_doc_kind) — tidak
 # boleh masuk KB sebagai dokumen sendiri lewat "Pilih Semua Baru".
 NON_UTAMA_DOC_KINDS = {"abstrak", "faq", "lampiran", "non_regulasi"}
+# doc_kind yang ditarik ke KB sebagai LAMPIRAN dokumen induk (bukan dokumen berdiri sendiri).
+DOC_KIND_LAMPIRAN = {"abstrak", "faq", "lampiran"}
+
+
+def centang_awal(doc_kind: Optional[str]) -> bool:
+    """Pencentangan awal kandidat "baru" (Temuan UAT No 36): selaras dengan select_all_new.
+
+    Abstrak/FAQ/Lampiran/non-regulasi tidak dicentang otomatis; tetap bisa dicentang manual (action='set').
+    """
+    return (doc_kind or "utama") not in NON_UTAMA_DOC_KINDS
 
 from app.schemas.scan import (
     ScanCreate,
@@ -510,7 +520,7 @@ class ScanService:
                                 m_status = StatusKandidat.baru
                                 m_reason = None
                                 m_doc_id = None
-                                is_selected = True
+                                is_selected = centang_awal(determine_doc_kind(entry.absolute_path.name))
                                 c_new += 1
 
                         cand_reg_year = meta.get("regulation_year") or meta.get("release_year") or extract_regulation_year(
@@ -790,7 +800,7 @@ class ScanService:
         Aturan:
         1. URL sama persis (setelah normalisasi) -> sudah_ada (url_sama), selected=False (dilarang dicentang).
         2. Nama file (sanitize) sama & ukuran byte sama persis -> mungkin_ada (nama_dan_ukuran_sama), selected=False (boleh dicentang).
-        3. Selain itu -> baru, selected=True.
+        3. Selain itu -> baru, selected=True kecuali doc_kind abstrak/faq/lampiran/non_regulasi (centang_awal).
         """
         candidates = db.query(ScanCandidate).filter(ScanCandidate.scan_id == session.id).all()
         if not candidates:
@@ -854,7 +864,7 @@ class ScanService:
             cand.match_status = StatusKandidat.baru
             cand.match_reason = None
             cand.match_document_id = None
-            cand.selected = True
+            cand.selected = centang_awal(cand.doc_kind)
             c_new += 1
 
         session.candidates_total = c_total
@@ -1284,6 +1294,7 @@ class ScanService:
                             metadata=doc_meta,
                             naming_format=session.naming_format,
                             naming_separator=session.naming_separator,
+                            doc_kind=cand.doc_kind,
                         )
                         res = ingest_svc.ingest_one(job, item, opts, suppress_failure_hooks=False)
                         

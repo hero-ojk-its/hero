@@ -135,6 +135,8 @@ class FailureService:
         }
         if opts_dict.get("document_role") == "draft_kajian":
             opts_dict["access_classification"] = KlasifikasiAkses.non_publik.value
+        if getattr(options, "doc_kind", None):
+            opts_dict["doc_kind"] = options.doc_kind  # agar antre ulang tetap menandai abstrak/faq/lampiran
         if options.metadata:
             opts_dict["metadata"] = {
                 "title": options.metadata.title,
@@ -691,6 +693,7 @@ class FailureService:
             document_role=PeranDokumen(doc_role_val),
             category_id=cat_id,
             metadata=meta_input,
+            doc_kind=opts_raw.get("doc_kind"),
         )
         # Catat opsi efektif (termasuk override) agar riwayat dapat diaudit
         failure.ingest_options = self._serialize_options(options)

@@ -483,9 +483,10 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 ### 3.4 Mengubah Pilihan Centang Berkas (Selection)
 - **Method & Path:** `PATCH /api/v1/scans/{scan_id}/selection`
 - **Aksi yang Didukung:**
-  - `select_all`: Centang semua berkas berstatus `baru`.
+  - `select_all_new`: Centang semua berkas yang belum ada di KB dan ber-`doc_kind` `utama` (abstrak/FAQ/lampiran/non-regulasi tidak ikut).
   - `select_none`: Hapus semua centangan.
   - `set`: Atur centang berkas tertentu berdasarkan daftar `candidate_ids`.
+- **Pencentangan awal (setelah pindai/perbandingan KB, Temuan UAT No 36):** kandidat `baru` dicentang otomatis HANYA bila `doc_kind` = `utama` (atau kosong). Kandidat `abstrak`, `faq`, `lampiran`, dan `non_regulasi` tidak dicentang otomatis — sama dengan aksi `select_all_new` — tetapi tetap bisa dicentang manual lewat `set`. Berlaku untuk pindai situs/JDIH/OneDrive, mode push, dan folder lokal.
 - **Respons (200 OK):**
 <!-- AUTO:scan_selection_response -->
 ```json
@@ -580,6 +581,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
 
 ### 5.1 Tarik ke Knowledge Base (Asinkron)
 - **Method & Path:** `POST /api/v1/scans/{scan_id}/pull`
+- **Abstrak/FAQ/Lampiran menjadi LAMPIRAN dokumen induk** (lihat [8.5 B](#85-penautan-lampiran--tanggal-berlaku-regulasi)): kandidat ber-`doc_kind` `abstrak`, `faq`, atau `lampiran` disimpan dengan `is_attachment = true`, `attachment_label` = `"Abstrak"` / `"FAQ"` / label lampiran (`"Lampiran II"` bila terbaca dari judul/nama berkas, selain itu `"Lampiran"`), `parent_identity_key` = kunci induk dari jenis/nomor/tahun kandidat, dan `identity_key = null`; lalu ditautkan ke induk (`link_attachment`, atau `link_pending_children` saat induk menyusul). Akibatnya mereka tidak ikut cek duplikat identitas dan tidak menonaktifkan dokumen utama. `non_regulasi` tetap seperti sebelumnya (dokumen biasa). Unggah manual dan sinkron folder tanpa `doc_kind` tetap memakai heuristik judul/nama berkas yang diawali `LAMPIRAN`.
 - **Respons (202 Accepted):**
 <!-- AUTO:scan_pull_kb_response -->
 ```json
@@ -1077,7 +1079,9 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
   - Diabaikan dari pemeriksaan duplikasi regulasi (`check_identity_duplicate`).
   - `parent_identity_key`: Kunci identitas regulasi induk (misal: `"POJK|91|2026"`). Digunakan untuk penautan otomatis saat dokumen induk masuk kemudian (`link_pending_children`).
   - `parent_document_id`: ID dokumen regulasi induk di Knowledge Base jika sudah tertaut.
-  - `attachment_label`: Label penanda lampiran, misal `"Lampiran I"`, `"Lampiran II"`, dsb.
+  - `attachment_label`: Label penanda lampiran, misal `"Lampiran I"`, `"Lampiran II"`, `"Abstrak"`, `"FAQ"`.
+- **Sumber penanda lampiran:** `doc_kind` kandidat saat tarik ke KB (`abstrak`/`faq`/`lampiran`, lihat 5.1), heuristik judul/nama berkas yang diawali `LAMPIRAN` (unggah manual, sinkron folder), `lampiran_dari` dari lapisan data, atau koreksi metadata manual.
+- **Pemulihan data lama (`scripts/pulihkan_lampiran_duplikat.py`):** abstrak/FAQ/lampiran yang dulu dinonaktifkan sebagai `duplikat_identitas` dipulihkan menjadi lampiran pemenangnya. Bawaan **dry-run** (transaksi READ ONLY, hanya mencetak rencana per kelompok = id dokumen pemenang). Mengubah data hanya dengan `--terapkan`, dan **hanya setelah disetujui**; batasi dengan `--kelompok <id pemenang>` (alias `--id-induk`); `--csv <path>` menulis daftar yang sama ke CSV. Daftar per kelompok (id pemenang, kunci identitas) lalu per dokumen: id, judul (80 karakter), halaman, hash pendek, `doc_kind` asal, dan rencana `PULIHKAN sebagai Abstrak/FAQ/Lampiran …`, `MANUAL`, atau `BIARKAN` (salinan identik, hash sama dengan pemenang). Yang dipulihkan otomatis hanya sasaran ber-`doc_kind` abstrak/faq/lampiran dengan pemenang dokumen utama; kelompok dengan lebih dari satu dokumen utama, pemenang non-utama, atau `doc_kind` tidak diketahui hanya dilaporkan untuk diputuskan manual. Setiap pemulihan dicatat di audit `ACTIVATE_DOCUMENT`; berkas PDF tidak dipindah. Skrip hanya memakai modul yang sudah ada sebelum perubahan ini, sehingga bisa disalin ke container backend versi lama dan dijalankan sebelum deploy.
 - **Hierarki pada Respons `GET /api/v1/documents/{id}`:**
   - **Dokumen Induk:** Menyertakan array `lampiran`:
     ```json

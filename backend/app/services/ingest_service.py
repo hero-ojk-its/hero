@@ -85,6 +85,13 @@ class IngestOptions:
     naming_separator: Optional[str] = None
     persetujuan_publik: Optional[Dict[str, Any]] = None
     periksa_isi: bool = False  # tolak berkas yang jelas bukan regulasi; hanya diisi endpoint unggah manual
+    # Peran berkas dari kandidat pindaian (ScanCandidate.doc_kind). abstrak/faq/lampiran -> disimpan sebagai
+    # LAMPIRAN dokumen induk. None (unggah manual, sinkron tanpa doc_kind) -> heuristik judul/nama berkas saja.
+    doc_kind: Optional[str] = None
+
+
+# doc_kind kandidat -> attachment_label. "Lampiran" memakai label heuristik ("Lampiran II") bila ada.
+LABEL_LAMPIRAN_DOC_KIND = {"abstrak": "Abstrak", "faq": "FAQ", "lampiran": "Lampiran"}
 
 
 @dataclass
@@ -431,6 +438,12 @@ class IngestService:
             from app.services.identity_service import fallback_identity_key
 
             is_att, att_label = detect_attachment_heuristic(title=doc_title, original_filename=item.filename)
+            label_doc_kind = LABEL_LAMPIRAN_DOC_KIND.get((options.doc_kind or "").strip().lower())
+            if label_doc_kind:
+                # Abstrak/FAQ/Lampiran bukan regulasi berdiri sendiri: tanpa ini mereka mendapat kunci identitas
+                # induk lalu dinonaktifkan sebagai "duplikat" (staging 5 Des: kelompok #355, #1541).
+                att_label = att_label if (is_att and label_doc_kind == "Lampiran") else label_doc_kind
+                is_att = True
             parent_id_key = None
             if is_att:
                 parent_id_key = fallback_identity_key(doc_reg_type, doc_reg_number, doc_regulation_year)
