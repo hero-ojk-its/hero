@@ -818,6 +818,7 @@ def patch_document_metadata(
     orig_regulation_type = doc.regulation_type
     orig_regulation_number = doc.regulation_number
     orig_regulation_year = doc.regulation_year
+    orig_identity_key = doc.identity_key
 
     fields_set = payload.model_fields_set
     if not fields_set:
@@ -1097,6 +1098,19 @@ def patch_document_metadata(
     elif doc.is_attachment:
         doc.identity_key = None
 
+    # Jejak pergeseran kunci (Temuan UAT No 1): kunci kanonik bisa bergeser pada data yang tidak konsisten
+    # (tahun kolom != tahun di nomor, jenis salah label). Catat di audit UPDATE_METADATA dan log.
+    identity_key_berubah = doc.identity_key != orig_identity_key
+    if identity_key_berubah:
+        before_dict["identity_key"] = orig_identity_key
+        after_dict["identity_key"] = doc.identity_key
+        logger.info(
+            "[Identitas] Koreksi metadata dokumen ID %s: identity_key %r -> %r",
+            doc.id,
+            orig_identity_key,
+            doc.identity_key,
+        )
+
     # Cek kecukupan metadata
     naming_inp = NamingInput(
         regulation_number=doc.regulation_number,
@@ -1153,7 +1167,7 @@ def patch_document_metadata(
             }
 
     # Audit log
-    if changed_fields:
+    if changed_fields or identity_key_berubah:
         record_audit(
             db,
             action=UPDATE_METADATA,

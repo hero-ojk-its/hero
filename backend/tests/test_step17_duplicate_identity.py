@@ -86,9 +86,9 @@ def test_d01_fallback_identity_key_rules():
     assert fallback_identity_key("POJK", "11/POJK.03/2022", None) == "POJK|11|2022"
     assert fallback_identity_key("POJK", "36 Tahun 2024", None) == "POJK|36|2024"
     assert fallback_identity_key("POJK", "5", 2020) == "POJK|5|2020"
-    assert fallback_identity_key("PBI", "7/1/PBI/2005", 2005) is None
+    assert fallback_identity_key("PBI", "7/1/PBI/2005", 2005) == "PBI|7/1|2005"
     assert fallback_identity_key("POJK", None, 2020) is None
-    assert fallback_identity_key("UU", "4 Tahun 2023", 2023) is None
+    assert fallback_identity_key("UU", "4 Tahun 2023", 2023) == "UU|4|2023"
 
 
 def test_d02_patch_extraction_page_count_winner(client: TestClient, db_session: Session, test_storage: StorageService):
@@ -833,12 +833,12 @@ def test_d17_patch_metadata_clears_key_when_fallback_is_none(
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
-    assert data["identity_key"] is None
+    assert data["identity_key"] == "POJK|11|2022"
     assert data["duplikat"] is None
     assert data["is_active"] is True
 
     db_session.refresh(doc_b)
-    assert doc_b.identity_key is None
+    assert doc_b.identity_key == "POJK|11|2022"
     assert doc_b.is_active is True
     assert doc_b.duplicate_of_id is None
 

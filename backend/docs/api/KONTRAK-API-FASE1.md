@@ -1047,7 +1047,7 @@ Pencarian regulasi pada MVP Fase 1 menggunakan **PostgreSQL Full-Text Search** b
 }
 ```
 - **Keterangan Field:**
-  - `identity_key`: Kunci kanonik identitas regulasi (`JENIS|NOMOR|TAHUN`). Bernilai `null` jika dokumen belum memiliki nomor/tahun/jenis lengkap.
+  - `identity_key`: Kunci kanonik identitas regulasi (`JENIS|NOMOR|TAHUN`, lihat [9.5](#95-deteksi-duplikat-identitas-regulasi-langkah-17)). Bernilai `null` jika nomor dokumen kosong atau tidak terbaca, atau dokumen berupa lampiran.
   - `status_source`: Asal penetapan status keberlakuan (`manual` | `relasi` | `lapisan_data` | `tanggal_berlaku` | `sumber` | `null`). Catatan: status "dihitung dari relasi" hanya berlaku bila status_source = "relasi", dan relasi bergantung pada sinkron dari lapisan data (POST /internal/relations).
   - `status_keterangan`: Kalimat penjelas singkat dalam bahasa Indonesia sesuai status_source.
   - `jumlah_relasi`: Total relasi masuk dan keluar yang ditemukan untuk identity_key dokumen.
@@ -1355,6 +1355,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 - **Method & Path:** `PATCH /api/v1/documents/{document_id}/metadata`
 - **Body:** Mendukung pembaruan `title`, `regulation_number`, `regulation_type`, `release_date`, `effective_date`, `bidang`, `category_id`, `status_keberlakuan`, `access_classification`, `document_role`, `is_attachment`, `parent_document_id`, `attachment_label`.
 - **`bidang`:** dinormalkan ke kode kategori baku (lihat [12.14](#1214-kode-bidang--sektor-bidang)); bila nilai tersimpan sudah berupa kode, mengirim labelnya (`"IKNB"` untuk `iknb`) tidak tercatat sebagai perubahan. String kosong/spasi disimpan `null`.
+- **Identitas, status, dan relasi dihitung ulang:** bila `regulation_type`, `regulation_number`, atau `regulation_year` berubah, `identity_key` dibentuk ulang dengan aturan kanonik (lihat [9.5](#95-deteksi-duplikat-identitas-regulasi-langkah-17)) untuk SEMUA jenis (bukan hanya OJK). Sesudah itu cek duplikat identitas dijalankan, `status_keberlakuan` dihitung ulang dari relasi yang menunjuk kunci baru, dan `GET /documents/{id}/versi` langsung memuat relasinya (`identity_key_kosong: false`). Perubahan `identity_key` (termasuk dari/ke `null`) dicatat di audit `UPDATE_METADATA` (`detail.before.identity_key` / `detail.after.identity_key`) dan log INFO `[Identitas]`; `identity_key` tidak masuk `changed_fields`.
 - **Validasi Khusus Lampiran:**
   - `parent_document_id` harus dokumen yang ada, bukan dirinya sendiri, dan bukan merupakan dokumen lampiran lain (HTTP 422 bila melanggar).
   - Jika `is_attachment = false`, sistem otomatis mengosongkan `parent_document_id`, `parent_identity_key`, dan `attachment_label`.
@@ -1632,6 +1633,21 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 <!-- /AUTO:failure_ignore_response -->
 
 ### 9.5 Deteksi Duplikat Identitas Regulasi (Langkah 17)
+- **Pembentukan `identity_key` (kanonik, semua jenis):** backend memakai aturan yang sama persis dengan lapisan data (`pipeline/hero/graph/identity.py`; salinan `app/services/identitas_regulasi.py`, dijaga tes sinkron), sehingga kunci dokumen cocok dengan kunci relasi (`POST /internal/relations`) dan `hero bridge identitas`. Kode jenis dan tahun yang tertulis di dalam nomor diutamakan daripada kolom `regulation_type`/`regulation_year`. Contoh:
+
+  | Jenis | Nomor | Tahun | `identity_key` |
+  |---|---|---|---|
+  | POJK | `11/POJK.03/2022` | 2022 | `POJK\|11\|2022` |
+  | POJK | `36 Tahun 2024` | – | `POJK\|36\|2024` |
+  | SEOJK | `3/SEOJK.03/2023` | – | `SEOJK\|3\|2023` |
+  | KMK | `426/KMK.06/2003` | 2003 | `KMK\|426\|2003` |
+  | PBI | `7/1/PBI/2005` | 2005 | `PBI\|7/1\|2005` (seri BI: 7 = seri tahun, 1 = nomor) |
+  | SEBI | `13/15/DPbS` | 2011 | `SEBI\|13/15/DPBS\|2011` (kode departemen bagian dari identitas) |
+  | Bapepam | `KEP-208/BL/2012` | 2012 | `BAPEPAM\|KEP-208/BL\|2012` |
+  | Bapepam | `PER-01/BL/2012` | 2012 | `BAPEPAM\|PER-01/BL\|2012` |
+  | UU | `21 Tahun 2011` | 2011 | `UU\|21\|2011` |
+
+  Nomor kosong atau tidak terbaca → `null`. Dokumen lampiran selalu `null`. `kunci_identitas` yang dikirim lapisan data tetap diutamakan; kunci cadangan backend hanya dipakai bila tidak dikirim.
 - **Aturan Duplikasi:** Bila regulasi berjenis dan bernomor sama (`identity_key` kanonik `JENIS|NOMOR|TAHUN`), sistem mempertahankan dokumen dengan `page_count` terbanyak (atau ukuran berkas terbesar jika halaman tidak diketahui, atau ID terlama jika masih seri). Dokumen yang kalah dinonaktifkan (`is_active=false`) dengan `duplicate_of_id` mengarah ke dokumen pemenang.
 - **Pengecualian:** Dokumen yang pernah menjadi duplikat lalu diaktifkan kembali secara manual oleh admin (`PUT /documents/{id}/active`) tidak akan dinonaktifkan ulang secara otomatis.
 - **Integrasi Ekstraksi (Data/ML):** `PATCH /api/v1/internal/documents/{id}/extraction`
