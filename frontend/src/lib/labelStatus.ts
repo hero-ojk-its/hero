@@ -98,7 +98,53 @@ export function labelStatusKeberlakuan(nilai: unknown): string {
 /** Gaya berdasarkan nilai enum; nilai tak dikenal memakai gaya netral */
 export function gayaStatusKeberlakuan(nilai: unknown): GayaStatusKeberlakuan {
   const status = normalisasiStatusKeberlakuan(nilai);
-  return status ? GAYA_STATUS[status] : GAYA_NETRAL;
+  if (status) return GAYA_STATUS[status];
+  // Nilai turunan lapisan data, mis. "dicabut_sebagian": diwarnai seperti status terdekat
+  if (typeof nilai === 'string' && /cabut/i.test(nilai)) return GAYA_STATUS.dicabut;
+  return GAYA_NETRAL;
+}
+
+// ============================================================================
+// Relasi antarperaturan (Riwayat & Relasi, rujukan draf pada Harmonisasi)
+// ============================================================================
+
+/** Hubungan draf terhadap peraturan yang disebutnya (pipeline harmonisasi/refs.py) */
+const RELASI_DRAF_LABELS: Record<string, string> = {
+  dirujuk: 'Dirujuk draf',
+  diubah: 'Diubah oleh draf',
+  dicabut: 'Dicabut oleh draf',
+  dicabut_sebagian: 'Dicabut sebagian oleh draf',
+};
+
+export function labelRelasiDraf(relasi: unknown): string {
+  if (typeof relasi !== 'string' || relasi.trim() === '') return '';
+  return RELASI_DRAF_LABELS[relasi.trim().toLowerCase()] ?? formatKodeTakDikenal(relasi);
+}
+
+/**
+ * Kunci relasi mentah "JENIS|NOMOR|TAHUN" (mis. "SEBI|9/31/DPNP|2007") menjadi teks rapi
+ * "SEBI 9/31/DPNP Tahun 2007". Teks tanpa "|" dikembalikan apa adanya.
+ */
+export function formatKunciRelasi(kunci: unknown): string {
+  if (typeof kunci !== 'string') return '';
+  if (!kunci.includes('|')) return kunci.trim();
+  const [jenis = '', nomor = '', tahun = ''] = kunci.split('|').map((b) => b.trim());
+  const dasar = [jenis, nomor].filter(Boolean).join(' ');
+  const perluTahun = tahun !== '' && !nomor.includes(tahun);
+  return perluTahun ? `${dasar} Tahun ${tahun}`.trim() : dasar;
+}
+
+/**
+ * Buang rincian teknis dari keterangan backend sebelum ditampilkan ke pengguna:
+ * kurung berisi endpoint ("(POST /internal/relations)") atau nama field ("(status_source = relasi)").
+ */
+export function tanpaRincianTeknis(teks: unknown): string {
+  if (typeof teks !== 'string') return '';
+  return teks
+    .replace(/\s*\([^)]*(?:(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\/api\/|\/internal\/|\w+_\w+\s*=)[^)]*\)/g, '')
+    .replace(/\s+([.;,])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export function kelasBadgeStatusKeberlakuan(nilai: unknown): string {

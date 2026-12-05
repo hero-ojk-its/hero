@@ -42,6 +42,12 @@ import type {
   HarmonisasiExportFormat,
 } from '../../lib/harmonisasiApi';
 import CatatanDinasModal from './CatatanDinasModal';
+import {
+  formatKunciRelasi,
+  kelasBadgeStatusKeberlakuan,
+  labelRelasiDraf,
+  labelStatusKeberlakuan,
+} from '../../lib/labelStatus';
 import { ErrorState } from '../ErrorState';
 import { EmptyState } from '../EmptyState';
 
@@ -1115,11 +1121,8 @@ export default function HarmonisasiPanel({
                                     </span>
                                   )}
                                   {teksAda(t.pembanding.status) && (
-                                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${t.pembanding.status.toLowerCase().includes('cabut')
-                                      ? 'bg-red-50 text-red-700 border-red-200'
-                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      }`}>
-                                      {t.pembanding.status}
+                                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${kelasBadgeStatusKeberlakuan(t.pembanding.status)}`}>
+                                      {labelStatusKeberlakuan(t.pembanding.status)}
                                     </span>
                                   )}
                                 </div>
@@ -1453,16 +1456,19 @@ export default function HarmonisasiPanel({
               </span>
               <div className="divide-y divide-gray-100">
                 {data.rujukan.map((r, rIdx) => {
-                  const isDicabut = r.status?.toLowerCase().includes('cabut');
+                  // relasi = perlakuan draf terhadap peraturan itu; status = keberlakuannya saat ini di KB
+                  const relasi = labelRelasiDraf(r.relasi);
                   return (
                     <div key={rIdx} className="py-2 flex items-center justify-between text-xs gap-2">
                       <div className="min-w-0">
-                        <span className="font-semibold text-gray-900">{r.teks || r.key}</span>
-                        {r.relasi && <span className="text-[10px] text-gray-500 ml-2 italic">({r.relasi})</span>}
+                        <span className="font-semibold text-gray-900">{r.teks || formatKunciRelasi(r.key)}</span>
+                        {relasi && <span className="text-[10px] text-gray-500 ml-2 italic">({relasi})</span>}
                       </div>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${isDicabut ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        }`}>
-                        {r.status || 'Berlaku'}
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${kelasBadgeStatusKeberlakuan(r.status)}`}
+                        title="Status keberlakuan peraturan ini saat ini di Knowledge Base"
+                      >
+                        {r.status ? `Saat ini: ${labelStatusKeberlakuan(r.status)}` : 'Status belum diketahui'}
                       </span>
                     </div>
                   );

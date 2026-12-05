@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { ScrapingSourceResponse } from '../../../lib/ingestApi';
 import { JENIS_SUMBER_LABELS } from '../labels';
+import { alamatSumberTampil } from '../../../lib/urlSumber';
 
 interface SourcePickerProps {
   sources: ScrapingSourceResponse[];
@@ -247,7 +248,7 @@ export default function SourcePicker({
                       </div>
 
                       <p className="text-xs text-gray-500 font-mono break-all mt-1">
-                        {source.url || source.address}
+                        {alamatSumberTampil(source.url || source.address)}
                       </p>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 mt-2">

@@ -95,8 +95,14 @@ function urutanEfektif(pilihan: UrutanKB | null, adaKataKunci: boolean): UrutanK
   if (pilihan === 'relevance' && !adaKataKunci) return 'created_desc';
   return pilihan;
 }
-const statusOptions: readonly string[] = [SEMUA_STATUS, ...STATUS_KEBERLAKUAN_OPSI];
-const labelOpsiStatus = (nilai: string) => (nilai === SEMUA_STATUS ? SEMUA_STATUS : labelStatusKeberlakuan(nilai));
+/**
+ * Opsi khusus "Perlu koreksi" (temuan UAT #19, skenario 1.16): bukan status keberlakuan,
+ * melainkan status pemrosesan — dikirim sebagai `processing_status=perlu_koreksi`.
+ */
+const PERLU_KOREKSI = 'perlu_koreksi';
+const statusOptions: readonly string[] = [SEMUA_STATUS, ...STATUS_KEBERLAKUAN_OPSI, PERLU_KOREKSI];
+const labelOpsiStatus = (nilai: string) =>
+  nilai === SEMUA_STATUS ? SEMUA_STATUS : nilai === PERLU_KOREKSI ? 'Perlu koreksi metadata' : labelStatusKeberlakuan(nilai);
 /** Param URL (?status_keberlakuan= dari Dashboard, termasuk label lama "aktif") -> nilai enum */
 const statusDariParam = (param: string | null) => (param ? normalisasiStatusKeberlakuan(param) ?? SEMUA_STATUS : SEMUA_STATUS);
 
@@ -226,8 +232,10 @@ export default function KnowledgeBase() {
       if (selectedKategori.id !== null) {
         params.category_id = selectedKategori.id;
       }
-      if (selectedStatus !== SEMUA_STATUS) {
-        // selectedStatus selalu nilai enum backend
+      if (selectedStatus === PERLU_KOREKSI) {
+        params.processing_status = PERLU_KOREKSI;
+      } else if (selectedStatus !== SEMUA_STATUS) {
+        // selain opsi "Perlu koreksi", selectedStatus selalu nilai enum status keberlakuan
         params.status_keberlakuan = selectedStatus;
       }
 
@@ -509,6 +517,10 @@ export default function KnowledgeBase() {
   const totalDocuments = isApiConfigured
     ? apiDocuments?.total || 0
     : mockFilteredData.length;
+  // Badge judul: total korpus KB dari ringkasan dasbor; bila belum tersedia, jumlah hasil daftar
+  const totalDokumenKb = isApiConfigured
+    ? summaryData?.kb?.corpus_documents ?? totalDocuments
+    : regulasiData.length;
 
   const totalPages = Math.max(1, Math.ceil(totalDocuments / pageSize));
 
@@ -576,7 +588,8 @@ export default function KnowledgeBase() {
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Knowledge Base</h1>
           <span className="bg-red-50 text-red-700 px-2.5 py-1 rounded-full text-xs font-semibold border border-red-100">
-            {totalDocuments} dokumen
+            {/* Jumlah seluruh dokumen KB (tidak ikut berubah saat mencari/menyaring; hasil saring ada di "Menampilkan …") */}
+            {totalDokumenKb} dokumen
           </span>
           {!isApiConfigured && (
             <span className="bg-amber-50 text-amber-800 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-amber-200">
@@ -608,7 +621,7 @@ export default function KnowledgeBase() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               className="w-full pl-11 pr-4 py-3 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-colors placeholder-gray-400 shadow-sm"
-              placeholder="Cari regulasi berdasarkan judul, nomor, atau bidang..."
+              placeholder="Cari kata kunci atau nomor regulasi (mis. manajemen risiko, 11/POJK.03/2022)"
             />
           </div>
           <p className="text-xs text-gray-500 pl-1">
@@ -713,7 +726,7 @@ export default function KnowledgeBase() {
             </div>
             <FilterInfoTooltip
               label="Filter Kategori"
-              description="Mengelompokkan dokumen berdasarkan struktur folder atau klasifikasi topik di Knowledge Base (misalnya sektor, tema, atau folder unggahan)."
+              description="Folder penyimpanan dokumen di Knowledge Base, tersusun per jenis lalu tahun (mis. POJK / 2024). Pilih satu folder untuk melihat isinya saja. Berbeda dengan Jenis Regulasi yang menyaring semua tahun sekaligus."
             />
           </div>
 
@@ -766,7 +779,7 @@ export default function KnowledgeBase() {
             </div>
             <FilterInfoTooltip
               label="Filter Jenis Regulasi"
-              description="Menyaring dokumen berdasarkan bentuk atau jenis produk hukumnya, seperti POJK, SEOJK, PDK, UU, atau PP."
+              description="Bentuk produk hukum dokumen, seperti POJK, SEOJK, PDK, UU, atau PP, di semua tahun. Untuk melihat satu jenis pada tahun tertentu, gunakan Kategori."
             />
           </div>
 

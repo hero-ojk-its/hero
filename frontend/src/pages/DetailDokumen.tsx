@@ -47,7 +47,10 @@ import {
   gayaStatusKeberlakuan,
   labelPenempatanDokumen,
   labelStatusKeberlakuan,
+  formatKunciRelasi,
+  tanpaRincianTeknis,
 } from '../lib/labelStatus';
+import { KLASIFIKASI_AKSES_LABELS } from './ingest/labels';
 import { jalurTeks } from '../lib/kategoriApi';
 import type { UpdateMetadataResponse } from '../lib/ingestApi';
 
@@ -110,15 +113,16 @@ function RelationItemRow({ item }: { item: VersionRelationItem }) {
   const navigate = useNavigate();
   const hasId = typeof item.document_id === 'number' && item.document_id > 0;
   const isRestricted = Boolean(item.restricted);
-  const displayTitle = item.judul || item.key || 'Regulasi Terkait';
+  const kunciRapi = formatKunciRelasi(item.key);
+  const displayTitle = item.judul || kunciRapi || 'Regulasi Terkait';
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-gray-50/70 hover:bg-gray-50 border border-gray-200 rounded-lg transition-colors">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {item.key && (
-            <span className="font-mono text-[11px] font-bold text-gray-700 bg-white px-2 py-0.5 rounded border border-gray-200 shadow-2xs">
-              {item.key}
+          {kunciRapi && (
+            <span className="text-[11px] font-bold text-gray-700 bg-white px-2 py-0.5 rounded border border-gray-200 shadow-2xs">
+              {kunciRapi}
             </span>
           )}
           {typeof item.perubahan_ke === 'number' && item.perubahan_ke > 0 && (
@@ -139,7 +143,7 @@ function RelationItemRow({ item }: { item: VersionRelationItem }) {
           )}
           {item.access_classification && (
             <span className="inline-flex items-center text-[10px] font-medium text-gray-500 bg-white px-1.5 py-0.5 rounded border border-gray-200">
-              {item.access_classification}
+              {KLASIFIKASI_AKSES_LABELS[item.access_classification] ?? item.access_classification}
             </span>
           )}
         </div>
@@ -233,8 +237,9 @@ export default function DetailDokumen() {
         .then((doc) => {
           if (!signal.aborted) {
             setRawDoc(doc);
+            // Data server selalu dipakai begitu tersedia; state navigasi dari KB hanya tampilan awal
+            setFetchedDoc(adaptDocumentToDetail(doc));
             if (!stateRegulasi) {
-              setFetchedDoc(adaptDocumentToDetail(doc));
               setLoading(false);
             }
           }
@@ -493,8 +498,9 @@ export default function DetailDokumen() {
     }
   };
 
-  // Retrieve regulation from location.state, fetched API, or fallback to mock data by id
-  const regulasi = stateRegulasi || fetchedDoc || (
+  // Data terbaru dari API (termasuk hasil Koreksi Metadata/Ubah Status) didahulukan; state navigasi
+  // dari Knowledge Base hanya dipakai sampai data API termuat (temuan UAT #20)
+  const regulasi = fetchedDoc || stateRegulasi || (
     !isApiConfigured
       ? (regulasiData.find((r) => r.id === Number(id)) || regulasiData[0])
       : null
@@ -1761,9 +1767,9 @@ export default function DetailDokumen() {
               )}
 
               {/* Catatan Tambahan (jika ada) */}
-              {versiData.catatan && (
+              {tanpaRincianTeknis(versiData.catatan) && (
                 <p className="text-xs text-gray-500 italic mt-2">
-                  {versiData.catatan}
+                  {tanpaRincianTeknis(versiData.catatan)}
                 </p>
               )}
             </div>
