@@ -5,6 +5,7 @@ oleh router dan skrip CLI — agar tidak ada impor sirkular antara scripts dan a
 
 Fungsi yang diekspor:
   - deactivate_document: Menonaktifkan dokumen dan mencatat audit DEACTIVATE_DOCUMENT.
+  - activate_document: Mengaktifkan kembali dokumen dan mencatat audit ACTIVATE_DOCUMENT.
   - tandai_ekstraksi_kehabisan_percobaan: Menandai dokumen yang kehabisan jatah percobaan ekstraksi menjadi gagal.
 """
 from datetime import datetime, timezone, timedelta
@@ -25,6 +26,7 @@ from app.models.enums import (
 from app.models.ingest_failure import IngestFailure
 from app.models.job_ingest import JobIngest
 from app.services.audit_service import (
+    ACTIVATE_DOCUMENT,
     DEACTIVATE_DOCUMENT,
     EXTRACTION_FAILED,
     record_audit,
@@ -63,6 +65,50 @@ def deactivate_document(
             "before": {"is_active": True},
             "after": {"is_active": False},
         },
+        ip_address=ip_address,
+        commit=commit,
+    )
+    return True
+
+
+def activate_document(
+    db: Session,
+    document: Document,
+    reason: Optional[str] = None,
+    user_id: Optional[int] = None,
+    ip_address: Optional[str] = None,
+    commit: bool = True,
+    detail_tambahan: Optional[dict] = None,
+) -> bool:
+    """
+    Helper untuk mengaktifkan kembali dokumen (is_active=True): mengosongkan deactivated_at,
+    deactivated_reason, deactivated_by, serta mencatat audit ACTIVATE_DOCUMENT.
+    Dipakai oleh `PUT /documents/{id}/active` dan aktivasi otomatis draf saat unggah ulang.
+    Mengembalikan True jika status berubah dari nonaktif ke aktif, False jika sudah aktif.
+    """
+    if document.is_active:
+        return False
+
+    clean_reason = reason.strip() if reason else None
+    document.is_active = True
+    document.deactivated_at = None
+    document.deactivated_reason = None
+    document.deactivated_by = None
+
+    detail = {
+        "reason": clean_reason,
+        "before": {"is_active": False},
+        "after": {"is_active": True},
+    }
+    if detail_tambahan:
+        detail.update(detail_tambahan)
+
+    record_audit(
+        db,
+        action=ACTIVATE_DOCUMENT,
+        user_id=user_id,
+        target_resource=f"document:{document.id}",
+        detail=detail,
         ip_address=ip_address,
         commit=commit,
     )

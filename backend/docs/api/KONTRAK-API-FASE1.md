@@ -666,6 +666,45 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
   - **Teks tidak terbaca** (kurang dari 20 kata, mis. hasil pindaian, atau huruf hasil pemetaan font yang rusak): berkas **diterima** (`status: "success"`) dengan `peringatan: {"kode": "teks_tidak_terbaca", "pesan": "Teks berkas tidak terbaca (kemungkinan hasil pindaian). Metadata dan analisa mungkin tidak lengkap."}`.
   - **Lolos** (`peringatan: null`) bila memenuhi salah satu: (A) frasa jenis (PERATURAN, SURAT EDARAN, KEPUTUSAN, UNDANG-UNDANG, …) atau nomor regulasi, **dan** penanda struktur (`Pasal N`, `BAB` romawi, Menimbang, Mengingat, Memutuskan, butir romawi `I. …`); (B) jenis regulasi spesifik (mis. "Peraturan Otoritas Jasa Keuangan") **dan** nomor regulasi (abstrak/FAQ resmi tanpa Pasal); (C) Catatan Dinas/Nota Dinas: frasa "CATATAN DINAS"/"NOTA DINAS" atau nomor `CD-…/…/YYYY`/`ND-…/…/YYYY` (mis. `CD-250/MS.141/2024`), **dan** penanda kop (Yth, Dari, Hal, Perihal, Sifat, Lampiran).
   - **Selain itu ditolak** per berkas: `status: "failed"`, `reason_code: "bukan_dokumen_regulasi"`, `label_alasan: "Bukan dokumen peraturan"`, `error` berisi penyebab dan solusi. Bentuk respons, HTTP 200, dan catatan `ingest_failures` sama dengan `pdf_rusak` (tidak bisa diulang, tanpa karantina); isi berkas tidak dicatat.
+- **Duplikat berkas (hash SHA-256 + ukuran sama) per peran dan status.** Satu berkas hanya boleh ada satu baris di `documents` (constraint `uq_documents_hash_size`, global lintas peran dan status aktif), sehingga berkas yang sama tidak pernah dibuat ulang. Hasilnya selalu `status: "duplicate"` dengan `duplicate_of_document_id` = dokumen yang sudah ada; yang berbeda adalah pesan dan tindakan:
+
+  | Unggah sebagai | Dokumen yang sudah ada | Tindakan | `message` (ringkas) |
+  |---|---|---|---|
+  | `draft_kajian` | draf aktif | tidak ada (perilaku lama) | `Dokumen duplikat: hash SHA-256 dan ukuran … sama dengan dokumen ID N (…).` |
+  | `draft_kajian` | draf **nonaktif**, `duplicate_of_id` kosong | **diaktifkan kembali otomatis** (hanya `job_type=unggah_manual`) | `Berkas ini sama dengan Draft #N yang sebelumnya dinonaktifkan. Draft tersebut diaktifkan kembali; buka hasilnya untuk melanjutkan.` |
+  | `draft_kajian` | draf nonaktif karena duplikat identitas (`duplicate_of_id` terisi) | tidak diaktifkan | `… dinonaktifkan karena terdeteksi duplikat identitas dari dokumen #M. Draft tersebut tidak diaktifkan otomatis; …` |
+  | `draft_kajian` | dokumen KB (`corpus_eksisting`) | ditolak | `Berkas ini sudah ada di Knowledge Base sebagai dokumen #N (judul). Untuk menganalisanya, buka dokumen tersebut dari Knowledge Base.` (bila nonaktif: `… yang dinonaktifkan (alasan: …). Aktifkan kembali dari Knowledge Base bila diperlukan, …`) |
+  | `corpus_eksisting` | draf (`draft_kajian`) | ditolak | `Berkas ini sudah ada sebagai Draft Analisa #N (judul); tidak bisa sekaligus dimasukkan ke Knowledge Base. …` |
+  | `corpus_eksisting` | dokumen KB aktif | tidak ada (perilaku lama) | `Dokumen duplikat: hash SHA-256 dan ukuran … sama dengan dokumen ID N (…).` |
+  | `corpus_eksisting` | dokumen KB **nonaktif** | **tidak** diaktifkan (keputusan kurasi) | `Berkas ini sama dengan dokumen #N (judul) di Knowledge Base yang dinonaktifkan (alasan: …). Dokumen tersebut tidak diaktifkan otomatis; aktifkan kembali dari Knowledge Base bila diperlukan.` |
+
+  - **Field aditif per berkas** (hanya terisi untuk `status: "duplicate"`, `null` untuk status lain): `duplikat_peran` (`draft_kajian` \| `corpus_eksisting`, peran dokumen yang sudah ada), `duplikat_aktif` (bool, status aktif dokumen itu **sesudah** aktivasi otomatis bila terjadi), `diaktifkan_kembali` (bool, `true` hanya bila unggahan ini mengaktifkan kembali draf). Field lama tidak berubah.
+  - **Aktivasi otomatis draf** memakai mekanisme yang sama dengan `PUT /api/v1/documents/{id}/active` (`activate_document`): `is_active=true`, `deactivated_at`/`deactivated_reason`/`deactivated_by` dikosongkan, audit `ACTIVATE_DOCUMENT` dengan `reason: "diaktifkan kembali otomatis karena berkas yang sama diunggah ulang sebagai draf"`, `before`/`after`, plus `otomatis: true`, `pemicu: "unggah_ulang_draf"`, `alasan_nonaktif_sebelumnya`, `nama_berkas_asli`, `job_id`. Sesudahnya `GET /documents/{id}/analisa/riwayat` dan endpoint analisa lain untuk draf itu kembali bisa dibuka.
+  - Aktivasi otomatis **hanya** untuk unggah manual draf (`POST /ingest/upload-pdf` dengan `job_type=unggah_manual`). Sinkron folder, tarik kandidat, scraping, dan coba ulang kegagalan memakai aturan pesan yang sama tetapi tidak pernah mengaktifkan dokumen.
+  - Aturan yang sama dipakai pada cek ulang race condition (pesan perilaku lama diberi sisipan `(race condition)`).
+  - Contoh draf nonaktif yang diaktifkan kembali (`details[0]`):
+```json
+{
+  "filename": "Agustus_03_in.pdf",
+  "status": "duplicate",
+  "document_id": 1,
+  "duplicate_of_document_id": 1,
+  "failure_id": 1,
+  "title": null,
+  "regulation_number": null,
+  "file_size_bytes": 437,
+  "file_hash": "350a42bdab5cc336ebaf0e0213378dbbddb79984be6ca9c453436cb869cb3bfc",
+  "message": "Berkas ini sama dengan Draft #1 yang sebelumnya dinonaktifkan. Draft tersebut diaktifkan kembali; buka hasilnya untuk melanjutkan.",
+  "error": null,
+  "reason_code": "duplikat",
+  "label_alasan": null,
+  "placement": null,
+  "peringatan": null,
+  "duplikat_peran": "draft_kajian",
+  "duplikat_aktif": true,
+  "diaktifkan_kembali": true
+}
+```
 - **Pratinjau metadata** (`POST /api/v1/documents/extract-metadata`, alias `/api/v1/ingest/extract-metadata`): tidak menolak karena isi; field `bidang` berisi kode kategori baku hasil deteksi sektor (`perbankan`, `pasar-modal`, `iknb`, `teknologi-informasi`, atau `null`); field tambahan `peringatan_isi` = `"bukan_dokumen_regulasi"` | `"teks_tidak_terbaca"` | `null` (tidak ada peringatan, atau validasi isi nonaktif).
 
 ### 6.2 Sinkronisasi Folder Lokal
@@ -1290,6 +1329,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
   - `sangat_mirip`: Persentase kemiripan >= ambang (default 80.0%).
 - **Perilaku Berkas Byte-Identik (Duplikasi SHA-256):**
   - Berkas PDF yang byte-nya identik (SHA-256 dan ukuran sama) tetap ditolak pada saat unggah (`duplicate_count = 1`), membawa `duplicate_of_document_id`. Frontend diarahkan membuka analisa draf sebelumnya lewat `duplicate_of_document_id` tersebut.
+  - Bila draf sebelumnya **nonaktif** (bukan karena duplikat identitas), unggah manual draf mengaktifkannya kembali otomatis (`diaktifkan_kembali: true`) sehingga analisa draf itu bisa langsung dibuka. Bila berkas sudah ada sebagai dokumen Knowledge Base, `duplikat_peran = "corpus_eksisting"`: dokumen itu bukan draf, buka dari Knowledge Base. Rincian lihat [6.1](#61-unggah-berkas-pdf-multipart-form-data).
   - Endpoint `kemiripan-draft` menangani kasus draf berulang yang teksnya telah mengalami revisi (byte PDF berbeda namun isi substansinya mirip/berkesinambungan).
 - **Kandidat Terdekat & Perbandingan Per Pasal:**
   - `terdekat`: Selalu memuat kandidat dengan persentase tertinggi (walaupun < ambang) agar UI dapat menginformasikan "paling mirip X%". Bernilai `null` hanya jika tidak ada draf lain sama sekali.
@@ -2789,7 +2829,8 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
   | Aksi | Isi `detail` |
   |---|---|
   | `UPLOAD_DOCUMENT` | `document_id`, `nama_berkas_asli`, `nama_berkas_baku`, `sha256`, `ukuran_byte`, `jumlah_halaman`, `sumber` (`jenis`, `source_id`, `job_id`), `tipe_dokumen`, `klasifikasi`, `kategori_manual`, `hasil: "baru"` |
-  | `UPLOAD_DOCUMENT` (Duplikat) | `hasil: "duplikat"`, `duplikat_dari`, `alasan: "hash_dan_ukuran"`, `nama_berkas_asli`, `sha256`, `ukuran_byte`, `sumber` |
+  | `UPLOAD_DOCUMENT` (Duplikat) | `hasil: "duplikat"`, `duplikat_dari`, `alasan: "hash_dan_ukuran"`, `nama_berkas_asli`, `sha256`, `ukuran_byte`, `sumber`, `duplikat_peran`, `duplikat_aktif`, `diaktifkan_kembali` |
+  | `ACTIVATE_DOCUMENT` (otomatis, unggah ulang draf) | `reason: "diaktifkan kembali otomatis karena berkas yang sama diunggah ulang sebagai draf"`, `before`, `after`, `otomatis: true`, `pemicu: "unggah_ulang_draf"`, `alasan_nonaktif_sebelumnya`, `nama_berkas_asli`, `job_id` |
   | `OPEN_PDF` / `DOWNLOAD_PDF` | `document_id`, `judul` (max 200 char), `nama_berkas`, `klasifikasi`, `halaman` (opsional) |
   | `DELETE_SOURCE` | `source_id`, `nama`, `jenis`, `url`, `klasifikasi`, `jumlah_dokumen_terkait`, `crawl_depth`, `crawler_adapter`, `naming_format`, `naming_separator`, `is_active` |
   | `UPDATE_DOCUMENT_STATUS` | `before: {status_keberlakuan, status_source}`, `after: {status_keberlakuan, status_source}`, `dokumen_pencabut: {id, label}`, `jenis_rujukan`, `alasan` |

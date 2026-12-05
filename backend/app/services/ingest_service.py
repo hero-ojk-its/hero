@@ -88,6 +88,22 @@ class IngestOptions:
     # Peran berkas dari kandidat pindaian (ScanCandidate.doc_kind). abstrak/faq/lampiran -> disimpan sebagai
     # LAMPIRAN dokumen induk. None (unggah manual, sinkron tanpa doc_kind) -> heuristik judul/nama berkas saja.
     doc_kind: Optional[str] = None
+    # Unggah draf ulang berkas yang sama dengan draf NONAKTIF -> draf lama diaktifkan kembali otomatis.
+    # Hanya diisi endpoint unggah manual (job_type unggah_manual); sinkron folder, tarik kandidat, dan
+    # coba ulang kegagalan tidak pernah mengaktifkan dokumen.
+    aktifkan_draf_nonaktif: bool = False
+
+
+PERAN_DRAFT = PeranDokumen.draft_kajian.value
+PERAN_KB = PeranDokumen.corpus_eksisting.value
+ALASAN_AKTIVASI_OTOMATIS_DRAF = "diaktifkan kembali otomatis karena berkas yang sama diunggah ulang sebagai draf"
+
+
+def _nilai_peran(peran: Any) -> Optional[str]:
+    """Nilai string peran dokumen (enum PeranDokumen atau string)."""
+    if peran is None:
+        return None
+    return peran.value if hasattr(peran, "value") else str(peran)
 
 
 # doc_kind kandidat -> attachment_label. "Lampiran" memakai label heuristik ("Lampiran II") bila ada.
@@ -225,6 +241,198 @@ class IngestService:
         except Exception as exc:
             logger.exception("Error pada hook _on_item_duplicate: %s", exc)
 
+    def _cari_dokumen_hash_sama(self, fp: FileFingerprint) -> Optional[Document]:
+        """Dokumen (aktif maupun nonaktif, peran apa pun) dengan hash SHA-256 + ukuran yang sama (uq_documents_hash_size)."""
+        return (
+            self.db.query(Document)
+            .filter(
+                Document.file_hash == fp.sha256,
+                Document.file_size_bytes == fp.size_bytes,
+            )
+            .first()
+        )
+
+    def _tangani_duplikat(
+        self,
+        job: JobIngest,
+        item: IngestItem,
+        options: IngestOptions,
+        existing: Document,
+        fp: FileFingerprint,
+        *,
+        actor_user_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+        suppress_failure_hooks: bool = False,
+        race: bool = False,
+    ) -> ItemResult:
+        """
+        Menyusun hasil 'duplicate' untuk berkas yang hash + ukurannya sudah ada di tabel documents.
+        Satu berkas hanya boleh ada satu baris (constraint global), jadi aturannya per peran dan status:
+        - draf -> draf aktif: perilaku lama (duplikat).
+        - draf -> draf NONAKTIF (unggah manual, bukan duplikat identitas): draf lama diaktifkan kembali otomatis.
+        - draf -> draf nonaktif karena duplikat identitas (`duplicate_of_id` terisi): tidak diaktifkan.
+        - lintas peran (draf <-> KB): tetap ditolak, pesan menyebut peran dokumen yang sudah ada.
+        - KB -> KB nonaktif: tidak diaktifkan (keputusan kurasi), pesan menyebut alasan penonaktifan.
+        Dipakai oleh cek awal dan cek ulang race condition.
+        """
+        peran_unggah = _nilai_peran(options.document_role)
+        peran_ada = _nilai_peran(existing.document_role)
+        doc_id = existing.id
+        ref_label = existing.regulation_number or existing.title or f"ID {doc_id}"
+        judul = existing.title or existing.regulation_number or f"dokumen #{doc_id}"
+        alasan_nonaktif = (existing.deactivated_reason or "").strip()
+        teks_alasan = f" (alasan: {alasan_nonaktif})" if alasan_nonaktif else " (alasan tidak tercatat)"
+        pesan_lama = (
+            f"Dokumen duplikat{' (race condition)' if race else ''}: hash SHA-256 dan ukuran {fp.size_bytes} byte "
+            f"sama dengan dokumen ID {doc_id} ({ref_label})."
+        )
+        diaktifkan_kembali = False
+
+        if peran_unggah == PERAN_DRAFT and peran_ada == PERAN_DRAFT:
+            if existing.is_active:
+                msg = pesan_lama
+            elif existing.duplicate_of_id is not None:
+                msg = (
+                    f"Berkas ini sama dengan Draft #{doc_id} yang dinonaktifkan karena terdeteksi duplikat identitas "
+                    f"dari dokumen #{existing.duplicate_of_id}. Draft tersebut tidak diaktifkan otomatis; buka dokumen "
+                    f"#{existing.duplicate_of_id}, atau minta Admin KB mengaktifkan kembali Draft #{doc_id} bila memang diperlukan."
+                )
+            else:
+                if options.aktifkan_draf_nonaktif:
+                    diaktifkan_kembali = self._aktifkan_draf_otomatis(
+                        job, item, existing, actor_user_id=actor_user_id, ip_address=ip_address,
+                    )
+                if diaktifkan_kembali:
+                    msg = (
+                        f"Berkas ini sama dengan Draft #{doc_id} yang sebelumnya dinonaktifkan. "
+                        "Draft tersebut diaktifkan kembali; buka hasilnya untuk melanjutkan."
+                    )
+                else:
+                    msg = (
+                        f"Berkas ini sama dengan Draft #{doc_id} yang dinonaktifkan{teks_alasan}. "
+                        "Draft tersebut tidak diaktifkan otomatis; aktifkan kembali dari daftar dokumen bila diperlukan."
+                    )
+        elif peran_unggah == PERAN_DRAFT and peran_ada == PERAN_KB:
+            if existing.is_active:
+                msg = (
+                    f"Berkas ini sudah ada di Knowledge Base sebagai dokumen #{doc_id} ({judul}). "
+                    "Untuk menganalisanya, buka dokumen tersebut dari Knowledge Base."
+                )
+            else:
+                msg = (
+                    f"Berkas ini sudah ada di Knowledge Base sebagai dokumen #{doc_id} ({judul}) yang dinonaktifkan"
+                    f"{teks_alasan}. Aktifkan kembali dari Knowledge Base bila diperlukan, lalu buka dokumen tersebut "
+                    "untuk menganalisanya."
+                )
+        elif peran_unggah == PERAN_KB and peran_ada == PERAN_DRAFT:
+            msg = (
+                f"Berkas ini sudah ada sebagai Draft Analisa #{doc_id} ({judul}); tidak bisa sekaligus dimasukkan ke "
+                "Knowledge Base."
+                + ("" if existing.is_active else " Draft tersebut saat ini nonaktif.")
+                + " Buka draft tersebut dari menu Analisa Regulasi, atau unggah berkas versi resmi (berbeda) ke Knowledge Base."
+            )
+        elif not existing.is_active:
+            msg = (
+                f"Berkas ini sama dengan dokumen #{doc_id} ({judul}) di Knowledge Base yang dinonaktifkan{teks_alasan}. "
+                "Dokumen tersebut tidak diaktifkan otomatis; aktifkan kembali dari Knowledge Base bila diperlukan."
+            )
+        else:
+            msg = pesan_lama
+
+        duplikat_aktif = bool(existing.is_active)
+
+        # Catat audit UPLOAD_DOCUMENT hasil duplikat
+        try:
+            record_audit(
+                self.db,
+                action=UPLOAD_DOCUMENT,
+                user_id=actor_user_id,
+                target_resource=f"document:{doc_id}",
+                detail={
+                    "hasil": "duplikat",
+                    "duplikat_dari": doc_id,
+                    "alasan": "hash_dan_ukuran",
+                    "nama_berkas_asli": item.filename,
+                    "sha256": fp.sha256,
+                    "ukuran_byte": fp.size_bytes,
+                    "sumber": {
+                        "jenis": job.job_type.value if hasattr(job.job_type, "value") else str(job.job_type),
+                        "source_id": job.source_id,
+                        "job_id": job.id,
+                    },
+                    "duplikat_peran": peran_ada,
+                    "duplikat_aktif": duplikat_aktif,
+                    "diaktifkan_kembali": diaktifkan_kembali,
+                },
+                ip_address=ip_address,
+                commit=True,
+            )
+        except Exception as audit_err:
+            logger.warning(
+                "Gagal mencatat audit UPLOAD_DOCUMENT duplikat%s: %s", " race" if race else "", audit_err
+            )
+
+        result = ItemResult(
+            filename=item.filename,
+            outcome=ItemOutcome.duplicate,
+            message=msg,
+            reason_code="duplikat",
+            document_id=doc_id,
+            duplicate_of_document_id=doc_id,
+            file_hash=fp.sha256,
+            file_size_bytes=fp.size_bytes,
+            extra={
+                "regulation_number": existing.regulation_number,
+                "title": existing.title,
+                "duplikat_peran": peran_ada,
+                "duplikat_aktif": duplikat_aktif,
+                "diaktifkan_kembali": diaktifkan_kembali,
+            },
+        )
+        if not suppress_failure_hooks:
+            self._on_item_duplicate(job, item, result, options)
+        return result
+
+    def _aktifkan_draf_otomatis(
+        self,
+        job: JobIngest,
+        item: IngestItem,
+        draf: Document,
+        *,
+        actor_user_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+    ) -> bool:
+        """Aktifkan kembali draf nonaktif (mekanisme yang sama dengan PUT /documents/{id}/active). True bila berhasil."""
+        from app.services.document_service import activate_document
+
+        try:
+            berubah = activate_document(
+                self.db,
+                draf,
+                reason=ALASAN_AKTIVASI_OTOMATIS_DRAF,
+                user_id=actor_user_id,
+                ip_address=ip_address,
+                commit=False,
+                detail_tambahan={
+                    "otomatis": True,
+                    "pemicu": "unggah_ulang_draf",
+                    "alasan_nonaktif_sebelumnya": draf.deactivated_reason,
+                    "nama_berkas_asli": item.filename,
+                    "job_id": job.id,
+                },
+            )
+            self.db.commit()
+            self.db.refresh(draf)
+            return berubah
+        except Exception as exc:
+            logger.exception("Gagal mengaktifkan kembali draf #%s secara otomatis: %s", draf.id, exc)
+            self.db.rollback()
+            try:
+                self.db.refresh(draf)
+            except Exception:
+                pass
+            return False
+
     def ingest_one(
         self,
         job: JobIngest,
@@ -279,64 +487,14 @@ class IngestService:
         fp: FileFingerprint = fingerprint(item.content)
 
         # 3. Pengecekan duplikasi di level database (ADR-05 / KEP-06: hash + ukuran)
-        existing = (
-            self.db.query(Document)
-            .filter(
-                Document.file_hash == fp.sha256,
-                Document.file_size_bytes == fp.size_bytes,
-            )
-            .first()
-        )
+        existing = self._cari_dokumen_hash_sama(fp)
         if existing:
-            ref_label = existing.regulation_number or existing.title or f"ID {existing.id}"
-            msg = (
-                f"Dokumen duplikat: hash SHA-256 dan ukuran {fp.size_bytes} byte "
-                f"sama dengan dokumen ID {existing.id} ({ref_label})."
+            return self._tangani_duplikat(
+                job, item, options, existing, fp,
+                actor_user_id=actor_user_id,
+                ip_address=ip_address,
+                suppress_failure_hooks=suppress_failure_hooks,
             )
-
-            # Catat audit UPLOAD_DOCUMENT hasil duplikat
-            try:
-                record_audit(
-                    self.db,
-                    action=UPLOAD_DOCUMENT,
-                    user_id=actor_user_id,
-                    target_resource=f"document:{existing.id}",
-                    detail={
-                        "hasil": "duplikat",
-                        "duplikat_dari": existing.id,
-                        "alasan": "hash_dan_ukuran",
-                        "nama_berkas_asli": item.filename,
-                        "sha256": fp.sha256,
-                        "ukuran_byte": fp.size_bytes,
-                        "sumber": {
-                            "jenis": job.job_type.value if hasattr(job.job_type, "value") else str(job.job_type),
-                            "source_id": job.source_id,
-                            "job_id": job.id,
-                        },
-                    },
-                    ip_address=ip_address,
-                    commit=True,
-                )
-            except Exception as audit_err:
-                logger.warning("Gagal mencatat audit UPLOAD_DOCUMENT duplikat: %s", audit_err)
-
-            result = ItemResult(
-                filename=item.filename,
-                outcome=ItemOutcome.duplicate,
-                message=msg,
-                reason_code="duplikat",
-                document_id=existing.id,
-                duplicate_of_document_id=existing.id,
-                file_hash=fp.sha256,
-                file_size_bytes=fp.size_bytes,
-                extra={
-                    "regulation_number": existing.regulation_number,
-                    "title": existing.title,
-                },
-            )
-            if not suppress_failure_hooks:
-                self._on_item_duplicate(job, item, result, options)
-            return result
 
         # 4. Simpan PDF ke storage fisik di folder staging pdf/_inbox
         rel_path: Optional[str] = None
@@ -624,65 +782,16 @@ class IngestService:
             if rel_path:
                 self.storage.delete(rel_path)
 
-            # Race condition: cek ulang apakah dokumen duplikat baru masuk
-            dup = (
-                self.db.query(Document)
-                .filter(
-                    Document.file_hash == fp.sha256,
-                    Document.file_size_bytes == fp.size_bytes,
-                )
-                .first()
-            )
+            # Race condition: cek ulang apakah dokumen duplikat baru masuk (aturan per peran/status sama)
+            dup = self._cari_dokumen_hash_sama(fp)
             if dup:
-                dup_id = dup.id
-                ref_label = dup.regulation_number or dup.title or f"ID {dup_id}"
-                msg = (
-                    f"Dokumen duplikat (race condition): hash SHA-256 dan ukuran {fp.size_bytes} byte "
-                    f"sama dengan dokumen ID {dup_id} ({ref_label})."
+                return self._tangani_duplikat(
+                    job, item, options, dup, fp,
+                    actor_user_id=actor_user_id,
+                    ip_address=ip_address,
+                    suppress_failure_hooks=suppress_failure_hooks,
+                    race=True,
                 )
-
-                try:
-                    record_audit(
-                        self.db,
-                        action=UPLOAD_DOCUMENT,
-                        user_id=actor_user_id,
-                        target_resource=f"document:{dup_id}",
-                        detail={
-                            "hasil": "duplikat",
-                            "duplikat_dari": dup_id,
-                            "alasan": "hash_dan_ukuran",
-                            "nama_berkas_asli": item.filename,
-                            "sha256": fp.sha256,
-                            "ukuran_byte": fp.size_bytes,
-                            "sumber": {
-                                "jenis": job.job_type.value if hasattr(job.job_type, "value") else str(job.job_type),
-                                "source_id": job.source_id,
-                                "job_id": job.id,
-                            },
-                        },
-                        ip_address=ip_address,
-                        commit=True,
-                    )
-                except Exception as audit_err:
-                    logger.warning("Gagal mencatat audit UPLOAD_DOCUMENT duplikat race: %s", audit_err)
-
-                result = ItemResult(
-                    filename=item.filename,
-                    outcome=ItemOutcome.duplicate,
-                    message=msg,
-                    reason_code="duplikat",
-                    document_id=dup_id,
-                    duplicate_of_document_id=dup_id,
-                    file_hash=fp.sha256,
-                    file_size_bytes=fp.size_bytes,
-                    extra={
-                        "regulation_number": dup.regulation_number,
-                        "title": dup.title,
-                    },
-                )
-                if not suppress_failure_hooks:
-                    self._on_item_duplicate(job, item, result, options)
-                return result
             else:
                 logger.exception("Kesalahan integritas DB pada ingest item '%s'", item.filename)
                 result = ItemResult(

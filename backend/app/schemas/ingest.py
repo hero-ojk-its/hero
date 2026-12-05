@@ -31,6 +31,18 @@ class IngestItemDetailResponse(BaseModel):
     peringatan: Optional[PeringatanIsiResponse] = Field(
         None, description="Peringatan isi untuk berkas yang diterima (status tetap success); null = tidak ada"
     )
+    duplikat_peran: Optional[str] = Field(
+        None,
+        description="Khusus status duplicate: peran dokumen yang sudah ada (draft_kajian | corpus_eksisting); null untuk status lain",
+    )
+    duplikat_aktif: Optional[bool] = Field(
+        None,
+        description="Khusus status duplicate: apakah dokumen yang sudah ada aktif (sesudah aktivasi otomatis bila terjadi)",
+    )
+    diaktifkan_kembali: Optional[bool] = Field(
+        None,
+        description="Khusus status duplicate: true bila draf nonaktif diaktifkan kembali otomatis oleh unggahan ini",
+    )
 
 
 class IngestUploadResponse(BaseModel):
