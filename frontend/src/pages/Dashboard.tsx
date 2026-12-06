@@ -130,14 +130,16 @@ export default function Dashboard() {
           to,
         };
       });
-      // Backend hanya mengirim 15 tahun terbaru; sisanya dirangkum agar jumlahnya tetap sama dengan total
+      // Backend mengirim maks 15 tahun terbaru, lalu "Belum diketahui" (year: null) selalu di akhir bila ada.
+      // Sisa total karenanya pasti hanya tahun yang lebih lama: dirangkum sebagai "Sebelum X", disisipkan
+      // sebelum "Belum diketahui" agar baris itu tetap paling bawah.
       const shown = byYear.reduce((acc, item) => acc + item.count, 0);
       const sisa = totalCorpus - shown;
       const tahunTerlama = Math.min(...byYear.filter((i) => i.year !== null).map((i) => i.year as number));
       if (sisa > 0 && Number.isFinite(tahunTerlama)) {
-        const adaTanpaTahun = byYear.some((i) => i.year === null);
-        rows.push({
-          label: adaTanpaTahun ? `Sebelum ${tahunTerlama}` : `Sebelum ${tahunTerlama} / tanpa tahun`,
+        const posisiTanpaTahun = byYear.findIndex((i) => i.year === null);
+        rows.splice(posisiTanpaTahun === -1 ? rows.length : posisiTanpaTahun, 0, {
+          label: `Sebelum ${tahunTerlama}`,
           value: sisa,
           pct: `${((sisa / total) * 100).toFixed(1)}%`,
           to: null,

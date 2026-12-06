@@ -1011,10 +1011,6 @@ export default function AnalisaRegulasi() {
         // Saran Rafli (PR #286, temuan UAT Fase 3-4 No 1): duplikat dokumen KB dibuka dari KB,
         // draf nonaktif tidak diberi tombol buka hasil (akan berujung "Dokumen tidak aktif")
         const duplikatDiKb = duplikat.peran === 'corpus_eksisting';
-        // Pesan backend dipakai hanya bila ada tindakan khusus; duplikat draf aktif biasa memakai teks lama
-        // yang lebih awam (pesan backend untuk kasus itu menyebut hash/ukuran byte)
-        const pakaiPesanBackend =
-          Boolean(duplikat.pesan) && (duplikatDiKb || duplikat.diaktifkanKembali || duplikat.aktif === false);
         return (
         <div
           ref={duplicateAlertRef}
@@ -1040,7 +1036,8 @@ export default function AnalisaRegulasi() {
                 )}
               </div>
               <p className="text-xs text-amber-900 leading-relaxed">
-                {pakaiPesanBackend
+                {/* Pesan backend sudah berbahasa awam untuk semua kasus (PR #290); teks lama hanya cadangan */}
+                {duplikat.pesan
                   ? duplikat.pesan
                   : 'Sistem mendeteksi berkas ini memiliki hash identik secara digital dengan dokumen draf regulasi yang sudah pernah diunggah sebelumnya. Berkas tidak diunggah ulang untuk mencegah redundansi pangkalan data.'}
               </p>
