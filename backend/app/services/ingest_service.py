@@ -268,10 +268,11 @@ class IngestService:
         """
         Menyusun hasil 'duplicate' untuk berkas yang hash + ukurannya sudah ada di tabel documents.
         Satu berkas hanya boleh ada satu baris (constraint global), jadi aturannya per peran dan status:
-        - draf -> draf aktif: perilaku lama (duplikat).
+        - draf -> draf aktif: duplikat, pesan awam menunjuk Draft #id yang sudah ada.
         - draf -> draf NONAKTIF (unggah manual, bukan duplikat identitas): draf lama diaktifkan kembali otomatis.
         - draf -> draf nonaktif karena duplikat identitas (`duplicate_of_id` terisi): tidak diaktifkan.
         - lintas peran (draf <-> KB): tetap ditolak, pesan menyebut peran dokumen yang sudah ada.
+        - KB -> KB aktif: pesan teknis lama (`pesan_lama`, dipakai juga ingest massal/scraping).
         - KB -> KB nonaktif: tidak diaktifkan (keputusan kurasi), pesan menyebut alasan penonaktifan.
         Dipakai oleh cek awal dan cek ulang race condition.
         """
@@ -290,7 +291,10 @@ class IngestService:
 
         if peran_unggah == PERAN_DRAFT and peran_ada == PERAN_DRAFT:
             if existing.is_active:
-                msg = pesan_lama
+                msg = (
+                    f"Berkas ini sama persis dengan Draft #{doc_id} ({judul}) yang sudah ada. "
+                    "Buka draft tersebut untuk melihat hasil analisanya."
+                )
             elif existing.duplicate_of_id is not None:
                 msg = (
                     f"Berkas ini sama dengan Draft #{doc_id} yang dinonaktifkan karena terdeteksi duplikat identitas "
