@@ -670,7 +670,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
 
   | Unggah sebagai | Dokumen yang sudah ada | Tindakan | `message` (ringkas) |
   |---|---|---|---|
-  | `draft_kajian` | draf aktif | tidak ada (perilaku lama) | `Dokumen duplikat: hash SHA-256 dan ukuran … sama dengan dokumen ID N (…).` |
+  | `draft_kajian` | draf aktif | tidak ada (perilaku lama) | `Berkas ini sama persis dengan Draft #N (judul) yang sudah ada. Buka draft tersebut untuk melihat hasil analisanya.` |
   | `draft_kajian` | draf **nonaktif**, `duplicate_of_id` kosong | **diaktifkan kembali otomatis** (hanya `job_type=unggah_manual`) | `Berkas ini sama dengan Draft #N yang sebelumnya dinonaktifkan. Draft tersebut diaktifkan kembali; buka hasilnya untuk melanjutkan.` |
   | `draft_kajian` | draf nonaktif karena duplikat identitas (`duplicate_of_id` terisi) | tidak diaktifkan | `… dinonaktifkan karena terdeteksi duplikat identitas dari dokumen #M. Draft tersebut tidak diaktifkan otomatis; …` |
   | `draft_kajian` | dokumen KB (`corpus_eksisting`) | ditolak | `Berkas ini sudah ada di Knowledge Base sebagai dokumen #N (judul). Untuk menganalisanya, buka dokumen tersebut dari Knowledge Base.` (bila nonaktif: `… yang dinonaktifkan (alasan: …). Aktifkan kembali dari Knowledge Base bila diperlukan, …`) |
@@ -1853,6 +1853,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 }
 ```
 <!-- /AUTO:dashboard_summary_response -->
+- **`kb.by_year`** (hanya `corpus_eksisting` aktif; tahun = `regulation_year`, bila kosong tahun dari `release_date`): maksimal 15 tahun terbaru yang terisi, urut tahun menurun, lalu **satu** item `{"year": null, "label": "Belum diketahui", "count": n}` di **akhir** bila ada dokumen tanpa tahun (item ini di luar batas 15). Bila tidak ada dokumen tanpa tahun, item `year: null` tidak dikirim. Selisih `corpus_documents` − jumlah `count` di `by_year` = dokumen bertahun lebih lama dari tahun terakhir yang ditampilkan.
 
 ### 10.2 Statistik Corong (`/api/v1/dashboard/corong`)
 - **Method & Path:** `GET /api/v1/dashboard/corong`

@@ -4,7 +4,7 @@ Temuan UAT Fase 3-4 No 1 (terkait Fase 1-2 No 9): unggah ulang draf yang pernah 
 
 Aturan duplikat berkas (hash + ukuran sama; constraint uq_documents_hash_size global) per peran/status:
 1. draf -> draf NONAKTIF (unggah manual)     : draf lama diaktifkan kembali otomatis, hasil duplicate ke draf itu.
-2. draf -> draf aktif                          : perilaku lama (pesan lama).
+2. draf -> draf aktif                          : duplikat, pesan awam (Draft #id).
 3. draf -> draf nonaktif duplikat identitas    : tidak diaktifkan, pesan jelas.
 4. lintas peran (draf <-> KB)                  : ditolak, pesan menyebut peran + duplikat_peran.
 5. KB -> KB nonaktif                           : tidak diaktifkan, pesan menyebut alasan.
@@ -188,8 +188,8 @@ def test_draf_aktif_diunggah_ulang_perilaku_lama(client: TestClient, db_session:
     assert d["duplicate_of_document_id"] == draf_id
     assert d["document_id"] == draf_id
     assert d["message"] == (
-        f"Dokumen duplikat: hash SHA-256 dan ukuran {len(pdf)} byte "
-        f"sama dengan dokumen ID {draf_id} (Agustus_03_in)."
+        f"Berkas ini sama persis dengan Draft #{draf_id} (Agustus_03_in) yang sudah ada. "
+        "Buka draft tersebut untuk melihat hasil analisanya."
     )
     assert d["duplikat_peran"] == "draft_kajian"
     assert d["duplikat_aktif"] is True
@@ -392,5 +392,5 @@ def test_race_condition_lintas_peran_dan_perilaku_lama(client: TestClient, db_se
     _simulasi_race(monkeypatch)
     d2 = _unggah(client, pdf_draf, "draft_kajian")["details"][0]
     assert d2["duplicate_of_document_id"] == draf_id
-    assert d2["message"].startswith("Dokumen duplikat (race condition): hash SHA-256")
+    assert d2["message"].startswith(f"Berkas ini sama persis dengan Draft #{draf_id}")
     assert d2["diaktifkan_kembali"] is False

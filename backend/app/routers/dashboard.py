@@ -103,22 +103,23 @@ def get_dashboard_summary(
         else:
             by_regulation_type.append({"regulation_type": None, "label": "Belum diketahui", "count": cnt})
 
-    # 6. By Year (Hanya corpus eksisting aktif, max 15, urutan tahun terbaru)
+    # 6. By Year (Hanya corpus eksisting aktif): maks 15 tahun terbaru yang terisi, urut menurun,
+    # lalu satu item "Belum diketahui" (year: null) di akhir bila ada, di luar batas 15.
+    # Satu query (batas jumlah query dashboard): grup NULL diurutkan paling depan agar tidak
+    # terpotong limit, disusul 15 tahun terbaru; item NULL dipindah ke akhir di Python.
     eff_year_expr = func.coalesce(Document.regulation_year, func.extract("year", Document.release_date))
     year_query = (
         db.query(eff_year_expr.label("year"), func.count(Document.id).label("count"))
         .filter(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True)  # noqa: E712
         .group_by(eff_year_expr)
-        .order_by(desc(eff_year_expr).nulls_last())
-        .limit(15)
+        .order_by(desc(eff_year_expr).nulls_first())
+        .limit(16)
         .all()
     )
-    by_year = []
-    for y, cnt in year_query:
-        if y is not None:
-            by_year.append({"year": int(y), "label": str(int(y)), "count": cnt})
-        else:
-            by_year.append({"year": None, "label": "Belum diketahui", "count": cnt})
+    by_year = [{"year": int(y), "label": str(int(y)), "count": cnt} for y, cnt in year_query if y is not None][:15]
+    tanpa_tahun_cnt = next((cnt for y, cnt in year_query if y is None), 0)
+    if tanpa_tahun_cnt > 0:
+        by_year.append({"year": None, "label": "Belum diketahui", "count": tanpa_tahun_cnt})
 
     # 7. Ingest metrics: open failures, needs review, active scans
     open_failures_cnt = (

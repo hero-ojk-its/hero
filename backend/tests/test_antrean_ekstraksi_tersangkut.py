@@ -122,7 +122,7 @@ def test_01_stuck_diterima_marked_failed_on_claim(
     assert fail.is_retryable is True
     assert fail.follow_up_status == StatusTindakLanjut.belum_ditangani
     assert str(settings.extraction_max_attempts) in fail.message
-    assert "Coba Lagi" in fail.message
+    assert "Proses Ulang" in fail.message
 
     # Verifikasi audit log
     audit = (
