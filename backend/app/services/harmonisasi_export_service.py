@@ -63,6 +63,80 @@ def potong_teks_di_batas_kata(teks: Optional[str], batas: int = 300) -> str:
     return potongan.rstrip(".,;:- ") + "…"
 
 
+# Akhir kalimat/butir: ".", ";", atau ":" yang diikuti spasi (angka "Rp1.000" dan "POJK.04" tidak terhitung).
+# Khusus ".": penomoran butir "a. ", "1. ", "12. " (satu huruf / satu-dua angka sesudah spasi) bukan akhir
+# kalimat. ";" dan ":" selalu akhir butir ("… pada huruf a; dan", "… angka 1;").
+_AKHIR_KALIMAT = re.compile(r"(?:(?<!\s\w)(?<!^\w)(?<!\s\d\d)\.|[;:])(?=\s)")
+# Calon awal butir bernomor berikutnya, mis. " (2) ", " 3. ", " b. ", " 1) ": teks sebelum spasi itu adalah
+# akhir butir. Rujukan di tengah kalimat ("pada ayat (1)", "huruf a.") disaring oleh _awal_butir_sah.
+_AWAL_BUTIR = re.compile(r"\s(?=(?:\(\d{1,3}[a-z]?\)|\d{1,3}[.)]|[a-z][.)])\s)")
+# Kata sebelum nomor yang menandakan rujukan/sambungan kalimat, bukan butir baru.
+_KATA_SEBELUM_RUJUKAN = {
+    "ayat", "huruf", "angka", "pasal", "butir", "dan", "atau", "serta", "dengan", "pada", "dalam",
+}
+
+
+def _awal_butir_sah(teks: str, posisi_spasi: int) -> bool:
+    """
+    False bila nomor sesudah `posisi_spasi` adalah rujukan di tengah kalimat: karakter sebelumnya ","
+    atau kata sebelumnya (tanpa peduli huruf besar) termasuk _KATA_SEBELUM_RUJUKAN.
+    """
+    sebelum = teks[:posisi_spasi].rstrip()
+    if not sebelum or sebelum.endswith(","):
+        return False
+    kata = sebelum.rsplit(None, 1)[-1]
+    return kata.lower() not in _KATA_SEBELUM_RUJUKAN
+
+
+def potong_teks_di_batas_kalimat(teks: Optional[str], batas: int = 600) -> str:
+    """
+    Memotong teks maksimal `batas` karakter pada akhir kalimat/butir terakhir (temuan UAT Fase 3-4 No 5).
+    - Teks <= batas dikembalikan utuh (tanpa "…").
+    - Selain itu dipotong pada ". ", ";", ":" (diikuti spasi) atau tepat sebelum butir bernomor berikutnya
+      ("(2)", "3.", "b.") yang terakhir sebelum `batas`; tanda baca akhir dipertahankan, lalu diberi " …".
+      Nomor yang didahului "," atau kata rujukan/sambung (ayat, huruf, angka, pasal, butir, dan, atau, serta,
+      dengan, pada, dalam) bukan awal butir, mis. "sebagaimana dimaksud pada ayat (1)".
+    - Bila tidak ada batas kalimat sama sekali sebelum `batas`, jatuh ke potong_teks_di_batas_kata.
+    """
+    if not teks:
+        return ""
+    teks = teks.strip()
+    if len(teks) <= batas:
+        return teks
+    # Satu karakter sesudah batas ikut diperiksa agar tanda baca tepat di posisi batas-1 dikenali.
+    jendela = teks[: batas + 1]
+    posisi = -1
+    for m in _AKHIR_KALIMAT.finditer(jendela):
+        if m.end() <= batas:
+            posisi = max(posisi, m.end())
+    for m in _AWAL_BUTIR.finditer(jendela):
+        if m.start() <= batas and _awal_butir_sah(jendela, m.start()):
+            posisi = max(posisi, m.start())
+    if posisi > 0:
+        return teks[:posisi].rstrip(" ,") + " …"
+    return potong_teks_di_batas_kata(teks, batas)
+
+
+_AWALAN_PASAL = re.compile(r"^pasal\s+", re.IGNORECASE)
+_NOMOR_PASAL = re.compile(r"^\d+[A-Za-z]{0,2}(?=$|[\s,.;:(])")
+
+
+def format_rujukan_pasal(pasal: Optional[str]) -> str:
+    """
+    Menulis rujukan pasal dengan kata "Pasal" (temuan UAT Fase 3-4 No 6):
+    "1" -> "Pasal 1", "12A" -> "Pasal 12A", "pasal 1 ayat (2)" -> "Pasal 1 ayat (2)", "Pasal 1" tetap.
+    Nilai lain (mis. "Lampiran I", "Penjelasan Pasal 3") dikembalikan apa adanya (spasi dirapatkan).
+    """
+    if not pasal:
+        return ""
+    teks = re.sub(r"\s+", " ", str(pasal)).strip()
+    if _AWALAN_PASAL.match(teks):
+        return "Pasal " + _AWALAN_PASAL.sub("", teks)
+    if _NOMOR_PASAL.match(teks):
+        return f"Pasal {teks}"
+    return teks
+
+
 def parse_pasal_sort_key(pasal_str: Optional[str]) -> Tuple[int, str]:
     """Sort key alami untuk penomoran pasal: Pasal 1, Pasal 2, ..., Pasal 10."""
     if not pasal_str:
@@ -76,6 +150,7 @@ def _format_nama_pembanding(
     pembanding_obj: Optional[Dict[str, Any]],
     pasal_fallback: Optional[str] = None,
     allowed_ids: Optional[Set[int]] = None,
+    awali_pasal: bool = False,
 ) -> Optional[str]:
     """
     Menyusun nama peraturan pembanding:
@@ -85,6 +160,8 @@ def _format_nama_pembanding(
     - hanya nomor: 'peraturan Nomor <nomor>, <pasal>'
     - tidak ada keduanya: 'peraturan pembanding' (+ ', <pasal>' bila ada)
     Jangan menampilkan pembanding.key (pengenal internal). Judul dipotong maks 200 karakter.
+    `awali_pasal=True` (Catatan Dinas): <pasal> ditulis lewat format_rujukan_pasal ("1" -> "Pasal 1").
+    Bawaan False agar kolom pembanding ekspor XLSX harmonisasi tidak berubah.
     """
     if pembanding_obj and isinstance(pembanding_obj, dict):
         p_doc_id = pembanding_obj.get("document_id")
@@ -101,6 +178,8 @@ def _format_nama_pembanding(
 
         pasal_raw = pembanding_obj.get("pasal") or pasal_fallback
         pasal = str(pasal_raw).strip() if pasal_raw and str(pasal_raw).strip() else None
+        if pasal and awali_pasal:
+            pasal = format_rujukan_pasal(pasal)
 
         if judul and nomor:
             base = f"{judul} (Nomor {nomor})"
@@ -116,7 +195,8 @@ def _format_nama_pembanding(
         return base
 
     if pasal_fallback and str(pasal_fallback).strip():
-        return f"peraturan pembanding, {str(pasal_fallback).strip()}"
+        pasal = str(pasal_fallback).strip()
+        return f"peraturan pembanding, {format_rujukan_pasal(pasal) if awali_pasal else pasal}"
 
     return None
 
