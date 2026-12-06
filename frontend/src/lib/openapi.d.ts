@@ -3322,6 +3322,21 @@ export interface components {
             } | null;
             /** @description Peringatan isi untuk berkas yang diterima (status tetap success); null = tidak ada */
             peringatan?: components["schemas"]["PeringatanIsiResponse"] | null;
+            /**
+             * Duplikat Peran
+             * @description Khusus status duplicate: peran dokumen yang sudah ada (draft_kajian | corpus_eksisting); null untuk status lain
+             */
+            duplikat_peran?: string | null;
+            /**
+             * Duplikat Aktif
+             * @description Khusus status duplicate: apakah dokumen yang sudah ada aktif (sesudah aktivasi otomatis bila terjadi)
+             */
+            duplikat_aktif?: boolean | null;
+            /**
+             * Diaktifkan Kembali
+             * @description Khusus status duplicate: true bila draf nonaktif diaktifkan kembali otomatis oleh unggahan ini
+             */
+            diaktifkan_kembali?: boolean | null;
         };
         /** IngestStatusResponse */
         IngestStatusResponse: {
