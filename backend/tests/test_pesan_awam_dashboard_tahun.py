@@ -71,7 +71,7 @@ def test_pesan_percobaan_ekstraksi_habis_proses_ulang(client: TestClient, db_ses
     assert fail.reason_code == "percobaan_ekstraksi_habis"
     assert "Proses Ulang" in fail.message
     assert "Coba Lagi" not in fail.message
-    assert "Riwayat Ingest" in fail.message
+    assert "Riwayat & Kegagalan" in fail.message
 
 
 # ---------------------------------------------------------------------------

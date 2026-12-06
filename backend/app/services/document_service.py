@@ -189,7 +189,7 @@ def tandai_ekstraksi_kehabisan_percobaan(
 
             msg = (
                 f"Ekstraksi dihentikan setelah {doc.extraction_attempts} kali percobaan tanpa hasil. "
-                "Gunakan Proses Ulang di Riwayat Ingest untuk mengulang."
+                "Gunakan Proses Ulang di menu Ingest Dokumen, tab Riwayat & Kegagalan, untuk mengulang."
             )
 
             failure = IngestFailure(
