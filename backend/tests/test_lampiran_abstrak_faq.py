@@ -245,8 +245,8 @@ def test_l07_non_regulasi_dan_tanpa_doc_kind_perilaku_lama(db_session: Session, 
 # B. Skrip pemulihan data lama
 # ---------------------------------------------------------------------------
 def _doc(db: Session, judul: str, *, hash_: str, aktif: bool = False, dup_of: int = None, key: str = None,
-         hal: int = 2, url: str = None, ukuran: int = 1000) -> Document:
-    d = Document(title=judul, original_filename=f"{judul}.pdf", file_path_pdf=f"kb/rekaan/{hash_}.pdf",
+         hal: int = 2, url: str = None, ukuran: int = 1000, nama_berkas: str = None) -> Document:
+    d = Document(title=judul, original_filename=nama_berkas or f"{judul}.pdf", file_path_pdf=f"kb/rekaan/{hash_}.pdf",
                  file_hash=hash_.ljust(64, "0"), file_size_bytes=ukuran, page_count=hal, source_url=url,
                  access_classification=KlasifikasiAkses.publik, document_role=PeranDokumen.corpus_eksisting,
                  processing_status=StatusPemrosesan.terindeks, status_keberlakuan=StatusKeberlakuan.berlaku,
@@ -279,10 +279,12 @@ def data_staging(db_session: Session):
 
     k = "POJK|20|2025"
     w1 = _doc(db_session, "POJK 20 2025 utama", hash_="a1", aktif=True, key=k, hal=91)
-    abs1 = _doc(db_session, "POJK 20 2025 abstrak", hash_="a2", dup_of=w1.id, key=k)
-    faq1 = _doc(db_session, "POJK 20 2025 faq", hash_="a3", dup_of=w1.id, key=k, hal=4)
-    lamp1 = _doc(db_session, "Lampiran I POJK 20 2025", hash_="a4", dup_of=w1.id, key=k, hal=3,
-                 url="https://ojk.go.id/rekaan/lampiran-i-pojk-20-2025.pdf")
+    # Seperti staging: abstrak/FAQ/lampiran yang terlanjur nonaktif berjudul sama dengan dokumen utama (judul dari
+    # metadata); nama berkas asli dipertahankan (label "Lampiran I" dibaca dari nama berkas).
+    abs1 = _doc(db_session, w1.title, hash_="a2", dup_of=w1.id, key=k, nama_berkas="POJK 20 2025 abstrak.pdf")
+    faq1 = _doc(db_session, w1.title, hash_="a3", dup_of=w1.id, key=k, hal=4, nama_berkas="POJK 20 2025 faq.pdf")
+    lamp1 = _doc(db_session, w1.title, hash_="a4", dup_of=w1.id, key=k, hal=3,
+                 url="https://ojk.go.id/rekaan/lampiran-i-pojk-20-2025.pdf", nama_berkas="Lampiran I POJK 20 2025.pdf")
     asing = _doc(db_session, "POJK 20 2025 tanpa kandidat", hash_="a5", dup_of=w1.id, key=k)
     kand("pojk-20-2025.pdf", "utama", document_id=w1.id)
     kand("abstrak-pojk-20-2025.pdf", "abstrak", document_id=abs1.id)
@@ -418,6 +420,84 @@ def test_l11_csv_sama_dengan_daftar_layar(db_session: Session, data_staging, tmp
     assert {b["kelompok"] for b in baris} == {str(ids["w1"])} and baris[0]["kunci_identitas"] == "POJK|20|2025"
     assert baris[1]["hash"] == "a2000000" and baris[1]["doc_kind"] == "abstrak" and baris[1]["halaman"] == "2"
     assert len(baris[5]["judul"]) == 80 and baris[5]["keterangan"] == "salinan identik pemenang (hash sama)"
+
+
+# ---------------------------------------------------------------------------
+# C. Pengaman kemiripan judul (v2)
+# ---------------------------------------------------------------------------
+JUDUL_W = "POJK 20 Tahun 2025 tentang Penyelenggaraan Layanan Rekaan"
+JUDUL_LAIN = "Abstrak SEOJK 5 2019 tentang Hal Lain Rekaan"
+
+
+def test_l13_kemiripan_judul():
+    assert skrip.kemiripan_judul(JUDUL_W, JUDUL_W) == 1.0
+    assert skrip.kemiripan_judul(JUDUL_W, "POJK 20 Tahun 2025 tentang") == 1.0  # terpotong, awalan sama >= 15 huruf
+    assert skrip.kemiripan_judul("POJK 20/2025: Tentang Layanan, Rekaan!", "pojk 20 2025 tentang layanan rekaan") == 1.0
+    assert skrip.kemiripan_judul(JUDUL_W, JUDUL_LAIN) < skrip.AMBANG_JUDUL == 0.85
+    for a, b in (("", JUDUL_W), (None, JUDUL_W), (JUDUL_W, None), (None, None), ("", "")):
+        assert skrip.kemiripan_judul(a, b) == 0.0, (a, b)
+
+
+@pytest.fixture
+def data_judul(db_session: Session):
+    """Kelompok jelas (pemenang utama) dengan dua abstrak nonaktif: satu berjudul sama, satu berjudul regulasi lain."""
+    src = ScrapingSource(name="Sumber Rekaan Judul", url="https://ojk.go.id/rekaan-judul", source_type=JenisSumber.situs_web)
+    db_session.add(src)
+    db_session.flush()
+    sesi = ScanSession(source_id=src.id, start_url=src.url, crawl_depth=1, mode="test", status=StatusPindai.selesai)
+    db_session.add(sesi)
+    db_session.flush()
+    k = "POJK|20|2025"
+    w = _doc(db_session, JUDUL_W, hash_="d1", aktif=True, key=k, hal=50)
+    sama = _doc(db_session, JUDUL_W, hash_="d2", dup_of=w.id, key=k, nama_berkas="abstrak-pojk-20-2025.pdf")
+    lain = _doc(db_session, JUDUL_LAIN, hash_="d3", dup_of=w.id, key=k)
+    for fn, kind, d in (("pojk-20-2025-judul.pdf", "utama", w), ("abstrak-pojk-20-2025-judul.pdf", "abstrak", sama),
+                        ("abstrak-seojk-5-2019-judul.pdf", "abstrak", lain)):
+        url = f"https://ojk.go.id/rekaan-judul/{fn}"
+        db_session.add(ScanCandidate(scan_id=sesi.id, url=url, url_hash=hashlib.sha256(url.encode()).hexdigest(),
+                                     filename=fn, doc_kind=kind, document_id=d.id, match_status=StatusKandidat.baru))
+    db_session.commit()
+    return {"w": w.id, "sama": sama.id, "lain": lain.id}
+
+
+def test_l14_judul_berbeda_jadi_manual(db_session: Session, data_judul):
+    ids = data_judul
+    r = skrip.susun_rencana(db_session, ids["w"])
+    assert len(r) == 1 and r[0].ambigu is None
+    hasil = {a.doc.id: a for a in r[0].sasaran}
+    assert (hasil[ids["sama"]].tindakan, hasil[ids["sama"]].alasan) == ("PULIHKAN", f"lampiran dari #{ids['w']}")
+    assert hasil[ids["lain"]].tindakan == "MANUAL"
+    assert hasil[ids["lain"]].alasan.startswith("judul berbeda dari pemenang (kemiripan ")
+    assert hasil[ids["lain"]].alasan.endswith("); periksa metadata nomor/jenis")
+
+
+def test_l15_terapkan_hanya_judul_mirip(db_session: Session, data_judul, capsys):
+    ids = data_judul
+    sebelum = _potret(db_session)
+    assert skrip.main(["--kelompok", str(ids["w"]), "--terapkan"]) == 0
+    assert "dipulihkan=1, perlu_keputusan_manual=1" in capsys.readouterr().out
+    sesudah = _potret(db_session)
+    assert sesudah[ids["sama"]] == (True, True, "Abstrak", None, "POJK|20|2025", ids["w"], None)
+    assert sesudah[ids["lain"]] == sebelum[ids["lain"]] and sesudah[ids["lain"]][0] is False
+    assert sesudah[ids["w"]] == sebelum[ids["w"]]
+    jejak = db_session.query(AuditLog).filter(AuditLog.action == ACTIVATE_DOCUMENT).all()
+    assert [j.target_resource for j in jejak] == [f"document:{ids['sama']}"]
+    assert db_session.query(AuditLog).filter(AuditLog.target_resource == f"document:{ids['lain']}").count() == 0
+
+
+def test_l16_csv_memuat_keterangan_manual_judul(db_session: Session, data_judul, tmp_path, capsys):
+    import csv as _csv
+
+    ids = data_judul
+    berkas = tmp_path / "rencana-judul.csv"
+    assert skrip.main(["--kelompok", str(ids["w"]), "--csv", str(berkas)]) == 0
+    keluaran = capsys.readouterr().out
+    with open(berkas, encoding="utf-8-sig", newline="") as f:
+        baris = {b["id"]: b for b in _csv.DictReader(f)}
+    b = baris[str(ids["lain"])]
+    assert b["rencana"] == "MANUAL" and b["keterangan"].startswith("judul berbeda dari pemenang (kemiripan ")
+    assert f"  ({b['keterangan']})" in keluaran  # teks sama persis dengan daftar di layar
+    assert baris[str(ids["sama"])]["rencana"] == "PULIHKAN sebagai Abstrak"
 
 
 # Modul app.* yang SUDAH ADA di main 791b76b (sebelum PR ini) — skrip harus bisa disalin ke container lama.

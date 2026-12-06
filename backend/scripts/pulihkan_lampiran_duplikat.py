@@ -33,6 +33,8 @@ Pemakaian (DB dari DATABASE_URL / .env seperti aplikasi):
 """
 import argparse
 import csv
+import difflib
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -62,6 +64,9 @@ from app.services.audit_service import ACTIVATE_DOCUMENT, record_audit  # noqa: 
 ALASAN = "pemulihan lampiran yang terlanjur dinonaktifkan sebagai duplikat"
 # Salinan LABEL_LAMPIRAN_DOC_KIND (app/services/ingest_service.py, PR ini) agar skrip jalan di main lama.
 LABEL_DOC_KIND = {"abstrak": "Abstrak", "faq": "FAQ", "lampiran": "Lampiran"}
+# Pengaman tambahan (dry-run staging 5 Des): abstrak/FAQ yang judulnya jauh berbeda dari pemenang kemungkinan
+# besar milik regulasi lain yang nomornya salah terbaca, jadi tidak dipulihkan otomatis (MANUAL).
+AMBANG_JUDUL = 0.85
 PULIHKAN = "PULIHKAN"
 MANUAL = "MANUAL"
 BIARKAN = "BIARKAN"
@@ -103,6 +108,21 @@ def cari_doc_kind(db: Session, doc: Document) -> Tuple[Optional[str], Optional[s
         if cand is not None:
             return (cand.doc_kind or "utama"), "source_url"
     return None, None
+
+
+def _norm_judul(teks: Optional[str]) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", (teks or "").lower())).strip()[:80]
+
+
+def kemiripan_judul(a: Optional[str], b: Optional[str]) -> float:
+    """1.0 bila judul sama (awalan sama >= 15 huruf); selain itu rasio difflib atas 80 huruf pertama."""
+    x, y = _norm_judul(a), _norm_judul(b)
+    if not x or not y:
+        return 0.0
+    n = min(len(x), len(y))
+    if n >= 15 and x[:n] == y[:n]:
+        return 1.0
+    return difflib.SequenceMatcher(None, x, y).ratio()
 
 
 def label_lampiran(a: Anggota) -> str:
@@ -152,7 +172,12 @@ def susun_rencana(db: Session, kelompok: Optional[int] = None) -> List[Kelompok]
             elif a.doc_kind is None:
                 a.tindakan, a.alasan = MANUAL, "doc_kind tidak ditemukan di scan_candidates"
             elif a.doc_kind in LABEL_DOC_KIND:
-                a.tindakan, a.alasan = PULIHKAN, f"lampiran dari #{pemenang.id}"
+                mirip = kemiripan_judul(pemenang.title, a.doc.title)
+                if mirip >= AMBANG_JUDUL:
+                    a.tindakan, a.alasan = PULIHKAN, f"lampiran dari #{pemenang.id}"
+                else:
+                    a.tindakan, a.alasan = MANUAL, (f"judul berbeda dari pemenang (kemiripan {mirip:.2f}); "
+                                                    "periksa metadata nomor/jenis")
             else:
                 a.tindakan, a.alasan = MANUAL, f"doc_kind={a.doc_kind} (bukan abstrak/faq/lampiran)"
         hasil.append(k)
