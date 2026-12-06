@@ -74,6 +74,7 @@ from app.services.version_service import get_versioning_details, recompute_statu
 from app.services.attachment_service import link_attachment, link_pending_children
 from app.services.search_service import SearchService, SearchParams, SearchMode, SearchSort
 from app.services.document_service import deactivate_document  # noqa: F401 — re-ekspor untuk compat skrip lama
+from app.services.document_service import activate_document
 from app.crawlers.url_utils import extract_regulation_year
 
 logger = logging.getLogger("hero")
@@ -1511,7 +1512,6 @@ def update_document_active(
         )
 
     # Perubahan status
-    before_state = {"is_active": current_active}
     clean_reason = payload.reason.strip() if payload.reason else None
 
     actor_user_id = getattr(current_user, "id", None) if current_user else None
@@ -1529,27 +1529,16 @@ def update_document_active(
         )
         msg = f"Dokumen #{doc.id} ('{doc.regulation_number or doc.title}') berhasil dinonaktifkan."
     else:
-        # Mengaktifkan kembali
-        doc.is_active = True
-        doc.deactivated_at = None
-        doc.deactivated_reason = None
-        doc.deactivated_by = None
-        action = ACTIVATE_DOCUMENT
-        msg = f"Dokumen #{doc.id} ('{doc.regulation_number or doc.title}') berhasil diaktifkan kembali."
-
-        record_audit(
+        # Mengaktifkan kembali via helper (dipakai juga oleh aktivasi otomatis draf saat unggah ulang)
+        activate_document(
             db,
-            action=action,
+            doc,
+            reason=clean_reason,
             user_id=actor_user_id,
-            target_resource=f"document:{doc.id}",
-            detail={
-                "reason": clean_reason,
-                "before": before_state,
-                "after": {"is_active": True},
-            },
             ip_address=client_ip,
             commit=False,
         )
+        msg = f"Dokumen #{doc.id} ('{doc.regulation_number or doc.title}') berhasil diaktifkan kembali."
 
     db.commit()
     db.refresh(doc)
