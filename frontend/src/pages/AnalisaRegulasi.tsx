@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams, useLocation } from 'react-router-dom';
+import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import {
   UploadCloud,
   FileText,
@@ -155,6 +155,12 @@ export default function AnalisaRegulasi() {
     filename?: string | null;
     regulationNumber?: string | null;
     fileSizeBytes?: number | null;
+    /** Pesan backend (KONTRAK §6.1) yang menjelaskan tindakan atas duplikat */
+    pesan?: string | null;
+    /** 'draft_kajian' | 'corpus_eksisting'; null bila backend belum mengirim (perilaku lama) */
+    peran?: string | null;
+    aktif?: boolean | null;
+    diaktifkanKembali?: boolean;
   }
   const [duplikat, setDuplikat] = useState<DuplikatInfo | null>(null);
 
@@ -754,6 +760,10 @@ export default function AnalisaRegulasi() {
           filename: result.filename,
           regulationNumber: result.duplicateRegulationNumber ?? null,
           fileSizeBytes: result.fileSizeBytes ?? null,
+          pesan: result.duplicateMessage ?? null,
+          peran: result.duplicatePeran ?? null,
+          aktif: result.duplicateAktif ?? null,
+          diaktifkanKembali: result.diaktifkanKembali === true,
         });
         setTimeout(() => {
           duplicateAlertRef.current?.scrollIntoView({
@@ -997,7 +1007,15 @@ export default function AnalisaRegulasi() {
       )}
 
       {/* 2b. Hasil unggah duplikat byte-identik (Inline alert dengan role="alert" dan auto-scroll) */}
-      {duplikat && (
+      {duplikat && (() => {
+        // Saran Rafli (PR #286, temuan UAT Fase 3-4 No 1): duplikat dokumen KB dibuka dari KB,
+        // draf nonaktif tidak diberi tombol buka hasil (akan berujung "Dokumen tidak aktif")
+        const duplikatDiKb = duplikat.peran === 'corpus_eksisting';
+        // Pesan backend dipakai hanya bila ada tindakan khusus; duplikat draf aktif biasa memakai teks lama
+        // yang lebih awam (pesan backend untuk kasus itu menyebut hash/ukuran byte)
+        const pakaiPesanBackend =
+          Boolean(duplikat.pesan) && (duplikatDiKb || duplikat.diaktifkanKembali || duplikat.aktif === false);
+        return (
         <div
           ref={duplicateAlertRef}
           role="alert"
@@ -1009,13 +1027,22 @@ export default function AnalisaRegulasi() {
             </div>
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-amber-950">Dokumen Terdeteksi Duplikat</h3>
+                <h3 className="text-sm font-bold text-amber-950">
+                  {duplikatDiKb ? 'Berkas Sudah Ada di Knowledge Base' : 'Dokumen Terdeteksi Duplikat'}
+                </h3>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200/80 text-amber-900">
                   Sudah Terdaftar
                 </span>
+                {duplikat.diaktifkanKembali && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    Draft diaktifkan kembali
+                  </span>
+                )}
               </div>
               <p className="text-xs text-amber-900 leading-relaxed">
-                Sistem mendeteksi berkas ini memiliki hash identik secara digital dengan dokumen draf regulasi yang sudah pernah diunggah sebelumnya. Berkas tidak diunggah ulang untuk mencegah redundansi pangkalan data.
+                {pakaiPesanBackend
+                  ? duplikat.pesan
+                  : 'Sistem mendeteksi berkas ini memiliki hash identik secara digital dengan dokumen draf regulasi yang sudah pernah diunggah sebelumnya. Berkas tidak diunggah ulang untuk mencegah redundansi pangkalan data.'}
               </p>
             </div>
           </div>
@@ -1032,7 +1059,10 @@ export default function AnalisaRegulasi() {
               <div>
                 <span className="text-[11px] text-gray-500 block">Dokumen Pembanding di Sistem:</span>
                 <span className="font-semibold text-red-700 block font-mono">
-                  Draft #{duplikat.documentId}
+                  {duplikatDiKb ? 'Dokumen KB' : 'Draft'} #{duplikat.documentId}
+                  {duplikat.aktif === false && (
+                    <span className="ml-1.5 font-sans text-[10px] font-semibold text-gray-500">(nonaktif)</span>
+                  )}
                 </span>
               </div>
             </div>
@@ -1055,14 +1085,24 @@ export default function AnalisaRegulasi() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => handleOpenWorkspace(duplikat.documentId)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition"
-            >
-              <span>Buka Hasil Draf Sebelumnya</span>
-              <ArrowRight size={14} />
-            </button>
+            {duplikatDiKb ? (
+              <Link
+                to={`/knowledge/detail/${duplikat.documentId}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition"
+              >
+                <span>Lihat di Knowledge Base</span>
+                <ArrowRight size={14} />
+              </Link>
+            ) : duplikat.aktif !== false ? (
+              <button
+                type="button"
+                onClick={() => handleOpenWorkspace(duplikat.documentId)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition"
+              >
+                <span>Buka Hasil Draf Sebelumnya</span>
+                <ArrowRight size={14} />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={handleUnggahBerkasLain}
@@ -1073,7 +1113,8 @@ export default function AnalisaRegulasi() {
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* 3. MODUL PROGRES & POLLING UNGGAH DRAF (Aktif saat proses upload & ekstraksi berlangsung) */}
       {(isUploading || isPollingActive || pollingTimeoutOccurred || pollingError) && (

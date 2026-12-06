@@ -496,6 +496,14 @@ export interface UploadDraftResult {
   duplicateRegulationNumber?: string | null;
   /** Ukuran berkas dalam byte bila tersedia dari backend */
   fileSizeBytes?: number | null;
+  /** Pesan backend untuk hasil duplikat (menjelaskan tindakan yang diambil) */
+  duplicateMessage?: string | null;
+  /** Peran dokumen yang sudah ada: 'draft_kajian' | 'corpus_eksisting'; null = backend lama */
+  duplicatePeran?: string | null;
+  /** Status aktif dokumen yang sudah ada sesudah unggahan ini; null = backend lama */
+  duplicateAktif?: boolean | null;
+  /** true bila unggahan ini mengaktifkan kembali draf yang sebelumnya nonaktif */
+  diaktifkanKembali?: boolean | null;
   failureId?: number | null;
   /** Peringatan isi untuk berkas yang tetap diterima (mis. teks_tidak_terbaca); null = tidak ada */
   peringatan?: { kode: string; pesan: string } | null;
@@ -649,6 +657,12 @@ export async function uploadDraftPdf(
       ? detail.regulation_number.trim()
       : null,
     fileSizeBytes: typeof detail.file_size_bytes === 'number' ? detail.file_size_bytes : null,
+    duplicateMessage: detail.status === 'duplicate' && typeof detail.message === 'string' && detail.message.trim() !== ''
+      ? detail.message.trim()
+      : null,
+    duplicatePeran: detail.duplikat_peran ?? null,
+    duplicateAktif: typeof detail.duplikat_aktif === 'boolean' ? detail.duplikat_aktif : null,
+    diaktifkanKembali: detail.diaktifkan_kembali === true,
     failureId: detail.failure_id ?? null,
     peringatan: detail.peringatan ?? null,
     jobId: uploadRes.job_id,
