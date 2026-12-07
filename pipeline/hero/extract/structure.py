@@ -14,8 +14,13 @@ ROMAN = r"[IVXLCDM]+"
 
 RE_BAB = re.compile(rf"^\s*(?:BAB|CHAPTER)\s+({ROMAN})\b\s*(.*)$",
                     re.IGNORECASE)
-RE_BAGIAN = re.compile(r"^\s*BAGIAN\s+(\w+)\b\s*(.*)$", re.IGNORECASE)
-RE_PARAGRAF = re.compile(r"^\s*PARAGRAF\s+(\w+)\b\s*(.*)$", re.IGNORECASE)
+# Urutan bertingkat — "Kedua Belas", "Kedua Puluh Satu" — adalah SATU nomor. Dulu
+# hanya kata pertama yang diambil, sehingga "Belas" dikira judul dan judul aslinya
+# ("Perpajakan") bocor ke ekor pasal sebelumnya (temuan UAT Fase 3-4 No 10).
+_URUTAN = (r"\w+(?:\s+(?:BELAS|PULUH)(?:\s+(?:SATU|DUA|TIGA|EMPAT|LIMA|ENAM|TUJUH|DELAPAN"
+           r"|SEMBILAN))?)?")
+RE_BAGIAN = re.compile(rf"^\s*BAGIAN\s+({_URUTAN})\b\s*(.*)$", re.IGNORECASE)
+RE_PARAGRAF = re.compile(rf"^\s*PARAGRAF\s+({_URUTAN})\b\s*(.*)$", re.IGNORECASE)
 # "Pasal 12" / "Pasal 12A" / "Pasal 12 ayat (2)" — the heading form stands alone.
 # "Article N" is the heading used in the English translations.
 RE_PASAL = re.compile(r"^\s*(?:PASAL|ARTICLE)\s+(\d+[A-Za-z]?)\s*$",
@@ -115,6 +120,30 @@ def _is_heading_titlecase(line: str) -> bool:
     return all(w[0].isupper() for w in major if w[0].isalpha())
 
 
+def _buang_judul_di_ekor(buf: list[str]) -> None:
+    """Judul bagian yang tertinggal di ekor pasal, sebelum pasal berikutnya.
+
+    Pada matriks tanggapan, judul Bagian kerap tercetak tanpa kata "Bagian"
+    di kolom batang tubuh ("Penanganan Benturan Kepentingan"), sehingga ikut
+    menjadi kalimat terakhir pasal sebelumnya (temuan UAT Fase 3-4 No 10,
+    Pasal 34). Dibuang hanya bila: baris terakhir berbentuk judul (huruf
+    kapital/Title Case, tanpa tanda baca kalimat), minimal dua kata, dan baris
+    sebelumnya MENUTUP kalimat — jadi kalimat yang terpotong ganti baris tidak
+    ikut terbuang.
+    """
+    isi = [i for i, x in enumerate(buf) if x.strip()]
+    if len(isi) < 2:
+        return
+    akhir = buf[isi[-1]].strip()
+    sebelum = buf[isi[-2]].strip()
+    if len(akhir.split()) < 2 or akhir[-1] in ".,;:" or not sebelum or sebelum[-1] not in ".;":
+        return
+    if RE_PASAL_INLINE.match(akhir) or re.match(r"^\(?\d", akhir):
+        return
+    if _is_heading_like(akhir) or _is_heading_titlecase(akhir):
+        del buf[isi[-1]:]
+
+
 def _split_ayat(body: str) -> list[tuple[str, str]]:
     """Split a pasal into its ayat.
 
@@ -212,6 +241,7 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
     def close_current() -> None:
         nonlocal current, buf
         if current is not None:
+            _buang_judul_di_ekor(buf)
             body = "\n".join(buf).strip()
             current.text = body
             current.ayat = _split_ayat(body)

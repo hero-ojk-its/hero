@@ -235,6 +235,38 @@ def _samakan(teks: str) -> str:
     return _HEADER_NORM.sub(" ", teks.lower()).strip()
 
 
+# Kepala halaman yang kerap jatuh ke pita baris judul tabel yang sama.
+_KEPALA_HALAMAN = ("otoritas jasa keuangan", "republik indonesia", "draft peraturan",
+                   "rancangan peraturan")
+
+
+def _baris_judul(terbaca: list[str], judul_norm: set[str]) -> bool:
+    """Apakah satu pita baris tabel adalah baris judul yang dicetak ulang?
+
+    Dulu hanya bila SETIAP sel persis sama dengan judul kolom. Bila kepala
+    halaman ("OTORITAS JASA KEUANGAN"), pecahan logo ("RN") atau paraf ("Cc.")
+    jatuh ke pita yang sama, baris itu lolos dan masuk teks pasal sebagai
+    "RN OTORITAS JASA KEUANGAN Draft Peraturan Batang Tubuh Penjelasan …"
+    (temuan UAT Fase 3-4 No 10). Sekarang: buang frasa judul dan kepala
+    halaman; bila yang tersisa hanya serpihan pendek, itu baris judul.
+    """
+    if all(_samakan(t) in judul_norm for t in terbaca):
+        return True
+    teks = " " + _samakan(" ".join(terbaca)) + " "
+    frasa = sorted((j for j in judul_norm if j), key=len, reverse=True)
+    cocok = 0
+    for j in frasa:
+        if f" {j} " in teks:
+            teks = teks.replace(f" {j} ", " ")
+            cocok += 1
+    if cocok < 2:
+        return False
+    for k in _KEPALA_HALAMAN:
+        teks = teks.replace(f" {k} ", " ")
+    sisa = teks.split()
+    return len(sisa) <= 3 and all(len(w) <= 3 for w in sisa)
+
+
 def teks_matriks(page, rencana: RencanaKolom) -> str:
     """Teks halaman dengan kolom tanggapan/penjelasan dibuang dan nomor pasal
     serta ayat dari kolom label dikembalikan ke depan isinya."""
@@ -256,7 +288,7 @@ def teks_matriks(page, rencana: RencanaKolom) -> str:
         isi = [" ".join(s) for s in sel_teks]
         # Baris judul tabel tercetak ulang di setiap halaman; ia bukan isi.
         terbaca = [t for t in isi if t]
-        if terbaca and all(_samakan(t) in judul_norm for t in terbaca):
+        if terbaca and _baris_judul(terbaca, judul_norm):
             continue
 
         label: list[str] = []
