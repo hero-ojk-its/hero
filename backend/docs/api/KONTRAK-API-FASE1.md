@@ -1926,6 +1926,8 @@ Setiap entri yang memiliki `document_id` dapat dibuka berkas PDF aslinya melalui
 
 Manajemen struktur hierarkis folder kategori Knowledge Base (KB), relokasi otomatis berkas dokumen, serta pembaruan nama, induk, dan aturan klasifikasi.
 
+Jumlah dokumen aktif per kategori (`document_count`, `jumlah_dokumen`, `total_document_count` di `GET /tree`, `GET /{id}`, dan respons `PATCH /{id}`) tidak menghitung lampiran (`is_attachment = true`), sama seperti ringkasan dashboard, sedangkan `jumlah_dokumen_nonaktif` dan pengaman hapus (`DELETE /{id}`, bagian D) tetap menghitung semua dokumen termasuk lampiran.
+
 #### A. Otorisasi
 - **Membaca (`GET /`, `GET /tree`, `GET /{id}`):** Memerlukan izin `KB_BACA` (peran `admin_sistem`, `admin_kb`, `analis`, `pilot_user`).
 - **Mengelola (`POST /`, `PATCH /{id}`, `DELETE /{id}`):** Memerlukan izin `KB_KELOLA` (peran `admin_sistem`, `admin_kb`).
