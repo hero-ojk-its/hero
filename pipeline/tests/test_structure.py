@@ -218,6 +218,13 @@ def test_judul_bab_yang_tercetak_dua_baris_tidak_terpotong():
         "BPR wajib menyelenggarakan audit intern.\n"
     ))]
     struct = parse_structure(pages)
-    assert struct.babs[0]["title"] == "Pengendalian Dan Audit Intern Bpr Dan Bpr Syariah"
+    assert struct.babs[0]["title"] == "Pengendalian Dan Audit Intern BPR Dan BPR Syariah"
     assert struct.articles[0].number == "1"
     assert "AUDIT INTERN" not in struct.articles[0].text
+
+
+def test_judul_bab_mempertahankan_singkatan():
+    # UAT Fase 1-2 No 22: "KP2KS" dulu terbaca "Kp2Ks" karena str.title().
+    s = parse_structure(pages("BAB III\nKOMITE KP2KS DAN DIREKSI BPR\n\nPasal 5\nIsi pasal.\n"))
+    assert s.babs[0]["title"] == "Komite KP2KS Dan Direksi BPR"
+    assert s.articles[0].bab == "BAB III — Komite KP2KS Dan Direksi BPR"

@@ -52,6 +52,22 @@ RE_LAMPIRAN = re.compile(r"^\s*(?:LAMPIRAN|PENJELASAN)\b")
 
 _MAX_HEADING_LEN = 120
 
+# Singkatan yang tetap kapital di judul BAB/Bagian/Paragraf. Kata ber-angka ("KP2KS", "P2P")
+# selalu dianggap singkatan — str.title() membuatnya "Kp2Ks" (temuan UAT Fase 1-2 No 22).
+_SINGKATAN_JUDUL = {"OJK", "BPR", "BPRS", "IT", "TI", "APU", "PPT", "LJK", "BUS", "UUS", "PT",
+                    "RI", "BI", "IKNB", "LPS", "BUMN", "UMKM", "ESG", "API", "DPR", "PUJK",
+                    "LKM", "LKMS", "BUK", "SRO", "KSEI", "KPEI", "BEI", "LPP", "TPPU", "TPPT"}
+
+
+def _judul(teks: str) -> str:
+    """Seperti ``str.title()``, tetapi singkatan dan kata ber-angka tetap kapital."""
+    def kata(m: re.Match[str]) -> str:
+        w = m.group(0)
+        if any(c.isdigit() for c in w) or w.upper() in _SINGKATAN_JUDUL:
+            return w.upper()
+        return w[:1].upper() + w[1:].lower()
+    return re.sub(r"[^\W_]+", kata, teks)
+
 # Kata yang menyusul nomor pasal dalam RUJUKAN, bukan dalam judul pasal:
 # "… sebagaimana dimaksud dalam Pasal 5 ayat (2) huruf a".
 _RUJUKAN_LANJUTAN = re.compile(
@@ -242,7 +258,7 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
                 and not RE_PASAL_INLINE.match(stripped) \
                 and not RE_BAB.match(stripped) and not RE_BAGIAN.match(stripped) \
                 and not RE_PARAGRAF.match(stripped):
-            return f"{pending} {stripped.title()}".strip(), True
+            return f"{pending} {_judul(stripped)}".strip(), True
         return pending, False
 
     for page in pages:
@@ -260,8 +276,8 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
                         and not RE_BAB.match(stripped) and not RE_BAGIAN.match(stripped) \
                         and not RE_PARAGRAF.match(stripped) and not RE_DIKTUM.match(stripped):
                     judul_bab = f"{judul_bab} {stripped}".strip()
-                    struct.babs[-1]["title"] = judul_bab.title()
-                    cur_bab = f"BAB {pending_bab} — {judul_bab.title()}"
+                    struct.babs[-1]["title"] = _judul(judul_bab)
+                    cur_bab = f"BAB {pending_bab} — {_judul(judul_bab)}"
                     continue
                 pending_bab, judul_bab = None, ""
                 if struct.babs and cur_bab is None:
@@ -285,13 +301,13 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
                 number, inline_title = m.group(1).upper(), m.group(2).strip()
                 struct.babs.append({
                     "number": number,
-                    "title": inline_title.title() or None,
+                    "title": _judul(inline_title) or None,
                     "page": page.number,
                 })
                 cur_bab = f"BAB {number}"
                 judul_bab = inline_title
                 if inline_title:
-                    cur_bab += f" — {inline_title.title()}"
+                    cur_bab += f" — {_judul(inline_title)}"
                 pending_bab = number
                 cur_bagian = cur_paragraf = None
                 pending_bagian = pending_paragraf = None
@@ -299,7 +315,7 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
 
             m = RE_BAGIAN.match(stripped)
             if m and (_is_heading_like(stripped) or _is_heading_titlecase(stripped)):
-                cur_bagian = stripped.title()
+                cur_bagian = _judul(stripped)
                 cur_paragraf = pending_paragraf = None
                 if not m.group(2).strip():   # title, if any, is on the next line
                     pending_bagian = cur_bagian
@@ -307,7 +323,7 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
 
             m = RE_PARAGRAF.match(stripped)
             if m and (_is_heading_like(stripped) or _is_heading_titlecase(stripped)):
-                cur_paragraf = stripped.title()
+                cur_paragraf = _judul(stripped)
                 if not m.group(2).strip():
                     pending_paragraf = cur_paragraf
                 continue
@@ -353,11 +369,11 @@ def parse_structure(pages: list[PageText], *, pasal_sebaris: bool = False) -> Do
                     continue
                 struct.sections.append({
                     "number": m.group(1),
-                    "title": m.group(2).strip().title(),
+                    "title": _judul(m.group(2).strip()),
                     "page": page.number,
                 })
                 if current is None:
-                    cur_bagian = f"{m.group(1)}. {m.group(2).strip().title()}"
+                    cur_bagian = f"{m.group(1)}. {_judul(m.group(2).strip())}"
                 continue
 
             # Everything past the closing formula is lampiran/penjelasan

@@ -537,3 +537,10 @@ def test_korpus_dibatasi_habis_menyebut_sebabnya_bukan_draft_tak_terbaca(tmp_pat
     assert rep.ringkasan["pasal_korpus"] == 0 and rep.ringkasan["pasal_draft"] == 1
     assert "pembanding" in rep.ringkasan["galat"]
     assert any("bridge sinkron" in r for r in rep.rekomendasi)
+
+
+def test_banding_tidak_pernah_tampak_sama():
+    # UAT Fase 3-4 No 15: alasan dulu "0.62 < ambang objek sama 0.62".
+    from hero.harmonisasi.engine import _banding
+    assert _banding(0.6175, 0.62, "ambang ") == "0.618 < ambang 0.620"
+    assert _banding(0.41, 0.62) == "0.41 < 0.62"
