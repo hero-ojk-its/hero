@@ -69,6 +69,22 @@ interface QueuedFileItem {
   uploadError?: string;
 }
 
+// Duplikat unggahan KB bisa cocok dengan dokumen KB atau dengan Draft Analisa (backend #286: duplikat_peran).
+// Satu berkas hanya boleh ada sekali di sistem, jadi berkas yang sama dengan draf memang ditolak masuk KB.
+function duplikatDraf(r?: IngestItemDetailResponse): boolean {
+  return r?.duplikat_peran === 'draft_kajian';
+}
+
+/** Keterangan baris duplikat: pesan backend bila ada tindakan khusus (draf / dokumen nonaktif), selain itu teks awam */
+function keteranganDuplikat(r?: IngestItemDetailResponse): string {
+  const pesan = r?.message?.trim();
+  if (pesan && (duplikatDraf(r) || r?.duplikat_aktif === false)) return pesan;
+  // Duplikat dokumen KB aktif: pesan backend masih menyebut hash/ukuran byte, jadi pakai teks awam
+  const id = r?.duplicate_of_document_id;
+  const nomor = r?.regulation_number?.trim();
+  return `Berkas ini sudah ada di Knowledge Base sebagai dokumen #${id ?? 'terdaftar'}${nomor ? ` (${nomor})` : ''}.`;
+}
+
 export default function UploadTab() {
   // Step: 1 = Form & File Configuration, 2 = Uploading / Results
   const [uploadStep, setUploadStep] = useState<1 | 2>(1);
@@ -769,6 +785,17 @@ export default function UploadTab() {
 
   const successCount = queuedFiles.filter((f) => f.uploadStatus === 'success').length;
   const duplicateCount = queuedFiles.filter((f) => f.uploadStatus === 'duplicate').length;
+  const duplikatDrafCount = queuedFiles.filter(
+    (f) => f.uploadStatus === 'duplicate' && duplikatDraf(f.uploadResult)
+  ).length;
+  const duplikatKbCount = duplicateCount - duplikatDrafCount;
+  // Rincian duplikat untuk kalimat ringkasan, mis. "2 sudah ada di Knowledge Base, 1 sudah ada sebagai Draft Analisa"
+  const rincianDuplikat = [
+    duplikatKbCount > 0 ? `${duplikatKbCount} sudah ada di Knowledge Base` : null,
+    duplikatDrafCount > 0 ? `${duplikatDrafCount} sudah ada sebagai Draft Analisa` : null,
+  ]
+    .filter(Boolean)
+    .join(' dan ');
   const failedCount = queuedFiles.filter((f) => f.uploadStatus === 'failed').length;
 
   return (
@@ -1538,10 +1565,14 @@ export default function UploadTab() {
                   {isUploading
                     ? `Mengunggah berkas secara paralel (maksimal 2 bersamaan) ke Knowledge Base.`
                     : successCount > 0
-                    ? `${successCount} berkas masuk ke Knowledge Base${duplicateCount > 0 ? `, ${duplicateCount} sudah ada sebelumnya` : ''}${failedCount > 0 ? `, ${failedCount} gagal` : ''}.`
+                    ? `${successCount} berkas masuk ke Knowledge Base${duplicateCount > 0 ? `, ${rincianDuplikat}` : ''}${failedCount > 0 ? `, ${failedCount} gagal` : ''}.`
                     : failedCount > 0
-                    ? `Tidak ada berkas yang masuk ke Knowledge Base: ${failedCount} gagal${duplicateCount > 0 ? ` dan ${duplicateCount} sudah ada sebelumnya` : ''}. Tinjau rinciannya di bawah.`
-                    : 'Semua berkas yang diunggah ternyata sudah ada di Knowledge Base, jadi tidak ada yang ditambahkan.'}
+                    ? `Tidak ada berkas yang masuk ke Knowledge Base: ${failedCount} gagal${duplicateCount > 0 ? `, ${rincianDuplikat}` : ''}. Tinjau rinciannya di bawah.`
+                    : duplikatDrafCount === 0
+                    ? 'Semua berkas yang diunggah ternyata sudah ada di Knowledge Base, jadi tidak ada yang ditambahkan.'
+                    : duplikatKbCount === 0
+                    ? 'Semua berkas yang diunggah sudah ada sebagai Draft Analisa, jadi tidak ada yang ditambahkan ke Knowledge Base. Satu berkas hanya bisa ada sekali di sistem.'
+                    : `Tidak ada berkas yang ditambahkan: ${rincianDuplikat}.`}
                 </p>
               </div>
 
@@ -1709,9 +1740,8 @@ export default function UploadTab() {
                           </div>
                         )}
                         {item.uploadStatus === 'duplicate' && (
-                          <span className="text-amber-800">
-                            Duplikat dari dokumen #{item.uploadResult?.duplicate_of_document_id || 'terdaftar'}.
-                            {item.uploadResult?.message ? ` ${item.uploadResult.message}` : ''}
+                          <span className="text-amber-800" data-keterangan-duplikat>
+                            {keteranganDuplikat(item.uploadResult)}
                           </span>
                         )}
                         {item.uploadStatus === 'failed' && (
@@ -1740,7 +1770,22 @@ export default function UploadTab() {
                             <ExternalLink size={12} className="ml-1" />
                           </Link>
                         )}
-                        {item.uploadStatus === 'duplicate' && item.uploadResult?.duplicate_of_document_id && (
+                        {item.uploadStatus === 'duplicate' &&
+                          item.uploadResult?.duplicate_of_document_id &&
+                          duplikatDraf(item.uploadResult) &&
+                          item.uploadResult.duplikat_aktif !== false && (
+                          // Draf dibuka di Analisa Regulasi; draf nonaktif tidak diberi tombol (akan berujung "Dokumen tidak aktif")
+                          <Link
+                            to={`/analisa?documentId=${item.uploadResult.duplicate_of_document_id}&stage=summary`}
+                            className="inline-flex items-center text-xs font-semibold text-amber-700 hover:text-amber-800 underline underline-offset-2"
+                          >
+                            Buka Draft Analisa #{item.uploadResult.duplicate_of_document_id}
+                            <ExternalLink size={12} className="ml-1" />
+                          </Link>
+                        )}
+                        {item.uploadStatus === 'duplicate' &&
+                          item.uploadResult?.duplicate_of_document_id &&
+                          !duplikatDraf(item.uploadResult) && (
                           <Link
                             to={`/knowledge/detail/${item.uploadResult.duplicate_of_document_id}`}
                             className="inline-flex items-center text-xs font-semibold text-amber-700 hover:text-amber-800 underline underline-offset-2"
