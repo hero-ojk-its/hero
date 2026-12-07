@@ -72,9 +72,10 @@ def get_category_detail(
 
     svc = CategoryService(db)
     cat_path = svc.path_of(cat)
+    # Dokumen aktif tanpa lampiran (sama dengan pohon kategori); nonaktif tetap menghitung semua.
     doc_count = (
         db.query(Document)
-        .filter(Document.category_id == cat.id, Document.is_active == True)  # noqa: E712
+        .filter(Document.category_id == cat.id, Document.is_active == True, Document.is_attachment == False)  # noqa: E712
         .count()
     )
     doc_inactive_count = (

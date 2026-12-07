@@ -247,10 +247,12 @@ class CategoryService:
         langsung (document_count) dan total turunan (total_document_count)
         dalam agregasi tunggal efisien tanpa N+1 query.
         """
-        # 1. Ambil hitungan dokumen per category_id (dokumen aktif dan nonaktif)
+        # 1. Ambil hitungan dokumen per category_id (dokumen aktif dan nonaktif).
+        # Hitungan aktif tidak menghitung lampiran (is_attachment), sama dengan dashboard (#292);
+        # hitungan nonaktif tetap menghitung semua (lampiran nonaktif yang menunggu pemulihan tetap terlihat).
         doc_counts_query = (
             self.db.query(Document.category_id, func.count(Document.id).label("count"))
-            .filter(Document.category_id.isnot(None), Document.is_active == True)  # noqa: E712
+            .filter(Document.category_id.isnot(None), Document.is_active == True, Document.is_attachment == False)  # noqa: E712
             .group_by(Document.category_id)
             .all()
         )
@@ -588,9 +590,10 @@ class CategoryService:
         )
 
         cat_path = self.path_of(cat)
+        # Dokumen aktif tanpa lampiran (sama dengan tree()); nonaktif tetap menghitung semua.
         doc_count = (
             self.db.query(Document)
-            .filter(Document.category_id == cat.id, Document.is_active == True)  # noqa: E712
+            .filter(Document.category_id == cat.id, Document.is_active == True, Document.is_attachment == False)  # noqa: E712
             .count()
         )
         doc_inactive_count = (
