@@ -507,6 +507,37 @@ export interface DocumentItem {
   rank?: number | null;
   highlight?: string | null;
   persetujuan_publik?: PersetujuanPublikDetail | null;
+  /** Lampiran (Abstrak/FAQ/Lampiran) dari dokumen induk; undefined di backend lama */
+  is_attachment?: boolean;
+  parent_document_id?: number | null;
+  /** Label lampiran, mis. "Abstrak" atau "FAQ" */
+  attachment_label?: string | null;
+  /** Hanya di GET /documents/{id}: ringkasan induk bila dokumen ini lampiran (null bila tidak bisa diakses) */
+  induk?: DokumenIndukRingkas | null;
+  /** Hanya di GET /documents/{id}: lampiran aktif yang bisa diakses pengguna */
+  lampiran?: DokumenLampiranRingkas[];
+}
+
+export interface DokumenIndukRingkas {
+  document_id: number;
+  title: string | null;
+  status_keberlakuan?: string | null;
+  access_classification?: string | null;
+  document_role?: string | null;
+}
+
+export interface DokumenLampiranRingkas {
+  document_id: number;
+  title: string | null;
+  attachment_label?: string | null;
+  access_classification?: string | null;
+  document_role?: string | null;
+}
+
+/** Label lencana lampiran; "Lampiran" bila backend tidak memberi label */
+export function labelLampiran(label: string | null | undefined): string {
+  const teks = (label ?? '').trim();
+  return teks || 'Lampiran';
 }
 
 export interface DocumentsResponse {
@@ -565,6 +596,8 @@ export interface DashboardSummaryResponse {
     }>;
     placed_documents: number;
     inbox_documents: number;
+    /** Lampiran aktif; tidak termasuk dalam corpus_documents maupun rincian lain (backend #292) */
+    attachment_docs?: number;
   };
   ingest: {
     open_failures: number;

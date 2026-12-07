@@ -39,7 +39,8 @@ function kalimatMirip(d: DraftMiripItem): string {
   const sufiksTanggal = tanggal ? ` (${tanggal})` : '';
   return d.status === 'identik'
     ? `Identik dengan draft ${nama}${sufiksTanggal}: teks ${formatPersen(d.persen, { potong: true })}% sama`
-    : `Mirip ${formatPersen(d.persen)}% dengan draft ${nama}${sufiksTanggal}`;
+    : // "seluruh teks": persen ini kemiripan keseluruhan, bukan per pasal (saran retest Hamdan PR #288)
+      `Mirip ${formatPersen(d.persen)}% (seluruh teks) dengan draft ${nama}${sufiksTanggal}`;
 }
 
 export default function KemiripanDraftBanner({ documentId }: KemiripanDraftBannerProps) {

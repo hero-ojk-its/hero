@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Info,
   ArrowUpDown,
+  Paperclip,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppBreadcrumb from '../components/common/AppBreadcrumb';
@@ -25,6 +26,7 @@ import {
   apiFetch,
   buildQueryString,
   adaptDocumentToDetail,
+  labelLampiran,
 } from '../lib/api';
 import { useFetch } from '../lib/useFetch';
 import {
@@ -135,7 +137,23 @@ function flattenCategories(nodes: CategoryNode[], depth = 0, parentPath = ''): F
 export default function KnowledgeBase() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Lampiran (Abstrak/FAQ/Lampiran) disembunyikan secara bawaan agar jumlah daftar sama dengan jumlah
+  // regulasi di Dashboard dan judul halaman (backend #292). Pilihan disimpan di URL (?lampiran=tampil).
+  const tampilkanLampiran = searchParams.get('lampiran') === 'tampil';
+  const setTampilkanLampiran = (tampil: boolean) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (tampil) next.set('lampiran', 'tampil');
+        else next.delete('lampiran');
+        return next;
+      },
+      { replace: true }
+    );
+    setCurrentPage(1);
+  };
 
   const initialQ = searchParams.get('q') || '';
   const initialJenis = searchParams.get('regulation_type') || searchParams.get('jenis') || 'Semua Jenis';
@@ -232,6 +250,9 @@ export default function KnowledgeBase() {
       if (selectedKategori.id !== null) {
         params.category_id = selectedKategori.id;
       }
+      if (!tampilkanLampiran) {
+        params.lampiran = false;
+      }
       if (selectedStatus === PERLU_KOREKSI) {
         params.processing_status = PERLU_KOREKSI;
       } else if (selectedStatus !== SEMUA_STATUS) {
@@ -251,6 +272,7 @@ export default function KnowledgeBase() {
       selectedKategori.id,
       selectedStatus,
       effectiveSort,
+      tampilkanLampiran,
     ],
     isApiConfigured
   );
@@ -355,9 +377,17 @@ export default function KnowledgeBase() {
     []
   );
 
+  // Query URL tanpa ?lampiran: mengubah sakelar lampiran tidak boleh memicu penerapan ulang filter dari URL
+  // (bisa mengembalikan filter yang sudah diubah pengguna ke nilai awal tautan)
+  const searchTanpaLampiran = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    params.delete('lampiran');
+    return params.toString();
+  }, [location.search]);
+
   // Tangani query param dari URL Dashboard (regulation_type, year, category_id, status_keberlakuan, q, topik, dll.)
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(searchTanpaLampiran);
     const qParam = params.get('q');
     const kategoriParam = params.get('category_id') || params.get('kategori');
     const jenisParam = params.get('regulation_type') || params.get('jenis');
@@ -428,7 +458,7 @@ export default function KnowledgeBase() {
         }
       }
     });
-  }, [location.search, flatCategories]);
+  }, [searchTanpaLampiran, flatCategories]);
 
   // Tutup dropdown jika klik di luar
   useEffect(() => {
@@ -544,6 +574,7 @@ export default function KnowledgeBase() {
     setSelectedStatus(SEMUA_STATUS);
     setSelectedSumber('Semua Sumber');
     setSelectedSort(null);
+    if (tampilkanLampiran) setTampilkanLampiran(false);
     setCurrentPage(1);
   };
 
@@ -575,8 +606,9 @@ export default function KnowledgeBase() {
     if (totalDocuments === 0) return 'Menampilkan 0 regulasi';
     const start = (currentPage - 1) * pageSize + 1;
     const end = Math.min(currentPage * pageSize, totalDocuments);
-    return `Menampilkan ${start}-${end} dari ${totalDocuments} regulasi`;
-  }, [currentPage, totalDocuments, pageSize]);
+    const keterangan = isApiConfigured && tampilkanLampiran ? ' (termasuk lampiran)' : '';
+    return `Menampilkan ${start}-${end} dari ${totalDocuments} regulasi${keterangan}`;
+  }, [currentPage, totalDocuments, pageSize, tampilkanLampiran]);
 
   return (
     <div className="max-w-[1200px] mx-auto space-y-6 relative">
@@ -955,6 +987,29 @@ export default function KnowledgeBase() {
             </div>
           )}
 
+          {/* Sakelar lampiran (mode API): bawaan mati = lampiran disembunyikan */}
+          {isApiConfigured && (
+            <label
+              className={`flex items-center gap-2 px-3.5 py-2 bg-white border rounded-lg text-sm font-medium shadow-sm cursor-pointer select-none transition-colors ${
+                tampilkanLampiran
+                  ? 'border-red-500 text-red-700 ring-2 ring-red-500/20'
+                  : 'border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400'
+              }`}
+              title="Lampiran (Abstrak, FAQ, Lampiran) tidak dihitung sebagai regulasi tersendiri dan disembunyikan secara bawaan"
+            >
+              <input
+                type="checkbox"
+                role="switch"
+                checked={tampilkanLampiran}
+                onChange={(e) => setTampilkanLampiran(e.target.checked)}
+                className="w-4 h-4 accent-red-600 cursor-pointer"
+                aria-label="Tampilkan lampiran"
+              />
+              <Paperclip className="w-4 h-4 text-gray-500" aria-hidden="true" />
+              <span>Tampilkan lampiran</span>
+            </label>
+          )}
+
           {/* Filter 6: Sumber (Hanya relevan di mode contoh bila ada) */}
           {!isApiConfigured && (
             <div className="relative filter-dropdown-container">
@@ -1107,8 +1162,26 @@ export default function KnowledgeBase() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <span className="font-semibold text-gray-900 text-sm group-hover:text-red-700 transition-colors mt-1 block">
+                                {isApiItem && docItem.is_attachment && (
+                                  <span
+                                    className="inline-flex items-center gap-1 mr-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-sky-50 text-sky-800 border-sky-200 align-middle"
+                                    data-lencana-lampiran
+                                  >
+                                    <Paperclip className="w-3 h-3" aria-hidden="true" />
+                                    {labelLampiran(docItem.attachment_label)}
+                                  </span>
+                                )}
                                 {judul}
                               </span>
+                              {isApiItem && docItem.is_attachment && docItem.parent_document_id != null && (
+                                <Link
+                                  to={`/knowledge/detail/${docItem.parent_document_id}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="mt-0.5 inline-block text-xs text-gray-500 hover:text-red-700 underline underline-offset-2"
+                                >
+                                  Lampiran dari dokumen #{docItem.parent_document_id}
+                                </Link>
+                              )}
                               {highlightSegments.length > 0 && (
                                 <p className="mt-1 text-xs text-gray-500 leading-relaxed line-clamp-2 break-words">
                                   {highlightSegments.map((seg, idx) =>
