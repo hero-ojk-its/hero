@@ -34,7 +34,7 @@ from hero.config import AnalysisSettings
 
 log = logging.getLogger(__name__)
 
-PROMPT_VERSION = "p1"
+PROMPT_VERSION = "p2"   # p2: larangan tanggal terbit tanpa fakta (UAT F1-2 No 26)
 
 SYSTEM_PROMPT = """Anda membantu analis regulasi di Otoritas Jasa Keuangan memahami sebuah peraturan dengan cepat.
 
@@ -47,6 +47,8 @@ Aturan yang tidak boleh dilanggar, karena hasil Anda diperiksa otomatis dan dito
 - Setiap kalimat ringkasan harus mencantumkan id fakta yang menjadi dasarnya di "fakta". Jangan menyatakan apa pun yang tidak ada di fakta.
 - Salin setiap angka, tanggal, persentase, jangka waktu, dan nomor peraturan persis seperti di fakta. Jangan membulatkan atau menghitung ulang.
 - Jangan menyebut nomor pasal yang tidak ada di fakta yang Anda rujuk.
+- Jangan menyebut tanggal terbit, tanggal penetapan, atau tanggal diundangkan kecuali ada fakta "Tanggal terbit". Bila status fakta adalah "rancangan", sebut dokumen ini rancangan yang belum diterbitkan.
+- Pertahankan istilah kategori (Kewajiban, Larangan, Sanksi, Tugas, …) dan subjeknya persis seperti di fakta.
 - Bila fakta menyatakan substansi berada di Lampiran, katakan itu; jangan menebak isi Lampiran.
 - Ini bahan kerja internal, bukan nasihat hukum: jangan menilai, merekomendasikan, atau menambahkan konteks dari luar fakta."""
 
@@ -140,7 +142,11 @@ def build_facts(a: AnalysisV2, max_points: int | None = None) -> list[dict[str, 
     add("I1", f"Jenis dan nomor: {ident.get('jenis') or '-'} Nomor {ident.get('nomor') or '-'}")
     add("I2", f"Tentang: {ident.get('tentang') or '-'}")
     add("I3", f"Status: {ident.get('status') or 'tidak diketahui'}")
-    if ident.get("tanggal_terbit"):
+    # Rancangan belum diterbitkan: tanggal yang tercatat untuknya hanya tebakan dari teks
+    # (bukan blok "Ditetapkan") dan pernah tertulis "diterbitkan pada <tanggal unggah>"
+    # (temuan UAT Fase 1-2 No 26). Penjaga ini juga berlaku untuk analisis yang
+    # tersimpan sebelum perbaikan di ``structured.analyse``.
+    if ident.get("tanggal_terbit") and ident.get("status") != "rancangan":
         add("I4", f"Tanggal terbit: {ident['tanggal_terbit']}")
     if a.kerangka:
         add("K1", "Kerangka: " + "; ".join(f"{k['bab']} {k['judul']} ({k['pasal']})" for k in a.kerangka))
@@ -156,6 +162,12 @@ def build_facts(a: AnalysisV2, max_points: int | None = None) -> list[dict[str, 
     for p in a.poin_utama(max_points):
         add(p.id, f"[{p.kategori}] {p.teks}", p.pasal)
     return facts
+
+
+# "diterbitkan pada …", "ditetapkan tanggal …" — klaim tanggal terbit. Sempit sengaja:
+# "persyaratan yang ditetapkan OJK" bukan klaim tanggal.
+_KLAIM_TERBIT = re.compile(r"\b(?:diterbitkan|ditetapkan|diundangkan|terbit)\s+(?:pada|tanggal|sejak)\b",
+                           re.IGNORECASE)
 
 
 def verify(output: dict[str, Any], facts: list[dict[str, Any]]) -> list[str]:
@@ -185,6 +197,8 @@ def verify(output: dict[str, Any], facts: list[dict[str, Any]]) -> list[str]:
             problems.append(f"kalimat {i} menyebut pasal di luar faktanya: {bad_pasal}")
         for m in periksa_modalitas(s.get("kalimat", ""), source):
             problems.append(f"kalimat {i} mengubah daya ikat norma: {m}")
+        if "I4" not in by_id and _KLAIM_TERBIT.search(s.get("kalimat", "")):
+            problems.append(f"kalimat {i} menyebut tanggal terbit padahal tidak ada fakta tanggal terbit")
     for item in output.get("poin_kunci") or []:
         f = by_id.get(item.get("fakta"))
         if f is None:

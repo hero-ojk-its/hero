@@ -803,7 +803,9 @@ def analyse(doc: sqlite3.Row, text: sqlite3.Row | None, articles: list[dict[str,
                 subj[part.strip()] += 1
     ident = {"jenis": (doc["doc_type"] or "").upper() or None, "nomor": doc["number"], "tahun": doc["year"],
              "tentang": (view["tentang"] if view else None) or doc["subject"],
-             "status": doc["reg_status"], "tanggal_terbit": doc["issued_date"],
+             "status": doc["reg_status"],
+             # Rancangan belum punya tanggal terbit (UAT Fase 1-2 No 26).
+             "tanggal_terbit": None if doc["reg_status"] == "rancangan" else doc["issued_date"],
              "tanggal_berlaku": md.get("effective_date"),
              "penerbit": doc["issuing_body"],
              "jumlah_pasal": sum(1 for a in articles if re.fullmatch(r"\d+[A-Z]?", str(a["number"]))),

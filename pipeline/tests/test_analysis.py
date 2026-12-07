@@ -466,3 +466,32 @@ def test_dokumen_pendamping_dikenali_bukan_disebut_pasal_tidak_terbaca(awal, jen
     # naskah yang punya pasal tidak pernah disebut pendamping, walau menyebut FAQ
     assert dokumen_pendamping(awal, ada_pasal=True) is None
     assert dokumen_pendamping("PERATURAN OTORITAS JASA KEUANGAN NOMOR 3 TAHUN 2024 TENTANG ...", False) is None
+
+
+def test_rancangan_tanpa_fakta_tanggal_terbit():
+    # UAT Fase 1-2 No 26: AI menulis "diterbitkan pada 2026-11-10" (tanggal unggah) untuk draf.
+    from types import SimpleNamespace
+    a = SimpleNamespace(identitas={"jenis": "RPOJK", "nomor": None, "tentang": "Uji", "status": "rancangan",
+                                   "tanggal_terbit": "2026-11-10"},
+                        kerangka=[], subjek_diatur=[], sanksi=[], lampiran={},
+                        poin_utama=lambda n=None: [])
+    facts = build_facts(a)
+    assert "I4" not in {f["id"] for f in facts}
+    keluaran = {"ringkasan": [
+        {"kalimat": "Rancangan ini diterbitkan pada sepuluh November.", "fakta": ["I2"]},
+        {"kalimat": "Rancangan ini berstatus rancangan.", "fakta": ["I3"]}], "poin_kunci": []}
+    assert any("tanggal terbit" in m for m in verify(keluaran, facts))
+
+
+def test_peraturan_terbit_tetap_punya_fakta_tanggal():
+    from types import SimpleNamespace
+    a = SimpleNamespace(identitas={"jenis": "POJK", "nomor": "11/POJK.03/2016", "tentang": "Uji",
+                                   "status": "berlaku", "tanggal_terbit": "2016-01-29"},
+                        kerangka=[], subjek_diatur=[], sanksi=[], lampiran={},
+                        poin_utama=lambda n=None: [])
+    facts = build_facts(a)
+    assert any(f["id"] == "I4" for f in facts)
+    keluaran = {"ringkasan": [
+        {"kalimat": "Peraturan ini ditetapkan pada 2016-01-29.", "fakta": ["I4"]},
+        {"kalimat": "Peraturan ini masih berlaku.", "fakta": ["I3"]}], "poin_kunci": []}
+    assert not [m for m in verify(keluaran, facts) if "tanggal terbit" in m]
