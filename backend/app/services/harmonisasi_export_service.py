@@ -117,6 +117,38 @@ def potong_teks_di_batas_kalimat(teks: Optional[str], batas: int = 600) -> str:
     return potong_teks_di_batas_kata(teks, batas)
 
 
+def rapikan_kutipan_terpotong(teks: Optional[str]) -> str:
+    """
+    Merapikan kutipan yang SUDAH dipotong oleh analisa (pipeline `_excerpt`: batas kata + " …") agar tidak
+    berakhir di tengah kalimat (temuan UAT Fase 3-4 No 5).
+    - Hanya teks yang (setelah strip) berakhir "…" atau "..." yang diproses; selain itu dikembalikan apa adanya.
+    - Elipsis akhir dibuang, lalu teks dipotong mundur ke akhir kalimat/butir TERAKHIR dengan aturan yang sama
+      dengan potong_teks_di_batas_kalimat (_AKHIR_KALIMAT, _AWAL_BUTIR + _awal_butir_sah), lalu diberi " …".
+    - Bila tidak ada batas kalimat/butir sama sekali, teks asli dikembalikan apa adanya.
+    - Elipsis di awal/tengah teks tidak disentuh.
+    """
+    if not teks:
+        return teks or ""
+    bersih = teks.strip()
+    if bersih.endswith("…"):
+        isi = bersih[:-1].rstrip()
+    elif bersih.endswith("..."):
+        isi = bersih[:-3].rstrip()
+    else:
+        return teks
+    # Spasi penutup agar tanda baca tepat di ujung isi (mis. "… panjang.") ikut dikenali sebagai batas.
+    jendela = isi + " "
+    posisi = -1
+    for m in _AKHIR_KALIMAT.finditer(jendela):
+        posisi = max(posisi, m.end())
+    for m in _AWAL_BUTIR.finditer(jendela):
+        if _awal_butir_sah(jendela, m.start()):
+            posisi = max(posisi, m.start())
+    if posisi > 0:
+        return isi[:posisi].rstrip(" ,") + " …"
+    return teks
+
+
 _AWALAN_PASAL = re.compile(r"^pasal\s+", re.IGNORECASE)
 _NOMOR_PASAL = re.compile(r"^\d+[A-Za-z]{0,2}(?=$|[\s,.;:(])")
 

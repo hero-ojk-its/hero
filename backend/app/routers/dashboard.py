@@ -42,11 +42,16 @@ def get_dashboard_summary(
     target_fase1 = 20
 
     # 1. Agregat Dokumen KB (Total corpus, draft, placed, inbox - hanya dokumen aktif)
-    # Tambah inactive_documents untuk dokumen nonaktif
+    # Tambah inactive_documents untuk dokumen nonaktif.
+    # Lampiran (is_attachment, mis. Abstrak/FAQ) bukan regulasi tersendiri: tidak dihitung pada jumlah
+    # regulasi (corpus, draft, status, jenis, tahun) tetapi dihitung terpisah di attachment_docs (aktif).
+    # placed/inbox (berkas fisik), inactive, dan duplicate_docs tetap menghitung semua baris dokumen.
+    bukan_lampiran = Document.is_attachment == False  # noqa: E712
     doc_stats = (
         db.query(
-            func.count(case((and_(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True), 1))).label("corpus"),  # noqa: E712
-            func.count(case((and_(Document.document_role == PeranDokumen.draft_kajian, Document.is_active == True), 1))).label("draft"),  # noqa: E712
+            func.count(case((and_(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True, bukan_lampiran), 1))).label("corpus"),  # noqa: E712
+            func.count(case((and_(Document.document_role == PeranDokumen.draft_kajian, Document.is_active == True, bukan_lampiran), 1))).label("draft"),  # noqa: E712
+            func.count(case((and_(Document.is_attachment == True, Document.is_active == True), 1))).label("attachment"),  # noqa: E712
             func.count(case((and_(Document.file_path_pdf.like("kb/%"), Document.is_active == True), 1))).label("placed"),  # noqa: E712
             func.count(case((and_(~Document.file_path_pdf.like("kb/%"), Document.is_active == True), 1))).label("inbox"),  # noqa: E712
             func.count(case((Document.is_active == False, 1))).label("inactive"),  # noqa: E712
@@ -60,12 +65,13 @@ def get_dashboard_summary(
     inbox_docs = doc_stats.inbox or 0
     inactive_docs = doc_stats.inactive or 0
     duplicate_docs = doc_stats.duplicate_docs or 0
+    attachment_docs = doc_stats.attachment or 0
 
-    # 3. Status Keberlakuan (Hanya dokumen aktif, semua enum disertakan dengan default 0)
+    # 3. Status Keberlakuan (Hanya dokumen aktif bukan lampiran, semua enum disertakan dengan default 0)
     by_status_keberlakuan = {s.value: 0 for s in StatusKeberlakuan}
     status_keb_query = (
         db.query(Document.status_keberlakuan, func.count(Document.id))
-        .filter(Document.is_active == True)  # noqa: E712
+        .filter(Document.is_active == True, bukan_lampiran)  # noqa: E712
         .group_by(Document.status_keberlakuan)
         .all()
     )
@@ -74,11 +80,11 @@ def get_dashboard_summary(
             key = st.value if hasattr(st, "value") else str(st)
             by_status_keberlakuan[key] = cnt
 
-    # 4. Status Pemrosesan (Hanya dokumen aktif, semua enum disertakan dengan default 0)
+    # 4. Status Pemrosesan (Hanya dokumen aktif bukan lampiran, semua enum disertakan dengan default 0)
     by_processing_status = {s.value: 0 for s in StatusPemrosesan}
     status_proc_query = (
         db.query(Document.processing_status, func.count(Document.id))
-        .filter(Document.is_active == True)  # noqa: E712
+        .filter(Document.is_active == True, bukan_lampiran)  # noqa: E712
         .group_by(Document.processing_status)
         .all()
     )
@@ -87,10 +93,10 @@ def get_dashboard_summary(
             key = st.value if hasattr(st, "value") else str(st)
             by_processing_status[key] = cnt
 
-    # 5. By Regulation Type (Hanya corpus eksisting aktif, max 15)
+    # 5. By Regulation Type (Hanya corpus eksisting aktif bukan lampiran, max 15)
     reg_type_query = (
         db.query(Document.regulation_type, func.count(Document.id).label("count"))
-        .filter(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True)  # noqa: E712
+        .filter(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True, bukan_lampiran)  # noqa: E712
         .group_by(Document.regulation_type)
         .order_by(desc("count"), Document.regulation_type.nulls_last())
         .limit(15)
@@ -103,14 +109,14 @@ def get_dashboard_summary(
         else:
             by_regulation_type.append({"regulation_type": None, "label": "Belum diketahui", "count": cnt})
 
-    # 6. By Year (Hanya corpus eksisting aktif): maks 15 tahun terbaru yang terisi, urut menurun,
+    # 6. By Year (Hanya corpus eksisting aktif bukan lampiran): maks 15 tahun terbaru yang terisi, urut menurun,
     # lalu satu item "Belum diketahui" (year: null) di akhir bila ada, di luar batas 15.
     # Satu query (batas jumlah query dashboard): grup NULL diurutkan paling depan agar tidak
     # terpotong limit, disusul 15 tahun terbaru; item NULL dipindah ke akhir di Python.
     eff_year_expr = func.coalesce(Document.regulation_year, func.extract("year", Document.release_date))
     year_query = (
         db.query(eff_year_expr.label("year"), func.count(Document.id).label("count"))
-        .filter(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True)  # noqa: E712
+        .filter(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True, bukan_lampiran)  # noqa: E712
         .group_by(eff_year_expr)
         .order_by(desc(eff_year_expr).nulls_first())
         .limit(16)
@@ -211,6 +217,7 @@ def get_dashboard_summary(
             "draft_documents": draft_docs,
             "inactive_documents": inactive_docs,
             "duplicate_documents": duplicate_docs,
+            "attachment_docs": attachment_docs,
             "target_fase1": target_fase1,
             "target_met": corpus_docs >= target_fase1,
             "by_status_keberlakuan": by_status_keberlakuan,

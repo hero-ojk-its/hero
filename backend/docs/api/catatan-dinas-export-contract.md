@@ -158,6 +158,10 @@ tidak diubah isinya.
   besar) adalah rujukan di tengah kalimat, bukan awal butir (mis. `sebagaimana dimaksud pada ayat (1)`). Batas kalimat
   terakhir dipakai walaupun letaknya dini (kutipan menjadi lebih pendek tetapi utuh per kalimat); hanya bila tidak
   ada batas kalimat sama sekali sebelum karakter ke-600, dipotong di batas kata (`kata…`).
+- Kutipan/alasan yang sudah terpotong oleh layanan analisa (berakhir `…` atau `...`, mis. `… sesuai dengan …`) dirapikan
+  lebih dulu: elipsis akhir dibuang, teks dipotong mundur ke akhir kalimat/butir terakhir dengan aturan yang sama, lalu
+  diberi ` …`; bila tidak ada batas kalimat sama sekali, teks dibiarkan apa adanya. Ekspor lain (XLSX harmonisasi,
+  Draft Tanggapan PoV) tidak merapikan teks ini.
 - Draft Tanggapan PoV tidak memotong apa pun di backend; kutipan dalam narasi dipotong oleh layanan analisa.
 
 ### Rujukan pembanding (No 6)

@@ -1729,6 +1729,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
     "draft_documents": 0,
     "inactive_documents": 0,
     "duplicate_documents": 0,
+    "attachment_docs": 0,
     "target_fase1": 20,
     "target_met": false,
     "by_status_keberlakuan": {
@@ -1853,6 +1854,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 }
 ```
 <!-- /AUTO:dashboard_summary_response -->
+- **Lampiran tidak dihitung sebagai regulasi.** Dokumen `is_attachment = true` (mis. Abstrak/FAQ yang tampil di `lampiran` detail induknya) dikecualikan dari `corpus_documents`, `draft_documents`, `target_met`, `by_status_keberlakuan`, `by_processing_status`, `by_regulation_type`, dan `by_year`. Jumlah lampiran **aktif** dikirim terpisah di field aditif **`kb.attachment_docs`**. `placed_documents`/`inbox_documents` (berkas fisik), `inactive_documents`, `duplicate_documents`, dan `ingest.needs_review` tetap menghitung semua baris dokumen, termasuk lampiran.
 - **`kb.by_year`** (hanya `corpus_eksisting` aktif; tahun = `regulation_year`, bila kosong tahun dari `release_date`): maksimal 15 tahun terbaru yang terisi, urut tahun menurun, lalu **satu** item `{"year": null, "label": "Belum diketahui", "count": n}` di **akhir** bila ada dokumen tanpa tahun (item ini di luar batas 15). Bila tidak ada dokumen tanpa tahun, item `year: null` tidak dikirim. Selisih `corpus_documents` − jumlah `count` di `by_year` = dokumen bertahun lebih lama dari tahun terakhir yang ditampilkan.
 
 ### 10.2 Statistik Corong (`/api/v1/dashboard/corong`)
