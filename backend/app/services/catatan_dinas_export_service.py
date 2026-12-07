@@ -41,6 +41,7 @@ from app.services.harmonisasi_export_service import (
     muat_data_harmonisasi_tersimpan,
     parse_pasal_sort_key,
     potong_teks_di_batas_kalimat,
+    rapikan_kutipan_terpotong,
 )
 
 logger = logging.getLogger("hero")
@@ -616,7 +617,8 @@ def build_catatan_dinas_data(
                 break
 
         if kutipan_draft:
-            kutipan_potong = potong_teks_di_batas_kalimat(kutipan_draft, BATAS_KUTIPAN)
+            # Kutipan dari analisa bisa sudah terpotong di tengah kalimat ("… dengan …"): rapikan dulu.
+            kutipan_potong = potong_teks_di_batas_kalimat(rapikan_kutipan_terpotong(kutipan_draft), BATAS_KUTIPAN)
             kutipan_paragraf = f"{letter_label} {p_key} mengatur bahwa {kutipan_potong}"
         else:
             kutipan_paragraf = f"{letter_label} {p_key} mengatur ketentuan terkait regulasi ini."
@@ -638,7 +640,7 @@ def build_catatan_dinas_data(
 
             # Alasan
             alasan_raw = t.get("alasan") or t.get("deskripsi") or t.get("judul") or "-"
-            alasan_potong = potong_teks_di_batas_kalimat(str(alasan_raw), BATAS_KUTIPAN)
+            alasan_potong = potong_teks_di_batas_kalimat(rapikan_kutipan_terpotong(str(alasan_raw)), BATAS_KUTIPAN)
 
             # Keyakinan
             keyakinan_str = _format_keyakinan(t.get("tingkat"), t.get("keyakinan"))
