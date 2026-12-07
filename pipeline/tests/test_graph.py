@@ -33,6 +33,21 @@ def test_bank_indonesia_numbers_keep_their_series():
     assert a.key == "PBI|7/1|2005" and b.key == "PBI|7/10|2005"
 
 
+def test_bapepam_tahun_terpotong_tetap_punya_identitas():
+    """Dokumen produksi #1787 bernomor "KEP-179/BL/200": tahunnya terpotong di
+    sumber. Kode "/BL/" sudah membuktikan ini keputusan Bapepam, jadi jenis dan
+    nomornya harus tetap terbaca walau tahunnya hilang — kalau canonical_ref
+    menolaknya, dokumen itu tak punya identitas dan relasinya selalu terputus,
+    lalu jenisnya bertahan salah sebagai "UU" (audit 3 Des 2026).
+    """
+    ref = canonical_ref("KEP-179/BL/200")
+    assert ref is not None
+    assert (ref.jenis, ref.nomor, ref.tahun) == ("BAPEPAM", "KEP-179/BL", None)
+    # Nomor bertahun utuh tidak berubah artinya.
+    assert canonical_ref("KEP- 496/BL/2008").key == "BAPEPAM|KEP-496/BL|2008"
+    assert canonical_ref("PER-09/BL/2011").key == "BAPEPAM|PER-09/BL|2011"
+
+
 def test_source_typos_still_resolve():
     assert ref_for_record("POJK", "59/POJK/.04/2016", 2016).key == "POJK|59|2016"
     assert ref_for_record("SEOJK", "10.SEOJK.03/2014", 2014).key == "SEOJK|10|2014"
