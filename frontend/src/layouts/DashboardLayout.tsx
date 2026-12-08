@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
@@ -12,9 +12,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   History,
-  Users
+  Users,
+  Loader2,
 } from 'lucide-react';
-import { logout, getMe } from '../lib/authApi';
+import { logout, getMe, getStoredToken } from '../lib/authApi';
+import { ApiError, EVENT_SESI_HABIS } from '../lib/api';
 
 const STORAGE_KEY = 'hero_sidebar_collapsed';
 
@@ -46,6 +48,13 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
   const [currentUser, setCurrentUser] = useState<{ nama_lengkap?: string; role?: string } | null>(null);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState<boolean>(false);
+  // Penjaga halaman: isi halaman baru tampil setelah status login diketahui.
+  const [aksesSiap, setAksesSiap] = useState<boolean>(false);
+  const authAktifRef = useRef<boolean>(false);
+  const locationRef = useRef(location);
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
 
   // Tutup dropdown profil saat klik di luar
   useEffect(() => {
@@ -59,29 +68,56 @@ export default function DashboardLayout() {
     return () => document.removeEventListener('click', handleClickOutside);
   }, [isProfileMenuOpen]);
 
-  // Ambil profil pengguna jika token tersedia
+  // Cek status login. Bila login aktif di server dan pengguna belum masuk / sesi habis,
+  // arahkan ke halaman login. Bila login nonaktif (AUTH_ENABLED=false) atau server tidak
+  // terjangkau, aplikasi tetap terbuka (backend tetap menjadi penjaga utama).
   useEffect(() => {
     let isMounted = true;
     const controller = new AbortController();
 
+    const arahkanKeLogin = (sesiHabis: boolean) => {
+      logout();
+      navigate('/login', {
+        replace: true,
+        state: { from: locationRef.current, sesiHabis },
+      });
+    };
+
+    const adaToken = Boolean(getStoredToken());
+
     getMe(controller.signal)
       .then((profile) => {
-        if (isMounted && profile.auth_enabled && (profile.nama_lengkap || profile.username)) {
+        if (!isMounted) return;
+        authAktifRef.current = profile.auth_enabled !== false;
+        if (profile.auth_enabled && (profile.nama_lengkap || profile.username)) {
           setCurrentUser({
             nama_lengkap: profile.nama_lengkap || profile.username,
             role: profile.role,
           });
         }
+        setAksesSiap(true);
       })
-      .catch(() => {
-        // Abaikan jika auth nonaktif atau token tidak ada
+      .catch((err: unknown) => {
+        if (!isMounted || controller.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 401) {
+          authAktifRef.current = true;
+          arahkanKeLogin(adaToken);
+          return;
+        }
+        setAksesSiap(true);
       });
+
+    const onSesiHabis = () => {
+      if (authAktifRef.current) arahkanKeLogin(true);
+    };
+    window.addEventListener(EVENT_SESI_HABIS, onSesiHabis);
 
     return () => {
       isMounted = false;
       controller.abort();
+      window.removeEventListener(EVENT_SESI_HABIS, onSesiHabis);
     };
-  }, []);
+  }, [navigate]);
 
   // Auto-collapse on narrow screen resize
   useEffect(() => {
@@ -260,7 +296,14 @@ export default function DashboardLayout() {
 
         {/* Page Content */}
         <main className="flex-1 overflow-auto min-w-0 p-8">
-          <Outlet />
+          {aksesSiap ? (
+            <Outlet />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-gray-500" role="status">
+              <Loader2 size={18} className="mr-2 animate-spin text-gray-400" aria-hidden="true" />
+              Memeriksa sesi...
+            </div>
+          )}
         </main>
       </div>
     </div>

@@ -22,6 +22,11 @@ import {
   type AuthErrorInfo,
 } from '../lib/authApi';
 
+interface LoginState {
+  from?: { pathname: string; search?: string };
+  sesiHabis?: boolean;
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -103,7 +108,8 @@ export default function Login() {
       await login({ username, password });
 
       // Berhasil masuk: arahkan ke halaman tujuan atau dashboard
-      const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/';
+      const asal = (location.state as LoginState | null)?.from;
+      const from = asal?.pathname && asal.pathname !== '/login' ? `${asal.pathname}${asal.search ?? ''}` : '/';
       navigate(from, { replace: true });
     } catch (err: unknown) {
       const authErr = extractAuthError(err);
@@ -195,6 +201,14 @@ export default function Login() {
               Gunakan akun yang sudah terdaftar.
             </p>
           </div>
+
+          {/* Info sesi habis (diarahkan dari halaman lain) */}
+          {!error && (location.state as LoginState | null)?.sesiHabis && (
+            <div role="status" className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+              <Clock size={16} className="shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
+              <span>Sesi Anda telah berakhir. Silakan masuk kembali untuk melanjutkan.</span>
+            </div>
+          )}
 
           {/* Kotak Pesan Galat */}
           {error && (
