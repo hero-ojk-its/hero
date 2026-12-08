@@ -227,6 +227,12 @@ export default function Dashboard() {
                 <p className="text-xs text-gray-500 font-medium leading-normal">
                   Seluruh regulasi dalam sistem
                 </p>
+                {/* Lampiran (Abstrak/FAQ) tidak dihitung sebagai regulasi (backend #292) */}
+                {isApiConfigured && summary && (summary.kb.attachment_docs ?? 0) > 0 && (
+                  <p className="text-[11px] text-gray-400 leading-normal" data-catatan-lampiran>
+                    Belum termasuk {summary.kb.attachment_docs} lampiran
+                  </p>
+                )}
               </div>
             </div>
 

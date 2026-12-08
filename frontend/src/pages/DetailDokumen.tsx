@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AppBreadcrumb from '../components/common/AppBreadcrumb';
 import { 
   ArrowLeft, 
@@ -38,6 +38,7 @@ import {
   ApiError, 
   adaptDocumentToDetail,
   getDocumentVersionRelations,
+  labelLampiran,
   type DocumentVersionResponse,
   type VersionRelationItem
 } from '../lib/api';
@@ -52,6 +53,8 @@ import {
 } from '../lib/labelStatus';
 import { KLASIFIKASI_AKSES_LABELS } from './ingest/labels';
 import { jalurTeks } from '../lib/kategoriApi';
+import { labelBidang } from '../lib/bidang';
+import { useFetch } from '../lib/useFetch';
 import type { UpdateMetadataResponse } from '../lib/ingestApi';
 
 interface HasilPenempatan {
@@ -506,6 +509,28 @@ export default function DetailDokumen() {
       : null
   );
 
+  // Lampiran (Abstrak/FAQ/Lampiran) dari dokumen induk. rawDoc dicocokkan dengan id rute agar data
+  // dokumen sebelumnya tidak terbawa saat berpindah induk <-> lampiran.
+  const docTerkini = rawDoc && String(rawDoc.id) === String(id) ? rawDoc : null;
+  const isLampiran = docTerkini?.is_attachment === true;
+  // Dokumen nonaktif (mis. dibuka dari "Buka Pembanding"): relasi versi hanya tersedia untuk dokumen aktif
+  const isNonaktif = docTerkini?.is_active === false;
+  const idInduk = isLampiran ? docTerkini?.induk?.document_id ?? docTerkini?.parent_document_id ?? null : null;
+  const daftarLampiran = docTerkini?.lampiran ?? [];
+  const sektorSendiri = docTerkini ? labelBidang(docTerkini.bidang, '') : '';
+  // Pewarisan sektor ke lampiran masih tindak lanjut backend: bila lampiran belum bersektor, ikut sektor induk
+  const perluSektorInduk = isApiConfigured && isLampiran && !sektorSendiri && idInduk !== null;
+  const { data: dokInduk } = useFetch<DocumentItem>(
+    (signal) => apiFetch<DocumentItem>(`/api/v1/documents/${idInduk}`, { signal }),
+    [idInduk],
+    perluSektorInduk
+  );
+  const sektorInduk =
+    perluSektorInduk && dokInduk && dokInduk.id === idInduk ? labelBidang(dokInduk.bidang, '') : '';
+  const kategoriIndustri = docTerkini
+    ? sektorSendiri || (sektorInduk ? `${sektorInduk} (mengikuti induk)` : '-')
+    : regulasi?.topik || '-';
+
   const [showViewer, setShowViewer] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [currentPage, setCurrentPage] = useState(1);
@@ -788,9 +813,13 @@ export default function DetailDokumen() {
 
   const sourceInfo = getSourceDisplay(regulasi.sumber);
   // Warna & label berdasarkan nilai enum (statusKode dari API; data contoh memakai label lama)
-  const statusSumber = ('statusKode' in regulasi && regulasi.statusKode) || regulasi.status;
+  // Lampiran tidak punya status keberlakuan sendiri: tampilkan status induk bila tersedia
+  const statusInduk = isLampiran ? docTerkini?.induk?.status_keberlakuan || null : null;
+  const statusSumber = statusInduk || ('statusKode' in regulasi && regulasi.statusKode) || regulasi.status;
   const statusGaya = gayaStatusKeberlakuan(statusSumber);
-  const statusLabel = labelStatusKeberlakuan(statusSumber);
+  const statusLabel = statusInduk
+    ? `${labelStatusKeberlakuan(statusSumber)} (mengikuti induk)`
+    : labelStatusKeberlakuan(statusSumber);
 
   const displayTanggalPublikasi = ('tanggalPublikasi' in regulasi && regulasi.tanggalPublikasi)
     ? regulasi.tanggalPublikasi
@@ -1432,7 +1461,27 @@ export default function DetailDokumen() {
               <span className={`w-2 h-2 rounded-full shrink-0 ${statusGaya.titik}`}></span>
               {statusLabel}
             </span>
-            {isApiConfigured && Boolean(id) && rawDoc && (
+            {isLampiran && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border bg-sky-50 text-sky-800 border-sky-200"
+                data-lencana-lampiran
+              >
+                <Paperclip className="w-3 h-3 shrink-0" />
+                {labelLampiran(docTerkini?.attachment_label)}
+              </span>
+            )}
+            {isNonaktif && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border bg-gray-100 text-gray-700 border-gray-300"
+                title={docTerkini?.deactivated_reason ? `Alasan: ${docTerkini.deactivated_reason}` : undefined}
+                data-lencana-nonaktif
+              >
+                <Lock className="w-3 h-3 shrink-0" />
+                Nonaktif
+              </span>
+            )}
+            {/* Status lampiran mengikuti induk, jadi tidak diubah dari halaman lampiran */}
+            {isApiConfigured && Boolean(id) && rawDoc && !isLampiran && (
               <button
                 type="button"
                 onClick={() => setIsStatusModalOpen(true)}
@@ -1447,6 +1496,31 @@ export default function DetailDokumen() {
           <h2 className="text-base sm:text-lg text-gray-700 font-medium leading-relaxed">
             {regulasi.judul}
           </h2>
+
+          {isLampiran && (
+            <div
+              className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-950"
+              data-lampiran-dari
+            >
+              <Paperclip className="w-4 h-4 text-sky-700 shrink-0 mt-px" />
+              <p className="leading-relaxed min-w-0">
+                <span className="font-semibold">{labelLampiran(docTerkini?.attachment_label)} ini adalah lampiran dari: </span>
+                {docTerkini?.induk ? (
+                  <Link
+                    to={`/knowledge/detail/${docTerkini.induk.document_id}`}
+                    className="font-semibold text-red-700 hover:text-red-800 underline underline-offset-2 break-words"
+                  >
+                    {docTerkini.induk.title || `Dokumen #${docTerkini.induk.document_id}`}
+                  </Link>
+                ) : idInduk !== null ? (
+                  // Induk nonaktif atau tidak bisa diakses pengguna ini: tampilkan nomor saja tanpa tautan
+                  <span className="font-semibold">dokumen #{idInduk}</span>
+                ) : (
+                  <span className="font-semibold">dokumen induk yang belum tercatat</span>
+                )}
+              </p>
+            </div>
+          )}
 
           <div className="flex items-center gap-2.5 text-xs text-gray-500 pt-1 flex-wrap font-medium">
             <span>{regulasi.nomor}</span>
@@ -1547,11 +1621,49 @@ export default function DetailDokumen() {
               <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Kategori Industri</span>
               <div className="flex items-center gap-1.5 text-sm font-medium text-gray-900 min-w-0">
                 <Landmark className="w-4 h-4 text-red-700 shrink-0" />
-                <span className="truncate" title={regulasi.kategori}>{regulasi.kategori}</span>
+                <span className="truncate" title={kategoriIndustri}>{kategoriIndustri}</span>
               </div>
             </div>
           </div>
         </div>
+
+        {/* 2a. Daftar lampiran dokumen induk (Abstrak/FAQ/Lampiran) */}
+        {daftarLampiran.length > 0 && (
+          <div
+            id="section-detail-lampiran"
+            className="bg-white rounded-xl shadow-sm border border-gray-200/80 p-6 sm:p-7"
+          >
+            <div className="flex items-center gap-2.5 mb-4 pb-4 border-b border-gray-100">
+              <div className="p-1.5 bg-red-50 text-red-700 rounded-lg">
+                <Paperclip className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-gray-900 tracking-tight">Lampiran ({daftarLampiran.length})</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Dokumen pendamping regulasi ini. Lampiran tidak dihitung sebagai regulasi tersendiri.
+                </p>
+              </div>
+            </div>
+            <ul className="divide-y divide-gray-100">
+              {daftarLampiran.map((lamp) => (
+                <li key={lamp.document_id}>
+                  <Link
+                    to={`/knowledge/detail/${lamp.document_id}`}
+                    className="flex items-center gap-3 py-2.5 px-2 -mx-2 rounded-lg hover:bg-gray-50 transition-colors group"
+                  >
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border bg-sky-50 text-sky-800 border-sky-200 shrink-0">
+                      {labelLampiran(lamp.attachment_label)}
+                    </span>
+                    <span className="text-sm text-gray-800 group-hover:text-red-700 truncate min-w-0">
+                      {lamp.title || `Dokumen #${lamp.document_id}`}
+                    </span>
+                    <span className="text-xs text-gray-400 font-mono shrink-0 ml-auto">#{lamp.document_id}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* 2b. Persetujuan Publikasi Draft Kajian (Langkah 35) - Hanya muncul jika ada data persetujuan */}
         {rawDoc?.persetujuan_publik && (rawDoc.persetujuan_publik.disetujui_oleh || rawDoc.persetujuan_publik.alasan || rawDoc.persetujuan_publik.pada) && (
@@ -1633,7 +1745,7 @@ export default function DetailDokumen() {
           </div>
 
           {/* Status Keterangan Banner (jika tersedia dari backend) */}
-          {versiData?.status_keterangan && (
+          {versiData?.status_keterangan && !isLampiran && !isNonaktif && (
             <div className="mb-5 bg-blue-50/70 border border-blue-200 rounded-lg p-3 text-xs text-blue-900 flex items-start gap-2">
               <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <div>
@@ -1651,8 +1763,19 @@ export default function DetailDokumen() {
             </div>
           )}
 
+          {/* Dokumen nonaktif: endpoint relasi hanya melayani dokumen aktif, jadi bukan galat */}
+          {!versiLoading && isNonaktif && (
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-5 text-center text-xs text-gray-500" data-relasi-nonaktif>
+              <Lock className="w-6 h-6 text-gray-400 mx-auto mb-2" />
+              <p className="font-semibold text-gray-700">Dokumen ini nonaktif, jadi riwayat & relasi versinya tidak ditampilkan</p>
+              {docTerkini?.deactivated_reason && (
+                <p className="text-gray-500 mt-0.5">Alasan dinonaktifkan: {docTerkini.deactivated_reason}</p>
+              )}
+            </div>
+          )}
+
           {/* Error State */}
-          {!versiLoading && versiError && (
+          {!versiLoading && versiError && !isNonaktif && (
             <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start justify-between gap-3">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -1671,8 +1794,20 @@ export default function DetailDokumen() {
             </div>
           )}
 
+          {/* Lampiran sengaja tanpa identitas regulasi sendiri: relasi versi mengikuti dokumen induk */}
+          {!versiLoading && !versiError && versiData && versiData.jumlah_relasi === 0 && isLampiran && (
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-5 text-center text-xs text-gray-500" data-relasi-lampiran>
+              <Paperclip className="w-6 h-6 text-gray-400 mx-auto mb-2" />
+              <p className="font-semibold text-gray-700">Relasi mengikuti dokumen induk</p>
+              <p className="text-gray-500 mt-0.5">
+                Lampiran tidak memiliki riwayat versi sendiri.
+                {docTerkini?.induk && ' Lihat relasi pada dokumen induknya.'}
+              </p>
+            </div>
+          )}
+
           {/* Empty State: identitas belum lengkap (identity_key_kosong = true) */}
-          {!versiLoading && !versiError && versiData && versiData.jumlah_relasi === 0 && versiData.identity_key_kosong && (
+          {!versiLoading && !versiError && versiData && versiData.jumlah_relasi === 0 && versiData.identity_key_kosong && !isLampiran && (
             <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 flex items-start gap-3">
               <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -1687,7 +1822,7 @@ export default function DetailDokumen() {
           )}
 
           {/* Empty State: tidak ada relasi tetapi identitas lengkap */}
-          {!versiLoading && !versiError && versiData && versiData.jumlah_relasi === 0 && !versiData.identity_key_kosong && (
+          {!versiLoading && !versiError && versiData && versiData.jumlah_relasi === 0 && !versiData.identity_key_kosong && !isLampiran && (
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-5 text-center text-xs text-gray-500">
               <Layers className="w-6 h-6 text-gray-400 mx-auto mb-2" />
               <p className="font-semibold text-gray-700">Tidak ada riwayat perubahan atau relasi regulasi</p>
