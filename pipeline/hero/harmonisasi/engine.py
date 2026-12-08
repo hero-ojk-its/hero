@@ -86,6 +86,19 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+def _banding(nilai: float, ambang: float, label: str = "") -> str:
+    """``"0.618 < ambang 0.620"`` — presisi ditambah bila dua desimal membuatnya tampak sama.
+
+    Tanpa ini alasan bisa terbaca ``0.62 < 0.62`` (temuan UAT Fase 3-4 No 15): pembandingannya
+    benar, hanya tampilannya yang dibulatkan.
+    """
+    for d in (2, 3, 4):
+        a, b = f"{nilai:.{d}f}", f"{ambang:.{d}f}"
+        if a != b:
+            break
+    return f"{a} < {label}{b}"
+
+
 def load_config(path: str | Path | None = "config/harmonisasi.yaml") -> dict[str, Any]:
     cfg = json.loads(json.dumps(DEFAULTS))
     if path and Path(path).is_file():
@@ -562,11 +575,11 @@ def classify(d_text: str, match: CorpusArticle, sim: float, explicit: bool | set
             return ("memperjelas", 0.5 + 0.15 * min(1.0, (semantik - amb["topik_sama"]) / 0.15),
                     f"selaras/melengkapi: topik sama dengan {match.pasal} (kemiripan makna "
                     f"{semantik:.2f}, pihak yang diatur sama) tetapi mengatur aspek lain — redaksinya "
-                    f"berbeda (kemiripan {sim:.2f} < {t_same:.2f})", [])
+                    f"berbeda (kemiripan {_banding(sim, t_same)})", [])
         conf = min(1.0, 0.5 + 0.5 * (t_same - sim) / t_same)
         return ("pasal_baru", conf,
                 f"tidak ada pasal di korpus yang mengatur objek ini (kemiripan tertinggi "
-                f"{sim:.2f} < ambang objek sama {t_same:.2f})", [])
+                f"{_banding(sim, t_same, 'ambang objek sama ')})", [])
     above = min(1.0, 0.5 + 0.5 * (sim - t_same) / (1 - t_same))
     if not explicit and sama_pihak is False:
         return ("pasal_baru", min(1.0, 0.55 + 0.25 * above),
