@@ -176,3 +176,6 @@ tidak diubah isinya.
   tidak tertinggal sendirian di akhir halaman.
 - DOCX: paragraf pasal `keep_together` + `keep_with_next` (bila diikuti temuan/penanda); paragraf temuan dan
   penanda `keep_together`; rekap Butir 3 `keep_with_next`.
+
+### Nomor halaman
+- Setiap halaman PDF dan DOCX (Catatan Dinas dan Draft Tanggapan PoV) memuat "Halaman N dari M" rata tengah di kaki halaman (8,5 pt, abu-abu; DOCX memakai field `PAGE`/`NUMPAGES`), sedangkan kalimat `FOOTER_URD` tetap satu kali di akhir isi.

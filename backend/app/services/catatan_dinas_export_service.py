@@ -24,6 +24,7 @@ from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session
 
@@ -1028,15 +1029,98 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
         run_ai.font.size = Pt(8.5)
         run_ai.font.color.rgb = RGBColor(100, 100, 100)
 
+    _pasang_nomor_halaman_docx(doc)
+
     buf = io.BytesIO()
     doc.save(buf)
     buf.seek(0)
     return buf.getvalue()
 
 
+def _run_nomor_halaman_docx(teks: str) -> Any:
+    """Run w:r bergaya kaki halaman (8,5 pt, abu-abu) berisi `teks`."""
+    run = OxmlElement("w:r")
+    rpr = OxmlElement("w:rPr")
+    warna = OxmlElement("w:color")
+    warna.set(qn("w:val"), "787878")
+    ukuran = OxmlElement("w:sz")
+    ukuran.set(qn("w:val"), "17")  # setengah poin: 17 = 8,5 pt
+    rpr.append(warna)
+    rpr.append(ukuran)
+    run.append(rpr)
+    t = OxmlElement("w:t")
+    t.set(qn("xml:space"), "preserve")
+    t.text = teks
+    run.append(t)
+    return run
+
+
+def _field_docx(instr: str) -> Any:
+    """Field sederhana Word (w:fldSimple), mis. PAGE / NUMPAGES; diperbarui otomatis saat dokumen dibuka."""
+    fld = OxmlElement("w:fldSimple")
+    fld.set(qn("w:instr"), f" {instr} ")
+    fld.append(_run_nomor_halaman_docx("1"))
+    return fld
+
+
+def _pasang_nomor_halaman_docx(doc: Any) -> None:
+    """
+    Kaki halaman "Halaman {PAGE} dari {NUMPAGES}" rata tengah di semua section (nomor halaman ekspor).
+    Kalimat FOOTER_URD tetap di akhir isi, tidak dipindah ke kaki halaman.
+    """
+    for section in doc.sections:
+        footer = section.footer
+        footer.is_linked_to_previous = False
+        p = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
+        for child in list(p._p):
+            if child.tag != qn("w:pPr"):
+                p._p.remove(child)
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p._p.append(_run_nomor_halaman_docx("Halaman "))
+        p._p.append(_field_docx("PAGE"))
+        p._p.append(_run_nomor_halaman_docx(" dari "))
+        p._p.append(_field_docx("NUMPAGES"))
+
+
 # ==============================================================================
 # PERENDER PDF (REPORTLAB)
 # ==============================================================================
+
+# Kaki halaman PDF: di dalam margin bawah (25 mm), di bawah bingkai isi; tidak menimpa isi.
+_NOMOR_HALAMAN_Y = 12 * mm
+_NOMOR_HALAMAN_FONT = ("Times-Roman", 8.5)
+_NOMOR_HALAMAN_WARNA = colors.Color(120 / 255, 120 / 255, 120 / 255)
+
+
+class _KanvasNomorHalaman(rl_canvas.Canvas):
+    """
+    Canvas dua tahap: state tiap halaman disimpan saat showPage(), lalu "Halaman N dari M" digambar di save()
+    ketika jumlah halaman M sudah pasti.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._state_halaman: List[Dict[str, Any]] = []
+
+    def showPage(self) -> None:  # noqa: N802 (nama API reportlab)
+        self._state_halaman.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        total = len(self._state_halaman)
+        for state in self._state_halaman:
+            self.__dict__.update(state)
+            self._gambar_nomor_halaman(total)
+            super().showPage()
+        super().save()
+
+    def _gambar_nomor_halaman(self, total: int) -> None:
+        self.saveState()
+        self.setFont(*_NOMOR_HALAMAN_FONT)
+        self.setFillColor(_NOMOR_HALAMAN_WARNA)
+        lebar = self._pagesize[0]
+        self.drawCentredString(lebar / 2, _NOMOR_HALAMAN_Y, f"Halaman {self._pageNumber} dari {total}")
+        self.restoreState()
 
 
 def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
@@ -1050,7 +1134,7 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
         topMargin=25 * mm,
         bottomMargin=25 * mm,
     )
-    doc.build(susun_story_pdf(data))
+    doc.build(susun_story_pdf(data), canvasmaker=_KanvasNomorHalaman)
     buf.seek(0)
     return buf.getvalue()
 
