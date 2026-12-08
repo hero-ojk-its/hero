@@ -516,6 +516,9 @@ export interface DocumentItem {
   induk?: DokumenIndukRingkas | null;
   /** Hanya di GET /documents/{id}: lampiran aktif yang bisa diakses pengguna */
   lampiran?: DokumenLampiranRingkas[];
+  /** Hanya di GET /documents/{id}: false bila dokumen dinonaktifkan */
+  is_active?: boolean;
+  deactivated_reason?: string | null;
 }
 
 export interface DokumenIndukRingkas {
