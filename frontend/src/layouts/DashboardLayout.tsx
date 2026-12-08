@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
@@ -12,11 +12,24 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   History,
-  Users
+  Users,
+  Loader2,
 } from 'lucide-react';
-import { logout, getMe } from '../lib/authApi';
+import { logout, getMe, getStoredToken } from '../lib/authApi';
+import { ApiError, EVENT_SESI_HABIS } from '../lib/api';
 
 const STORAGE_KEY = 'hero_sidebar_collapsed';
+
+const LABEL_PERAN: Record<string, string> = {
+  analis: 'Analis',
+  admin_kb: 'Admin KB',
+  admin_sistem: 'Admin Sistem',
+  pilot_user: 'Pilot User',
+};
+
+function labelPeran(role: string): string {
+  return LABEL_PERAN[role] ?? role.replace(/_/g, ' ');
+}
 
 function readCollapsed(): boolean {
   try {
@@ -35,6 +48,13 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
   const [currentUser, setCurrentUser] = useState<{ nama_lengkap?: string; role?: string } | null>(null);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState<boolean>(false);
+  // Penjaga halaman: isi halaman baru tampil setelah status login diketahui.
+  const [aksesSiap, setAksesSiap] = useState<boolean>(false);
+  const authAktifRef = useRef<boolean>(false);
+  const locationRef = useRef(location);
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
 
   // Tutup dropdown profil saat klik di luar
   useEffect(() => {
@@ -48,29 +68,56 @@ export default function DashboardLayout() {
     return () => document.removeEventListener('click', handleClickOutside);
   }, [isProfileMenuOpen]);
 
-  // Ambil profil pengguna jika token tersedia
+  // Cek status login. Bila login aktif di server dan pengguna belum masuk / sesi habis,
+  // arahkan ke halaman login. Bila login nonaktif (AUTH_ENABLED=false) atau server tidak
+  // terjangkau, aplikasi tetap terbuka (backend tetap menjadi penjaga utama).
   useEffect(() => {
     let isMounted = true;
     const controller = new AbortController();
 
+    const arahkanKeLogin = (sesiHabis: boolean) => {
+      logout();
+      navigate('/login', {
+        replace: true,
+        state: { from: locationRef.current, sesiHabis },
+      });
+    };
+
+    const adaToken = Boolean(getStoredToken());
+
     getMe(controller.signal)
       .then((profile) => {
-        if (isMounted && profile.auth_enabled && (profile.nama_lengkap || profile.username)) {
+        if (!isMounted) return;
+        authAktifRef.current = profile.auth_enabled !== false;
+        if (profile.auth_enabled && (profile.nama_lengkap || profile.username)) {
           setCurrentUser({
             nama_lengkap: profile.nama_lengkap || profile.username,
             role: profile.role,
           });
         }
+        setAksesSiap(true);
       })
-      .catch(() => {
-        // Abaikan jika auth nonaktif atau token tidak ada
+      .catch((err: unknown) => {
+        if (!isMounted || controller.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 401) {
+          authAktifRef.current = true;
+          arahkanKeLogin(adaToken);
+          return;
+        }
+        setAksesSiap(true);
       });
+
+    const onSesiHabis = () => {
+      if (authAktifRef.current) arahkanKeLogin(true);
+    };
+    window.addEventListener(EVENT_SESI_HABIS, onSesiHabis);
 
     return () => {
       isMounted = false;
       controller.abort();
+      window.removeEventListener(EVENT_SESI_HABIS, onSesiHabis);
     };
-  }, []);
+  }, [navigate]);
 
   // Auto-collapse on narrow screen resize
   useEffect(() => {
@@ -107,7 +154,7 @@ export default function DashboardLayout() {
   ];
 
   const displayName = currentUser?.nama_lengkap || 'Pengguna';
-  const displayRole = currentUser?.role ? `Peran: ${currentUser.role}` : 'Pengguna HERO';
+  const displayRole = currentUser?.role ? labelPeran(currentUser.role) : 'Pengguna HERO';
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#F9FAFB] font-sans overflow-hidden">
@@ -158,14 +205,6 @@ export default function DashboardLayout() {
                   >
                     <Settings size={15} className="mr-2.5 text-gray-400" />
                     Pengaturan
-                  </Link>
-                  <Link
-                    to="/login"
-                    onClick={() => setIsProfileMenuOpen(false)}
-                    className="flex items-center px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition-colors"
-                  >
-                    <UserRound size={15} className="mr-2.5 text-gray-400" />
-                    Ganti Akun / Masuk
                   </Link>
                 </div>
 
@@ -253,53 +292,18 @@ export default function DashboardLayout() {
             </nav>
           </div>
 
-          {/* Bottom links */}
-          <div className="p-2 pt-3 border-t border-gray-100 space-y-1 shrink-0">
-            {(() => {
-              const isSettingsActive = location.pathname.startsWith('/settings');
-              return (
-                <Link
-                  to="/settings"
-                  title="Pengaturan"
-                  aria-label="Pengaturan"
-                  className={`relative flex items-center rounded-md transition-colors overflow-hidden ${
-                    collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
-                  } ${
-                    isSettingsActive
-                      ? 'bg-red-50 text-red-700 font-semibold'
-                      : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium'
-                  }`}
-                >
-                  {isSettingsActive && (
-                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-red-700 rounded-r-sm" />
-                  )}
-                  <Settings
-                    size={18}
-                    className={`shrink-0 ${isSettingsActive ? 'text-red-700' : 'text-gray-500'}`}
-                    aria-hidden="true"
-                  />
-                  {!collapsed && <span className="text-sm whitespace-nowrap">Pengaturan</span>}
-                </Link>
-              );
-            })()}
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Keluar"
-              title="Keluar"
-              className={`w-full flex items-center rounded-md transition-colors text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium overflow-hidden ${
-                collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
-              }`}
-            >
-              <LogOut size={18} className="shrink-0 text-gray-500" aria-hidden="true" />
-              {!collapsed && <span className="text-sm whitespace-nowrap">Keluar</span>}
-            </button>
-          </div>
         </aside>
 
         {/* Page Content */}
         <main className="flex-1 overflow-auto min-w-0 p-8">
-          <Outlet />
+          {aksesSiap ? (
+            <Outlet />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-gray-500" role="status">
+              <Loader2 size={18} className="mr-2 animate-spin text-gray-400" aria-hidden="true" />
+              Memeriksa sesi...
+            </div>
+          )}
         </main>
       </div>
     </div>

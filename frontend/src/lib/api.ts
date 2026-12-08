@@ -82,6 +82,9 @@ export interface FetchOptions extends RequestInit {
   timeout?: number;
 }
 
+/** Event global saat server membalas 401 (sesi habis atau belum masuk). */
+export const EVENT_SESI_HABIS = 'hero:sesi-habis';
+
 /**
  * Mengambil token autentikasi jika tersedia di browser storage.
  */
@@ -180,6 +183,11 @@ async function prepareAndFetchResponse(
     });
 
     if (!response.ok) {
+      // Token ditolak / belum masuk: beri tahu layout agar mengarahkan ke halaman login.
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(EVENT_SESI_HABIS));
+      }
+
       let errorDetail: unknown = null;
       const contentType = response.headers.get('content-type') || '';
       if (contentType.includes('application/json')) {
