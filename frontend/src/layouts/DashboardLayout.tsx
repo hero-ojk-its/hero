@@ -18,6 +18,17 @@ import { logout, getMe } from '../lib/authApi';
 
 const STORAGE_KEY = 'hero_sidebar_collapsed';
 
+const LABEL_PERAN: Record<string, string> = {
+  analis: 'Analis',
+  admin_kb: 'Admin KB',
+  admin_sistem: 'Admin Sistem',
+  pilot_user: 'Pilot User',
+};
+
+function labelPeran(role: string): string {
+  return LABEL_PERAN[role] ?? role.replace(/_/g, ' ');
+}
+
 function readCollapsed(): boolean {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -107,7 +118,7 @@ export default function DashboardLayout() {
   ];
 
   const displayName = currentUser?.nama_lengkap || 'Pengguna';
-  const displayRole = currentUser?.role ? `Peran: ${currentUser.role}` : 'Pengguna HERO';
+  const displayRole = currentUser?.role ? labelPeran(currentUser.role) : 'Pengguna HERO';
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#F9FAFB] font-sans overflow-hidden">
@@ -158,14 +169,6 @@ export default function DashboardLayout() {
                   >
                     <Settings size={15} className="mr-2.5 text-gray-400" />
                     Pengaturan
-                  </Link>
-                  <Link
-                    to="/login"
-                    onClick={() => setIsProfileMenuOpen(false)}
-                    className="flex items-center px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition-colors"
-                  >
-                    <UserRound size={15} className="mr-2.5 text-gray-400" />
-                    Ganti Akun / Masuk
                   </Link>
                 </div>
 
@@ -253,48 +256,6 @@ export default function DashboardLayout() {
             </nav>
           </div>
 
-          {/* Bottom links */}
-          <div className="p-2 pt-3 border-t border-gray-100 space-y-1 shrink-0">
-            {(() => {
-              const isSettingsActive = location.pathname.startsWith('/settings');
-              return (
-                <Link
-                  to="/settings"
-                  title="Pengaturan"
-                  aria-label="Pengaturan"
-                  className={`relative flex items-center rounded-md transition-colors overflow-hidden ${
-                    collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
-                  } ${
-                    isSettingsActive
-                      ? 'bg-red-50 text-red-700 font-semibold'
-                      : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium'
-                  }`}
-                >
-                  {isSettingsActive && (
-                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-red-700 rounded-r-sm" />
-                  )}
-                  <Settings
-                    size={18}
-                    className={`shrink-0 ${isSettingsActive ? 'text-red-700' : 'text-gray-500'}`}
-                    aria-hidden="true"
-                  />
-                  {!collapsed && <span className="text-sm whitespace-nowrap">Pengaturan</span>}
-                </Link>
-              );
-            })()}
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Keluar"
-              title="Keluar"
-              className={`w-full flex items-center rounded-md transition-colors text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium overflow-hidden ${
-                collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
-              }`}
-            >
-              <LogOut size={18} className="shrink-0 text-gray-500" aria-hidden="true" />
-              {!collapsed && <span className="text-sm whitespace-nowrap">Keluar</span>}
-            </button>
-          </div>
         </aside>
 
         {/* Page Content */}

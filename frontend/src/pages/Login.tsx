@@ -7,11 +7,13 @@ import {
   AlertTriangle,
   Loader2,
   ArrowRight,
-  Shield,
+  Info,
   Eye,
   EyeOff,
-  CheckCircle2,
   Clock,
+  BookOpen,
+  Scale,
+  FileText,
 } from 'lucide-react';
 import {
   login,
@@ -123,51 +125,74 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-gray-100 to-gray-200 flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 font-sans">
-      <div className="w-full max-w-md">
-        {/* Header Branding */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center space-x-2 mb-2">
-            <span className="text-3xl font-extrabold text-gray-900 tracking-tight">
-              HERO<span className="text-red-700">.</span>
-            </span>
-            <span className="text-gray-300 font-light text-2xl">|</span>
-            <span className="text-xs font-semibold text-gray-600 tracking-wider uppercase text-left leading-tight">
-              Regulasi Otomatis<br />Otoritas Jasa Keuangan
-            </span>
-          </div>
-          <p className="text-sm text-gray-500 mt-1">
-            Harmonisasi Elektronik Regulasi Otomatis
+    <div className="min-h-screen flex bg-gray-50 font-sans">
+      {/* Panel identitas (desktop) */}
+      <aside className="hidden lg:flex lg:w-[44%] xl:w-[40%] relative overflow-hidden bg-gradient-to-br from-red-800 via-red-700 to-red-900 text-white flex-col justify-between p-12">
+        <div
+          aria-hidden="true"
+          className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/5"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute -left-16 bottom-10 h-56 w-56 rounded-full bg-white/5"
+        />
+
+        <div className="relative">
+          <p className="text-3xl font-extrabold tracking-tight">
+            HERO<span className="text-red-200">.</span>
+          </p>
+          <p className="mt-1 text-xs font-semibold tracking-wider uppercase text-red-100/80">
+            Regulasi Otomatis OJK
           </p>
         </div>
 
-        {/* Notifikasi jika mode AUTH_ENABLED=false */}
-        {authEnabled === false && (
-          <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-sm flex items-start space-x-3 shadow-sm">
-            <Shield className="shrink-0 text-amber-600 mt-0.5" size={18} aria-hidden="true" />
-            <div className="flex-1">
-              <p className="font-semibold text-amber-900">Mode Pengembangan Aktif</p>
-              <p className="text-xs text-amber-700 mt-0.5">
-                Autentikasi saat ini dinonaktifkan di backend (<code>AUTH_ENABLED=false</code>). Anda dapat langsung menuju dashboard.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="mt-2 text-xs font-semibold text-amber-900 underline hover:text-amber-950 flex items-center space-x-1"
-              >
-                <span>Buka Dashboard Langsung</span>
-                <ArrowRight size={12} />
-              </button>
-            </div>
-          </div>
-        )}
+        <div className="relative max-w-sm">
+          <h1 className="text-3xl font-bold leading-tight">
+            Harmonisasi Elektronik Regulasi Otomatis
+          </h1>
+          <p className="mt-3 text-sm text-red-100/90 leading-relaxed">
+            Satu tempat untuk menelusuri regulasi, menganalisa rancangan, dan menyusun tanggapan.
+          </p>
 
-        {/* Card Formulir Login */}
-        <div className="bg-white rounded-2xl shadow-xl border border-gray-200/80 p-6 sm:p-8 backdrop-blur-sm">
-          <div className="mb-6">
-            <h2 className="text-xl font-bold text-gray-900">Masuk ke Sistem</h2>
-            <p className="text-xs text-gray-500 mt-1">
-              Gunakan kredensial akun terdaftar Anda untuk melanjutkan ke portal HERO.
+          <ul className="mt-8 space-y-4">
+            {[
+              { icon: BookOpen, judul: 'Knowledge Base', isi: 'Kumpulan regulasi beserta status keberlakuannya.' },
+              { icon: Scale, judul: 'Analisa & Harmonisasi', isi: 'Temukan irisan dan potensi konflik antar regulasi.' },
+              { icon: FileText, judul: 'Draft Tanggapan', isi: 'Susun tanggapan berbasis sudut pandang unit.' },
+            ].map(({ icon: Icon, judul, isi }) => (
+              <li key={judul} className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
+                  <Icon size={18} aria-hidden="true" />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">{judul}</span>
+                  <span className="block text-xs text-red-100/80">{isi}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <p className="relative text-xs text-red-100/70">
+          &copy; {new Date().getFullYear()} Otoritas Jasa Keuangan
+        </p>
+      </aside>
+
+      {/* Formulir masuk */}
+      <main className="flex-1 flex flex-col justify-center items-center px-5 py-10 sm:px-8">
+        <div className="w-full max-w-sm">
+          {/* Identitas ringkas (mobile) */}
+          <div className="lg:hidden text-center mb-8">
+            <p className="text-3xl font-extrabold text-gray-900 tracking-tight">
+              HERO<span className="text-red-700">.</span>
+            </p>
+            <p className="text-xs text-gray-500 mt-1">Harmonisasi Elektronik Regulasi Otomatis</p>
+          </div>
+
+          <div className="mb-7">
+            <h2 className="text-2xl font-bold text-gray-900 tracking-tight">Masuk ke HERO</h2>
+            <p className="text-sm text-gray-500 mt-1">
+              Gunakan akun yang sudah terdaftar.
             </p>
           </div>
 
@@ -175,7 +200,7 @@ export default function Login() {
           {error && (
             <div
               role="alert"
-              className={`mb-6 p-4 rounded-xl border text-sm flex items-start space-x-3 animate-in fade-in duration-200 ${
+              className={`mb-5 p-4 rounded-xl border text-sm flex items-start space-x-3 animate-in fade-in duration-200 ${
                 error.is429
                   ? 'bg-red-50 border-red-300 text-red-900'
                   : error.isNetworkError
@@ -221,13 +246,13 @@ export default function Login() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             {/* Input Username */}
             <div>
-              <label htmlFor="username" className="block text-xs font-semibold text-gray-700 mb-1">
-                Username / Identitas Pengguna
+              <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1.5">
+                Username
               </label>
-              <div className="relative rounded-lg shadow-sm">
+              <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                   <User size={16} aria-hidden="true" />
                 </div>
@@ -237,24 +262,22 @@ export default function Login() {
                   type="text"
                   autoComplete="username"
                   required
+                  autoFocus
                   disabled={isLoading}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="mis. raditya / analis_ojk"
-                  className="block w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600 focus:border-red-600 bg-white text-gray-900 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
+                  placeholder="Masukkan username"
+                  className="block w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600 bg-white text-gray-900 placeholder:text-gray-400 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
                 />
               </div>
-              <p className="text-[11px] text-gray-400 mt-1">
-                Username tidak peka huruf besar-kecil.
-              </p>
             </div>
 
             {/* Input Password */}
             <div>
-              <label htmlFor="password" className="block text-xs font-semibold text-gray-700 mb-1">
-                Kata Sandi
+              <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1.5">
+                Kata sandi
               </label>
-              <div className="relative rounded-lg shadow-sm">
+              <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                   <Lock size={16} aria-hidden="true" />
                 </div>
@@ -267,69 +290,73 @@ export default function Login() {
                   disabled={isLoading}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="block w-full pl-9 pr-10 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600 focus:border-red-600 bg-white text-gray-900 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
+                  placeholder="Masukkan kata sandi"
+                  className="block w-full pl-9 pr-10 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600 bg-white text-gray-900 placeholder:text-gray-400 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  tabIndex={-1}
                   aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors"
+                  className="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors rounded-r-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30"
                 >
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
-              <p className="text-[11px] text-gray-400 mt-1">
-                Kata sandi Anda dilindungi enkripsi bcrypt.
-              </p>
             </div>
 
             {/* Tombol Masuk */}
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isLoading || isLockedOut}
-                aria-busy={isLoading}
-                className="w-full py-2.5 px-4 rounded-lg bg-red-700 hover:bg-red-800 focus:outline-none focus:ring-2 focus:ring-red-600 focus:ring-offset-2 text-white font-medium text-sm transition-all flex items-center justify-center space-x-2 disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed shadow-sm active:scale-[0.99]"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                    <span>Memverifikasi...</span>
-                  </>
-                ) : isLockedOut ? (
-                  <>
-                    <Clock size={16} aria-hidden="true" />
-                    <span>Tunggu ({retryCountdown}s)</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Masuk ke HERO</span>
-                    <ArrowRight size={16} aria-hidden="true" />
-                  </>
-                )}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={isLoading || isLockedOut}
+              aria-busy={isLoading}
+              className="w-full py-2.5 px-4 rounded-lg bg-red-700 hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed shadow-sm cursor-pointer"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  <span>Memverifikasi...</span>
+                </>
+              ) : isLockedOut ? (
+                <>
+                  <Clock size={16} aria-hidden="true" />
+                  <span>Tunggu ({retryCountdown}s)</span>
+                </>
+              ) : (
+                <>
+                  <span>Masuk</span>
+                  <ArrowRight size={16} aria-hidden="true" />
+                </>
+              )}
+            </button>
           </form>
 
-          {/* Catatan Kebijakan Keamanan */}
-          <div className="mt-6 pt-5 border-t border-gray-100">
-            <div className="flex items-start space-x-2 text-[11px] text-gray-500">
-              <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                Sistem menerapkan pembatasan laju percobaan (rate limit) untuk mencegah serangan brute force. Akun akan terkunci sementara jika melebihi batas percobaan.
-              </span>
-            </div>
-          </div>
-        </div>
+          <p className="mt-6 text-xs text-gray-500 leading-relaxed">
+            Lupa kata sandi atau belum punya akun? Hubungi Admin Sistem unit Anda.
+          </p>
 
-        {/* Footer */}
-        <p className="text-center text-xs text-gray-400 mt-6">
-          &copy; {new Date().getFullYear()} Otoritas Jasa Keuangan (OJK). Seluruh Hak Cipta Dilindungi.
-        </p>
-      </div>
+          {/* Info jika login belum diaktifkan di server */}
+          {authEnabled === false && (
+            <div className="mt-6 flex items-start gap-2.5 rounded-lg border border-gray-200 bg-white p-3 text-xs text-gray-600">
+              <Info size={15} className="shrink-0 mt-px text-gray-400" aria-hidden="true" />
+              <div>
+                <p>Login belum diaktifkan di server, jadi HERO bisa dipakai tanpa masuk.</p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="mt-1 inline-flex items-center gap-1 font-semibold text-red-700 hover:text-red-800 cursor-pointer"
+                >
+                  Lanjut ke Dashboard
+                  <ArrowRight size={12} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <p className="lg:hidden text-center text-xs text-gray-400 mt-10">
+            &copy; {new Date().getFullYear()} Otoritas Jasa Keuangan
+          </p>
+        </div>
+      </main>
     </div>
   );
 }
-
