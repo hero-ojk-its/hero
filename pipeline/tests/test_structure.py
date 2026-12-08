@@ -223,6 +223,34 @@ def test_judul_bab_yang_tercetak_dua_baris_tidak_terpotong():
     assert "AUDIT INTERN" not in struct.articles[0].text
 
 
+def _pasal(teks):
+    return {a.number: a for a in parse_structure(pages(teks)).articles}
+
+
+def test_bagian_berurutan_belas_tidak_bocor_ke_pasal_sebelumnya():
+    # UAT Fase 3-4 No 10: "Bagian Kedua Belas" dulu terbaca Bagian "Kedua" berjudul
+    # "Belas", sehingga judul aslinya masuk ekor pasal sebelumnya.
+    a = _pasal("Pasal 25\nEmiten wajib mengungkapkan benturan kepentingan.\n\n"
+               "Bagian Kedua Belas\nPerpajakan\n\nPasal 26\nEmiten wajib membayar pajak.\n")
+    assert a["25"].text == "Emiten wajib mengungkapkan benturan kepentingan."
+    assert a["26"].bagian == "Bagian Kedua Belas Perpajakan"
+
+
+def test_judul_bagian_tanpa_kata_bagian_dibuang_dari_ekor_pasal():
+    # Matriks tanggapan: judul Bagian tercetak tanpa kata "Bagian" (Pasal 34 Agustus_03_in).
+    a = _pasal("Pasal 34\nDireksi wajib menyusun kebijakan.\nPenanganan Benturan Kepentingan\n\n"
+               "Pasal 35\nDireksi wajib mengungkapkan benturan kepentingan.\n")
+    assert a["34"].text == "Direksi wajib menyusun kebijakan."
+
+
+def test_ekor_pasal_dipertahankan_bila_bukan_judul():
+    # Setelah titik dua, baris berikutnya adalah isi (pasal perubahan), bukan judul.
+    a = _pasal("Pasal 1\nKetentuan Pasal 5 diubah, sehingga berbunyi sebagai berikut:\nCuti Besar\n\n"
+               "Pasal 2\nPeraturan ini mulai berlaku.\n")
+    assert a["1"].text.endswith("Cuti Besar")
+    # Kalimat yang terpotong ganti baris juga tidak dibuang.
+    a = _pasal("Pasal 1\nLaporan disampaikan kepada\nDewan Komisaris\n\nPasal 2\nCukup.\n")
+    assert a["1"].text.endswith("Dewan Komisaris")
 def test_judul_bab_mempertahankan_singkatan():
     # UAT Fase 1-2 No 22: "KP2KS" dulu terbaca "Kp2Ks" karena str.title().
     s = parse_structure(pages("BAB III\nKOMITE KP2KS DAN DIREKSI BPR\n\nPasal 5\nIsi pasal.\n"))

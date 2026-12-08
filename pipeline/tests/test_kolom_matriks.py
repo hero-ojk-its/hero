@@ -124,3 +124,15 @@ def test_tabel_satu_halaman_bukan_matriks(tmp_path):
     doc.close()
     with pymupdf.open(path) as d:
         assert rencana_matriks(d) is None
+
+
+def test_baris_judul_dengan_kepala_halaman_dibuang():
+    # UAT Fase 3-4 No 10: kepala halaman + pecahan logo + paraf jatuh ke pita judul tabel.
+    from hero.extract.kolom import _baris_judul, _samakan
+    judul = {_samakan(j) for j in ["Draft Peraturan", "Batang Tubuh", "Penjelasan",
+                                    "Tanggapan", "Usulan Perubahan"]}
+    assert _baris_judul(["RN OTORITAS JASA KEUANGAN Draft Peraturan Batang Tubuh",
+                         "Penjelasan", "Tanggapan Usulan Perubahan Cc."], judul)
+    # Isi sungguhan yang kebetulan menyebut satu judul kolom tetap dipertahankan.
+    assert not _baris_judul(["Penjelasan atas Pasal ini disampaikan kepada OJK."], judul)
+    assert not _baris_judul(["Batang Tubuh", "Penjelasan", "Direksi wajib menyusun kebijakan"], judul)
