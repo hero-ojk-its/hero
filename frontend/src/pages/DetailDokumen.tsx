@@ -513,6 +513,8 @@ export default function DetailDokumen() {
   // dokumen sebelumnya tidak terbawa saat berpindah induk <-> lampiran.
   const docTerkini = rawDoc && String(rawDoc.id) === String(id) ? rawDoc : null;
   const isLampiran = docTerkini?.is_attachment === true;
+  // Dokumen nonaktif (mis. dibuka dari "Buka Pembanding"): relasi versi hanya tersedia untuk dokumen aktif
+  const isNonaktif = docTerkini?.is_active === false;
   const idInduk = isLampiran ? docTerkini?.induk?.document_id ?? docTerkini?.parent_document_id ?? null : null;
   const daftarLampiran = docTerkini?.lampiran ?? [];
   const sektorSendiri = docTerkini ? labelBidang(docTerkini.bidang, '') : '';
@@ -811,9 +813,13 @@ export default function DetailDokumen() {
 
   const sourceInfo = getSourceDisplay(regulasi.sumber);
   // Warna & label berdasarkan nilai enum (statusKode dari API; data contoh memakai label lama)
-  const statusSumber = ('statusKode' in regulasi && regulasi.statusKode) || regulasi.status;
+  // Lampiran tidak punya status keberlakuan sendiri: tampilkan status induk bila tersedia
+  const statusInduk = isLampiran ? docTerkini?.induk?.status_keberlakuan || null : null;
+  const statusSumber = statusInduk || ('statusKode' in regulasi && regulasi.statusKode) || regulasi.status;
   const statusGaya = gayaStatusKeberlakuan(statusSumber);
-  const statusLabel = labelStatusKeberlakuan(statusSumber);
+  const statusLabel = statusInduk
+    ? `${labelStatusKeberlakuan(statusSumber)} (mengikuti induk)`
+    : labelStatusKeberlakuan(statusSumber);
 
   const displayTanggalPublikasi = ('tanggalPublikasi' in regulasi && regulasi.tanggalPublikasi)
     ? regulasi.tanggalPublikasi
@@ -1464,7 +1470,18 @@ export default function DetailDokumen() {
                 {labelLampiran(docTerkini?.attachment_label)}
               </span>
             )}
-            {isApiConfigured && Boolean(id) && rawDoc && (
+            {isNonaktif && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border bg-gray-100 text-gray-700 border-gray-300"
+                title={docTerkini?.deactivated_reason ? `Alasan: ${docTerkini.deactivated_reason}` : undefined}
+                data-lencana-nonaktif
+              >
+                <Lock className="w-3 h-3 shrink-0" />
+                Nonaktif
+              </span>
+            )}
+            {/* Status lampiran mengikuti induk, jadi tidak diubah dari halaman lampiran */}
+            {isApiConfigured && Boolean(id) && rawDoc && !isLampiran && (
               <button
                 type="button"
                 onClick={() => setIsStatusModalOpen(true)}
@@ -1728,7 +1745,7 @@ export default function DetailDokumen() {
           </div>
 
           {/* Status Keterangan Banner (jika tersedia dari backend) */}
-          {versiData?.status_keterangan && (
+          {versiData?.status_keterangan && !isLampiran && !isNonaktif && (
             <div className="mb-5 bg-blue-50/70 border border-blue-200 rounded-lg p-3 text-xs text-blue-900 flex items-start gap-2">
               <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <div>
@@ -1746,8 +1763,19 @@ export default function DetailDokumen() {
             </div>
           )}
 
+          {/* Dokumen nonaktif: endpoint relasi hanya melayani dokumen aktif, jadi bukan galat */}
+          {!versiLoading && isNonaktif && (
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-5 text-center text-xs text-gray-500" data-relasi-nonaktif>
+              <Lock className="w-6 h-6 text-gray-400 mx-auto mb-2" />
+              <p className="font-semibold text-gray-700">Dokumen ini nonaktif, jadi riwayat & relasi versinya tidak ditampilkan</p>
+              {docTerkini?.deactivated_reason && (
+                <p className="text-gray-500 mt-0.5">Alasan dinonaktifkan: {docTerkini.deactivated_reason}</p>
+              )}
+            </div>
+          )}
+
           {/* Error State */}
-          {!versiLoading && versiError && (
+          {!versiLoading && versiError && !isNonaktif && (
             <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start justify-between gap-3">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
