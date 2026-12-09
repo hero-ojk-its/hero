@@ -129,8 +129,8 @@ export default function KelolaPenggunaPanel() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-gray-900">User Management</h2>
-          <p className="text-sm text-gray-500 mt-0.5">
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">User Management</h1>
+          <p className="text-sm text-gray-500 mt-1">
             Kelola akun lokal, peran, dan status aktif pengguna HERO.
           </p>
         </div>
