@@ -12,7 +12,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   History,
-  Users,
   Loader2,
 } from 'lucide-react';
 import { logout, getMe, getStoredToken } from '../lib/authApi';
@@ -150,7 +149,6 @@ export default function DashboardLayout() {
     { name: 'Ingest Dokumen', path: '/ingest', icon: <FilePlus size={18} aria-hidden="true" /> },
     { name: 'Analisa Regulasi', path: '/analisa', icon: <Search size={18} aria-hidden="true" /> },
     { name: 'Audit Log', path: '/audit-logs', icon: <History size={18} aria-hidden="true" /> },
-    { name: 'Kelola Pengguna', path: '/users', icon: <Users size={18} aria-hidden="true" /> },
   ];
 
   const displayName = currentUser?.nama_lengkap || 'Pengguna';

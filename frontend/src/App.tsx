@@ -9,7 +9,6 @@ import KelolaKategori from './pages/KelolaKategori';
 import AnalisaRegulasi from './pages/AnalisaRegulasi';
 import Settings from './pages/Settings';
 import AuditLog from './pages/AuditLog';
-import KelolaPengguna from './pages/KelolaPengguna';
 import Login from './pages/Login';
 
 function App() {
@@ -29,8 +28,8 @@ function App() {
           <Route path="settings" element={<Settings />} />
           <Route path="audit-log" element={<AuditLog />} />
           <Route path="audit-logs" element={<AuditLog />} />
-          <Route path="users" element={<KelolaPengguna />} />
-          <Route path="pengguna" element={<KelolaPengguna />} />
+          <Route path="users" element={<Navigate to="/settings?tab=pengguna" replace />} />
+          <Route path="pengguna" element={<Navigate to="/settings?tab=pengguna" replace />} />
         </Route>
       </Routes>
     </HashRouter>
