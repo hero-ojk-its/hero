@@ -11,9 +11,6 @@ import {
   Eye,
   EyeOff,
   Clock,
-  BookOpen,
-  Scale,
-  FileText,
 } from 'lucide-react';
 import {
   login,
@@ -131,245 +128,188 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex bg-gray-50 font-sans">
-      {/* Panel identitas (desktop) */}
-      <aside className="hidden lg:flex lg:w-[44%] xl:w-[40%] relative overflow-hidden bg-gradient-to-br from-red-800 via-red-700 to-red-900 text-white flex-col justify-between p-12">
-        <div
-          aria-hidden="true"
-          className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/5"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -left-16 bottom-10 h-56 w-56 rounded-full bg-white/5"
-        />
+    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-red-800 via-red-700 to-red-900 font-sans flex flex-col items-center justify-center px-4 py-10">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-white/5" />
+      <div aria-hidden="true" className="pointer-events-none absolute -left-24 -bottom-24 h-80 w-80 rounded-full bg-white/5" />
 
-        <div className="relative">
-          <p className="text-3xl font-extrabold tracking-tight">
-            HERO<span className="text-red-200">.</span>
-          </p>
-          <p className="mt-1 text-xs font-semibold tracking-wider uppercase text-red-100/80">
-            Regulasi Otomatis OJK
-          </p>
-        </div>
-
-        <div className="relative max-w-sm">
-          <h1 className="text-3xl font-bold leading-tight">
-            Harmonisasi Elektronik Regulasi Otomatis
-          </h1>
-          <p className="mt-3 text-sm text-red-100/90 leading-relaxed">
-            Satu tempat untuk menelusuri regulasi, menganalisa rancangan, dan menyusun tanggapan.
-          </p>
-
-          <ul className="mt-8 space-y-4">
-            {[
-              { icon: BookOpen, judul: 'Knowledge Base', isi: 'Kumpulan regulasi beserta status keberlakuannya.' },
-              { icon: Scale, judul: 'Analisa & Harmonisasi', isi: 'Temukan irisan dan potensi konflik antar regulasi.' },
-              { icon: FileText, judul: 'Draft Tanggapan', isi: 'Susun tanggapan berbasis sudut pandang unit.' },
-            ].map(({ icon: Icon, judul, isi }) => (
-              <li key={judul} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
-                  <Icon size={18} aria-hidden="true" />
-                </span>
-                <span>
-                  <span className="block text-sm font-semibold">{judul}</span>
-                  <span className="block text-xs text-red-100/80">{isi}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <p className="relative text-xs text-red-100/70">
-          &copy; {new Date().getFullYear()} Otoritas Jasa Keuangan
-        </p>
-      </aside>
-
-      {/* Formulir masuk */}
-      <main className="flex-1 flex flex-col justify-center items-center px-5 py-10 sm:px-8">
-        <div className="w-full max-w-sm">
-          {/* Identitas ringkas (mobile) */}
-          <div className="lg:hidden text-center mb-8">
+      <main className="relative w-full max-w-md">
+        <div className="rounded-2xl bg-white shadow-2xl shadow-black/20 px-6 py-8 sm:px-9 sm:py-10">
+          <div className="text-center mb-7">
             <p className="text-3xl font-extrabold text-gray-900 tracking-tight">
               HERO<span className="text-red-700">.</span>
             </p>
-            <p className="text-xs text-gray-500 mt-1">Harmonisasi Elektronik Regulasi Otomatis</p>
+            <h1 className="mt-4 text-xl font-bold text-gray-900">Masuk ke HERO</h1>
+            <p className="text-sm text-gray-500 mt-1">Gunakan akun yang sudah terdaftar.</p>
           </div>
 
-          <div className="mb-7">
-            <h2 className="text-2xl font-bold text-gray-900 tracking-tight">Masuk ke HERO</h2>
-            <p className="text-sm text-gray-500 mt-1">
-              Gunakan akun yang sudah terdaftar.
-            </p>
-          </div>
-
-          {/* Info sesi habis (diarahkan dari halaman lain) */}
-          {!error && (location.state as LoginState | null)?.sesiHabis && (
-            <div role="status" className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
-              <Clock size={16} className="shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
-              <span>Sesi Anda telah berakhir. Silakan masuk kembali untuk melanjutkan.</span>
-            </div>
-          )}
-
-          {/* Kotak Pesan Galat */}
-          {error && (
-            <div
-              role="alert"
-              className={`mb-5 p-4 rounded-xl border text-sm flex items-start space-x-3 animate-in fade-in duration-200 ${
-                error.is429
-                  ? 'bg-red-50 border-red-300 text-red-900'
-                  : error.isNetworkError
-                  ? 'bg-orange-50 border-orange-200 text-orange-900'
-                  : error.is5xx
-                  ? 'bg-rose-50 border-rose-200 text-rose-900'
-                  : 'bg-red-50 border-red-200 text-red-800'
-              }`}
-            >
-              <div className="shrink-0 mt-0.5">
-                {error.is429 ? (
-                  <AlertTriangle className="text-red-700" size={20} aria-hidden="true" />
-                ) : (
-                  <AlertCircle
-                    className={error.isNetworkError ? 'text-orange-600' : 'text-red-600'}
-                    size={20}
-                    aria-hidden="true"
-                  />
-                )}
+            {/* Info sesi habis (diarahkan dari halaman lain) */}
+            {!error && (location.state as LoginState | null)?.sesiHabis && (
+              <div role="status" className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+                <Clock size={16} className="shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
+                <span>Sesi Anda telah berakhir. Silakan masuk kembali untuk melanjutkan.</span>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm leading-tight">{error.title}</p>
-                {/* Tampilkan pesan backend tanpa diganti pesan generik */}
-                <p className="text-xs mt-1 text-gray-700 whitespace-pre-line leading-relaxed">
-                  {error.message}
-                </p>
+            )}
 
-                {/* Indikator waktu tunggu jika Retry-After tersedia */}
-                {isLockedOut && (
-                  <div className="mt-2.5 pt-2 border-t border-red-200/60 flex items-center space-x-1.5 text-xs font-medium text-red-800">
-                    <Clock size={14} className="text-red-700 shrink-0" aria-hidden="true" />
-                    <span>
-                      Dapat mencoba kembali dalam:{' '}
-                      <strong className="font-bold tabular-nums">
-                        {retryCountdown >= 60
-                          ? `${Math.floor(retryCountdown / 60)}m ${retryCountdown % 60}s`
-                          : `${retryCountdown} detik`}
-                      </strong>
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-            {/* Input Username */}
-            <div>
-              <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1.5">
-                Username
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                  <User size={16} aria-hidden="true" />
+            {/* Kotak Pesan Galat */}
+            {error && (
+              <div
+                role="alert"
+                className={`mb-5 p-4 rounded-xl border text-sm flex items-start space-x-3 animate-in fade-in duration-200 ${
+                  error.is429
+                    ? 'bg-red-50 border-red-300 text-red-900'
+                    : error.isNetworkError
+                    ? 'bg-orange-50 border-orange-200 text-orange-900'
+                    : error.is5xx
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : 'bg-red-50 border-red-200 text-red-800'
+                }`}
+              >
+                <div className="shrink-0 mt-0.5">
+                  {error.is429 ? (
+                    <AlertTriangle className="text-red-700" size={20} aria-hidden="true" />
+                  ) : (
+                    <AlertCircle
+                      className={error.isNetworkError ? 'text-orange-600' : 'text-red-600'}
+                      size={20}
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
-                <input
-                  id="username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  required
-                  autoFocus
-                  disabled={isLoading}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Masukkan username"
-                  className="block w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600 bg-white text-gray-900 placeholder:text-gray-400 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
-                />
-              </div>
-            </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-sm leading-tight">{error.title}</p>
+                  {/* Tampilkan pesan backend tanpa diganti pesan generik */}
+                  <p className="text-xs mt-1 text-gray-700 whitespace-pre-line leading-relaxed">
+                    {error.message}
+                  </p>
 
-            {/* Input Password */}
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1.5">
-                Kata sandi
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                  <Lock size={16} aria-hidden="true" />
+                  {/* Indikator waktu tunggu jika Retry-After tersedia */}
+                  {isLockedOut && (
+                    <div className="mt-2.5 pt-2 border-t border-red-200/60 flex items-center space-x-1.5 text-xs font-medium text-red-800">
+                      <Clock size={14} className="text-red-700 shrink-0" aria-hidden="true" />
+                      <span>
+                        Dapat mencoba kembali dalam:{' '}
+                        <strong className="font-bold tabular-nums">
+                          {retryCountdown >= 60
+                            ? `${Math.floor(retryCountdown / 60)}m ${retryCountdown % 60}s`
+                            : `${retryCountdown} detik`}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
                 </div>
-                <input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  disabled={isLoading}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi"
-                  className="block w-full pl-9 pr-10 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600 bg-white text-gray-900 placeholder:text-gray-400 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                  className="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors rounded-r-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30"
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
               </div>
-            </div>
+            )}
 
-            {/* Tombol Masuk */}
-            <button
-              type="submit"
-              disabled={isLoading || isLockedOut}
-              aria-busy={isLoading}
-              className="w-full py-2.5 px-4 rounded-lg bg-red-700 hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed shadow-sm cursor-pointer"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                  <span>Memverifikasi...</span>
-                </>
-              ) : isLockedOut ? (
-                <>
-                  <Clock size={16} aria-hidden="true" />
-                  <span>Tunggu ({retryCountdown}s)</span>
-                </>
-              ) : (
-                <>
-                  <span>Masuk</span>
-                  <ArrowRight size={16} aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </form>
-
-          <p className="mt-6 text-xs text-gray-500 leading-relaxed">
-            Lupa kata sandi atau belum punya akun? Hubungi Admin Sistem unit Anda.
-          </p>
-
-          {/* Info jika login belum diaktifkan di server */}
-          {authEnabled === false && (
-            <div className="mt-6 flex items-start gap-2.5 rounded-lg border border-gray-200 bg-white p-3 text-xs text-gray-600">
-              <Info size={15} className="shrink-0 mt-px text-gray-400" aria-hidden="true" />
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              {/* Input Username */}
               <div>
-                <p>Login belum diaktifkan di server, jadi HERO bisa dipakai tanpa masuk.</p>
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  className="mt-1 inline-flex items-center gap-1 font-semibold text-red-700 hover:text-red-800 cursor-pointer"
-                >
-                  Lanjut ke Dashboard
-                  <ArrowRight size={12} aria-hidden="true" />
-                </button>
+                <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Username
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                    <User size={16} aria-hidden="true" />
+                  </div>
+                  <input
+                    id="username"
+                    name="username"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    autoFocus
+                    disabled={isLoading}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Masukkan username"
+                    className="block w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600 bg-white text-gray-900 placeholder:text-gray-400 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
+                  />
+                </div>
               </div>
-            </div>
-          )}
 
-          <p className="lg:hidden text-center text-xs text-gray-400 mt-10">
-            &copy; {new Date().getFullYear()} Otoritas Jasa Keuangan
+              {/* Input Password */}
+              <div>
+                <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Kata sandi
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                    <Lock size={16} aria-hidden="true" />
+                  </div>
+                  <input
+                    id="password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    disabled={isLoading}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
+                    className="block w-full pl-9 pr-10 py-2.5 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600 bg-white text-gray-900 placeholder:text-gray-400 disabled:bg-gray-100 disabled:text-gray-500 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors rounded-r-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30"
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Tombol Masuk */}
+              <button
+                type="submit"
+                disabled={isLoading || isLockedOut}
+                aria-busy={isLoading}
+                className="w-full py-2.5 px-4 rounded-lg bg-red-700 hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed shadow-sm cursor-pointer"
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                    <span>Memverifikasi...</span>
+                  </>
+                ) : isLockedOut ? (
+                  <>
+                    <Clock size={16} aria-hidden="true" />
+                    <span>Tunggu ({retryCountdown}s)</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Masuk</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </form>
+
+          <p className="mt-5 text-center text-xs text-gray-500">
+            Lupa kata sandi atau belum punya akun? Hubungi Admin Sistem.
           </p>
+
+            {/* Info jika login belum diaktifkan di server */}
+            {authEnabled === false && (
+              <div className="mt-5 flex items-start gap-2.5 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600">
+                <Info size={15} className="shrink-0 mt-px text-gray-400" aria-hidden="true" />
+                <div>
+                  <p>Login belum diaktifkan di server, jadi HERO bisa dipakai tanpa masuk.</p>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className="mt-1 inline-flex items-center gap-1 font-semibold text-red-700 hover:text-red-800 cursor-pointer"
+                  >
+                    Lanjut ke Dashboard
+                    <ArrowRight size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
         </div>
+
+        <p className="mt-6 text-center text-xs text-white/70">
+          &copy; {new Date().getFullYear()} Otoritas Jasa Keuangan
+        </p>
       </main>
     </div>
   );
