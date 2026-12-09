@@ -72,6 +72,37 @@ export async function getUsers(
   return apiFetch<UserResponse[]>(`/api/v1/users/${qs}`, { signal });
 }
 
+export type UserCreateIn = components['schemas']['UserCreateIn'];
+export type UserUpdateIn = components['schemas']['UserUpdateIn'];
+
+/**
+ * Membuat akun pengguna lokal baru (POST /api/v1/users/).
+ */
+export async function createUser(payload: UserCreateIn, signal?: AbortSignal): Promise<UserResponse> {
+  return apiFetch<UserResponse>('/api/v1/users/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+/**
+ * Memperbarui peran, status aktif, nama, atau unit kerja pengguna (PATCH /api/v1/users/{id}).
+ */
+export async function updateUser(
+  userId: number,
+  payload: UserUpdateIn,
+  signal?: AbortSignal
+): Promise<UserResponse> {
+  return apiFetch<UserResponse>(`/api/v1/users/${userId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
 export interface SafeErrorMessage {
   title: string;
   message: string;
