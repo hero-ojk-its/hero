@@ -6,6 +6,8 @@ Keluaran di bawah **disusun otomatis (mode Deterministik, tanpa layanan AI)** da
 
 **Validasi pilot user (M4):** `hero tanggapan lembar <doc_id…>` membuat lembar penilaian *buta* (semua pasal yang ditandai + sampel pasal tak ditandai); `hero tanggapan nilai <lembar…>` menghitung presisi/recall dan topik yang paling sering salah. Langkah di server: `RUNBOOK_SERVER_FASE3_4.md` §9.
 
+**Susunan keluaran (pembaruan 11 Desember 2026).** Atas permintaan mitra, draft tanggapan kini disusun sebagai **kop → Pembahasan → Usulan Tanggapan → lampiran matriks per pasal**: pembahasan pasal dan usulan tanggapannya dipisah menjadi dua butir, dan rincian per pasal (pembahasan, temuan harmonisasi, usulan) ikut sebagai halaman lampiran berbentuk tabel pada ekspor DOCX/PDF. Contoh di bawah dibuat sebelum perubahan itu, sehingga masih memakai butir "Latar Belakang" dan "Pokok Tanggapan"; isi narasi dan usulan per pasal tidak berubah.
+
 Ulangi untuk draft mana pun: `hero tanggapan susun <doc_id|berkas.pdf> --md draft.md -o draft.json` atau `POST /tanggapan/{document_id}` di layanan analisa.
 
 | Draft uji | Pasal | Berdampak (tinggi/sedang/rendah) | Wajib ditanggapi | Waktu |

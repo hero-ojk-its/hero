@@ -447,7 +447,8 @@ def susun_tanggapan(judul: str, articles: list[dict[str, Any]], profil: Profil,
     berdampak = [p for p in hasil if p.skor > 0 or p.wajib or sertakan_tidak_berdampak]
     per_tingkat = {t: sum(p.tingkat == t for p in hasil) for t in ("tinggi", "sedang", "rendah", "tidak")}
     perihal = _perihal(judul)
-    surat = _surat(judul, perihal, profil, [p for p in hasil if p.wajib], harmonisasi, len(hasil))
+    surat = _surat(judul, perihal, profil, [p for p in hasil if p.wajib], harmonisasi, len(hasil),
+                   berdampak)
     ringkasan = {"pasal_draft": len(hasil), "pasal_berdampak": len(berdampak),
                  "per_tingkat": per_tingkat, "wajib_ditanggapi": kelengkapan["wajib"],
                  "dengan_temuan_harmonisasi": sum(1 for p in hasil if p.harmonisasi),
@@ -465,10 +466,26 @@ def _topik_terbanyak(hasil: list[PasalTanggapan]) -> list[dict[str, Any]]:
     return [{"topik": k, "pasal": v} for k, v in sorted(hitung.items(), key=lambda x: -x[1])[:5]]
 
 
+def _baris_matriks(daftar: list[PasalTanggapan]) -> list[dict[str, Any]]:
+    """Baris lampiran matriks: satu baris per pasal berdampak (bukan hanya yang wajib ditanggapi)."""
+    baris = []
+    for p in daftar:
+        h = p.harmonisasi or {}
+        baris.append({
+            "pasal": p.pasal, "halaman": p.halaman, "tingkat": p.tingkat,
+            "pembahasan": p.narasi or _ringkas_kutipan(p.kutipan),
+            "temuan": h.get("istilah"), "pembanding": _nama_pembanding(h) if h else None,
+            "usulan": p.usulan, "wajib": bool(p.wajib), "dasar": p.dasar,
+        })
+    return baris
+
+
 def _surat(judul: str, perihal: str, profil: Profil, wajib: list[PasalTanggapan],
-           harmonisasi: dict[str, Any] | None, n_pasal: int) -> dict[str, Any]:
-    """Susunan catatan dinas (Weekly #10). Bentuk baku surat tanggapan DPEA (TD-08) belum diterima;
-    struktur ini mengikuti kop yang sudah disepakati dan butir yang dipakai ekspor Catatan Dinas backend."""
+           harmonisasi: dict[str, Any] | None, n_pasal: int,
+           berdampak: list[PasalTanggapan] | None = None) -> dict[str, Any]:
+    """Susunan catatan dinas (Weekly #10) dengan susunan keluaran yang diminta mitra 1 Des:
+    kop, Pembahasan, Usulan Tanggapan, lalu lampiran matriks per pasal. Bentuk baku surat
+    tanggapan DPEA (TD-08) belum diterima; kop mengikuti yang sudah disepakati."""
     nama = judul.strip()
     pokok = [{"pasal": p.pasal, "halaman": p.halaman, "narasi": p.narasi, "usulan": p.usulan,
               "temuan": (p.harmonisasi or {}).get("istilah"), "dasar": p.dasar} for p in wajib]
@@ -482,7 +499,13 @@ def _surat(judul: str, perihal: str, profil: Profil, wajib: list[PasalTanggapan]
                          f"yang secara langsung berdampak pada tugas dan fungsi unit.")
     else:
         pembuka_pokok = (f"Berdasarkan penelaahan dari sudut pandang {profil.nama}, terdapat {len(pokok)} "
-                         f"pasal yang perlu mendapat tanggapan, yaitu:")
+                         f"pasal yang perlu mendapat tanggapan, dengan pembahasan sebagai berikut:")
+    if not pokok:
+        pembuka_usulan = ("Dengan demikian kami tidak mengusulkan perubahan atas rancangan tersebut. "
+                          "Rincian penelaahan per pasal kami lampirkan dalam bentuk matriks.")
+    else:
+        pembuka_usulan = ("Sehubungan dengan pembahasan di atas, kami mengusulkan tanggapan sebagai "
+                          "berikut (rincian per pasal pada lampiran matriks):")
     return {
         "kepada": "Kepala Departemen",
         "dari": "Analis Eksekutif",
@@ -491,14 +514,21 @@ def _surat(judul: str, perihal: str, profil: Profil, wajib: list[PasalTanggapan]
         "pembuka": (f"Sehubungan dengan permintaan tanggapan atas {nama}, bersama ini kami sampaikan "
                     f"tanggapan dari sudut pandang {profil.nama} sebagai berikut:"),
         "butir": [
-            {"nomor": 1, "judul": "Latar Belakang",
+            {"nomor": 1, "judul": "Pembahasan",
              "isi": (f"Draft mengatur tentang {perihal or nama} dan terdiri atas {n_pasal} pasal yang "
                      f"terbaca. Penelaahan difokuskan pada pasal yang berdampak pada tugas {profil.nama}, "
-                     f"yaitu {profil.tugas[:1].lower()}{profil.tugas[1:].rstrip('.')}.")},
-            {"nomor": 2, "judul": "Pokok Tanggapan", "isi": pembuka_pokok, "pasal": pokok},
+                     f"yaitu {profil.tugas[:1].lower()}{profil.tugas[1:].rstrip('.')}. {pembuka_pokok}"),
+             "pasal": pokok, "tampil": "narasi"},
+            {"nomor": 2, "judul": "Usulan Tanggapan", "isi": pembuka_usulan,
+             "pasal": pokok, "tampil": "usulan"},
             *([{"nomor": 3, "judul": "Hal Lain", "isi": " ".join(lain)}] if lain else []),
         ],
         "penutup": "Demikian kami sampaikan, atas perhatian Bapak/Ibu kami ucapkan terima kasih.",
+        "lampiran": {
+            "judul": "Matriks Tanggapan per Pasal",
+            "kolom": ["Pasal", "Pembahasan", "Temuan Harmonisasi", "Usulan Tanggapan"],
+            "baris": _baris_matriks(berdampak if berdampak is not None else wajib),
+        },
     }
 
 
@@ -511,12 +541,36 @@ def render_markdown(lap: LaporanTanggapan, maks_pasal: int | None = None) -> str
         out.append(f"{b['nomor']}. **{b['judul']}**  ")
         out.append(f"   {b['isi']}")
         pasal = b.get("pasal") or []
+        tampil = b.get("tampil")
         for i, p in enumerate(pasal[:maks_pasal] if maks_pasal else pasal):
             huruf = chr(ord("a") + i) if i < 26 else f"{i + 1}"
             tag = f" *(temuan harmonisasi: {p['temuan']})*" if p.get("temuan") else ""
-            out.append(f"   {huruf}. {p['narasi']}{tag} {p['usulan']}")
+            if tampil == "narasi":
+                teks = f"{p['narasi']}{tag}"
+            elif tampil == "usulan":
+                teks = f"**{p['pasal']}** — {p['usulan']}"
+            else:
+                teks = f"{p['narasi']}{tag} {p['usulan']}"
+            out.append(f"   {huruf}. {teks}")
         if maks_pasal and len(pasal) > maks_pasal:
             out.append(f"   … {len(pasal) - maks_pasal} pasal lain (lihat keluaran JSON).")
+        out.append("")
+    lampiran = s.get("lampiran") or {}
+    baris = lampiran.get("baris") or []
+    if baris:
+        out += [f"**Lampiran — {lampiran.get('judul', 'Matriks Tanggapan per Pasal')}**", ""]
+        kolom = lampiran.get("kolom") or ["Pasal", "Pembahasan", "Temuan Harmonisasi", "Usulan Tanggapan"]
+        out.append("| " + " | ".join(kolom) + " |")
+        out.append("|" + "|".join([" --- "] * len(kolom)) + "|")
+        for r in baris[:maks_pasal] if maks_pasal else baris:
+            pasal_sel = r["pasal"] + (f" (hal. {r['halaman']})" if r.get("halaman") else "")
+            temuan_sel = r.get("temuan") or "—"
+            if r.get("temuan") and r.get("pembanding"):
+                temuan_sel = f"{r['temuan']} — {r['pembanding']}"
+            sel = [pasal_sel, r.get("pembahasan") or "—", temuan_sel, r.get("usulan") or "—"]
+            out.append("| " + " | ".join(c.replace("|", "/").replace("\n", " ") for c in sel) + " |")
+        if maks_pasal and len(baris) > maks_pasal:
+            out.append(f"| … {len(baris) - maks_pasal} pasal lain | | | |")
         out.append("")
     out += [s["penutup"], "", f"> {lap.catatan}", "",
             f"Kelengkapan: {lap.kelengkapan['keterangan']}. Pasal berdampak: "
