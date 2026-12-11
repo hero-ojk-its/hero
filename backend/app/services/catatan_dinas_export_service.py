@@ -25,7 +25,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
-from reportlab.platypus import HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (HRFlowable, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer,
+                                Table, TableStyle)
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -283,6 +284,15 @@ class ButirItem:
 
 
 @dataclass
+class LampiranMatriks:
+    """Tabel lampiran: satu baris per pasal. `baris` sudah berupa teks siap cetak, kolomnya sejajar `kolom`."""
+
+    judul: str
+    kolom: List[str]
+    baris: List[List[str]]
+
+
+@dataclass
 class CatatanDinasData:
     nomor_cd: str
     is_konsep: bool
@@ -300,6 +310,10 @@ class CatatanDinasData:
     tampilkan_judul_butir: bool = False
     # Pernyataan "Draft / Rekomendasi" di bawah blok identitas, sebelum kalimat pembuka (selain footer_urd).
     pernyataan_draft: Optional[str] = None
+    # Lampiran matriks per pasal di halaman terpisah (susunan keluaran PoV yang diminta mitra 1 Des:
+    # kop, Pembahasan, Usulan Tanggapan, lampiran matriks). None: tidak ada lampiran (Catatan Dinas
+    # harmonisasi tidak berubah).
+    lampiran_matriks: Optional["LampiranMatriks"] = None
 
 
 def slug_judul_berkas(teks: str) -> str:
@@ -1029,12 +1043,45 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
         run_ai.font.size = Pt(8.5)
         run_ai.font.color.rgb = RGBColor(100, 100, 100)
 
+    if data.lampiran_matriks and data.lampiran_matriks.baris:
+        _tulis_lampiran_matriks_docx(doc, data.lampiran_matriks)
+
     _pasang_nomor_halaman_docx(doc)
 
     buf = io.BytesIO()
     doc.save(buf)
     buf.seek(0)
     return buf.getvalue()
+
+
+def _tulis_lampiran_matriks_docx(doc: Any, lampiran: "LampiranMatriks") -> None:
+    """Lampiran matriks di halaman baru: judul lalu satu tabel berbingkai, satu baris per pasal."""
+    doc.add_page_break()
+    p_judul = doc.add_paragraph()
+    p_judul.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_judul.paragraph_format.space_after = Pt(10)
+    run_judul = p_judul.add_run(f"LAMPIRAN\n{lampiran.judul.upper()}")
+    run_judul.bold = True
+
+    tabel = doc.add_table(rows=1, cols=len(lampiran.kolom))
+    tabel.style = "Table Grid"
+    tabel.alignment = WD_TABLE_ALIGNMENT.CENTER
+    for idx, nama in enumerate(lampiran.kolom):
+        sel = tabel.rows[0].cells[idx]
+        sel.text = ""
+        run = sel.paragraphs[0].add_run(nama)
+        run.bold = True
+        run.font.size = Pt(9)
+        sel.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    for baris in lampiran.baris:
+        sel_baris = tabel.add_row().cells
+        for idx in range(len(lampiran.kolom)):
+            nilai = baris[idx] if idx < len(baris) else ""
+            sel = sel_baris[idx]
+            sel.text = ""
+            run = sel.paragraphs[0].add_run(nilai or "-")
+            run.font.size = Pt(9)
+            sel.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
 
 
 def _run_nomor_halaman_docx(teks: str) -> Any:
@@ -1416,7 +1463,46 @@ def susun_story_pdf(data: CatatanDinasData) -> List[Any]:
     if data.ai_footnote:
         story.append(Paragraph(f"*{html.escape(data.ai_footnote)}", style_foot))
 
+    # 8. Lampiran matriks per pasal (halaman terpisah)
+    if data.lampiran_matriks and data.lampiran_matriks.baris:
+        story.extend(_flowable_lampiran_matriks(data.lampiran_matriks, style_body))
+
     return story
+
+
+def _flowable_lampiran_matriks(lampiran: LampiranMatriks, style_body: ParagraphStyle) -> List[Any]:
+    """Lampiran matriks PDF: halaman baru, judul, lalu tabel berbingkai satu baris per pasal."""
+    style_judul = ParagraphStyle("LampiranJudul", parent=style_body, alignment=TA_CENTER,
+                                 fontName="Helvetica-Bold", fontSize=10, leading=13, spaceAfter=10)
+    style_sel = ParagraphStyle("LampiranSel", parent=style_body, alignment=TA_JUSTIFY,
+                               fontSize=7.5, leading=9.5, spaceAfter=0)
+    style_kepala = ParagraphStyle("LampiranKepala", parent=style_sel, alignment=TA_CENTER,
+                                  fontName="Helvetica-Bold")
+
+    n = len(lampiran.kolom)
+    lebar_total = 160.0
+    # Kolom pertama (nama pasal) sempit; kolom teks berbagi sisanya rata.
+    lebar = [22.0] + [(lebar_total - 22.0) / (n - 1)] * (n - 1) if n > 1 else [lebar_total]
+
+    data_tabel: List[List[Any]] = [[Paragraph(html.escape(k), style_kepala) for k in lampiran.kolom]]
+    for baris in lampiran.baris:
+        data_tabel.append([
+            Paragraph(html.escape(baris[i] if i < len(baris) else "") or "-", style_sel) for i in range(n)
+        ])
+
+    tabel = Table(data_tabel, colWidths=[w * mm for w in lebar], repeatRows=1)
+    tabel.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#999999")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EEEEEE")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    return [PageBreak(),
+            Paragraph(f"LAMPIRAN<br/>{html.escape(lampiran.judul.upper())}", style_judul),
+            tabel]
 
 
 # ==============================================================================
