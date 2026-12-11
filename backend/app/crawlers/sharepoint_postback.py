@@ -52,6 +52,20 @@ MONTH_NAMES_ID = {
 }
 
 
+# Halaman detail satu peraturan: ".../regulasi/[...]/Pages/<nama>.aspx", bukan halaman daftar
+# ("Default.aspx"). Pengguna (UAT 1.3) memasukkan alamat seperti ini untuk mengambil satu
+# peraturan; dulu alamat itu dibaca sebagai halaman daftar sehingga hasilnya 0 PDF.
+_DETAIL_PATH = re.compile(r"/regulasi/(?:[^?#]*/)?Pages/(?!default\.aspx)[^/?#]+\.aspx$", re.IGNORECASE)
+# Folder lampiran OJK juga bernama "Pages" (".../Documents/Pages/<peraturan>/<berkas>.pdf"):
+# tautan berkas tidak boleh dianggap tautan halaman detail.
+_BERKAS = re.compile(r"\.(?:pdf|zip|docx?|xlsx?|pptx?|rar)(?:[?#]|$)", re.IGNORECASE)
+
+
+def is_detail_url(url: str) -> bool:
+    """True bila ``url`` menunjuk halaman detail satu peraturan di ojk.go.id."""
+    return bool(_DETAIL_PATH.search(urlsplit(url).path or ""))
+
+
 def _parse_indonesian_date(raw_text: str) -> Optional[date]:
     """Mengekstrak tanggal dari format Indonesia seperti '14 Maret 2024' atau '2024-03-14'."""
     if not raw_text:
@@ -486,6 +500,24 @@ class SharepointPostbackCrawler:
             page_num = 1
             form_inputs: Dict[str, str] = {}
 
+            if is_detail_url(url):
+                # Satu peraturan: lampirannya dibaca langsung, tanpa jalur halaman daftar.
+                try:
+                    cands = self._parse_detail_page(client, url, page_depth=1)
+                except Exception as det_err:  # noqa: BLE001 - dilaporkan ke pengguna
+                    cands = []
+                    errors.append(f"Gagal membaca halaman detail regulasi: {det_err}")
+                visited_pages.add("detail")
+                if cands:
+                    regulations_count = 1
+                    for c in cands[:max_candidates]:
+                        candidates_map.setdefault(c.url, c)
+                elif not errors:
+                    errors.append("Halaman detail regulasi tidak memuat lampiran PDF.")
+                if progress:
+                    progress(len(visited_pages), len(candidates_map))
+                page_num = max_pages + 1  # lewati jalur halaman daftar
+
             while page_num <= max_pages:
                 if should_cancel and should_cancel():
                     break
@@ -515,19 +547,21 @@ class SharepointPostbackCrawler:
                 html_text = resp.text
 
                 # 2. Ekstrak tautan artikel regulasi
-                article_links = re.findall(
+                article_links = [a for a in re.findall(
                     r'<a\s+[^>]*href=["\'](/id/regulasi/[^"\']*/Pages/[^"\']+)["\']',
                     html_text,
                     re.IGNORECASE,
-                )
+                ) if not _BERKAS.search(a)]
                 if not article_links:
-                    article_links = re.findall(
+                    article_links = [a for a in re.findall(
                         r'<a\s+[^>]*href=["\'](/id/regulasi/Pages/[^"\']+)["\']',
                         html_text,
                         re.IGNORECASE,
-                    )
+                    ) if not _BERKAS.search(a)]
 
-                # Dedup links di halaman ini
+                # Dedup links di halaman ini. Tautan berkas dibuang SEBELUM memilih pola: folder
+                # lampiran juga bernama "Pages", dan bila pola pertama hanya menangkap berkas,
+                # pola kedua (tautan artikel sebenarnya) dulu tidak pernah dicoba.
                 unique_article_links = list(dict.fromkeys(article_links))
                 if not unique_article_links:
                     logger.info(f"[SharepointCrawler] Tidak ada artikel ditemukan di halaman ke-{page_num}, selesai.")

@@ -155,8 +155,15 @@ class ScanWorker:
                                      say=lambda m: say(f"  {m}"))
                 say(f"  ukuran: {pr.sized}/{pr.checked} terbaca lewat HEAD (tanpa unduh)")
 
+            from hero.ingest.sharepoint import is_detail_url
+
             with Catalog(self.settings.catalog_db) as cat:
-                rows = [dict(r) for r in cat.list_inventory(source, limit=max_candidates)]
+                if adapter == "ojk_sharepoint" and is_detail_url(url):
+                    # Satu peraturan diminta: jangan kirim seluruh register sumber sebagai kandidat.
+                    got = cat.get_inventory(url)
+                    rows = [dict(got)] if got is not None else []
+                else:
+                    rows = [dict(r) for r in cat.list_inventory(source, limit=max_candidates)]
             candidates: list[dict[str, Any]] = []
             for row in rows:
                 candidates.extend(mapping.candidates_from_inventory_row(row, depth=depth))

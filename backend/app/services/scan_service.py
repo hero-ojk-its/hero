@@ -339,11 +339,13 @@ class ScanService:
         stats_awal = {"max_pages": effective_max_pages}
         if catatan_url:
             stats_awal["catatan_url"] = catatan_url
+        mode_sesi = mode_pindai(settings.crawler_backend, source, url_pindai,
+                                payload.crawler_adapter or source.crawler_adapter)
         session = ScanSession(
             source_id=source.id,
             start_url=url_pindai,
             crawl_depth=effective_depth,
-            mode=settings.crawler_backend,
+            mode=mode_sesi,
             crawler_adapter=payload.crawler_adapter or source.crawler_adapter,
             status=StatusPindai.antrian,
             requested_by_user_id=actor_user_id,
@@ -1709,6 +1711,21 @@ class ScanService:
         self.db.commit()
         self.db.refresh(session)
         return session
+
+
+def mode_pindai(crawler_backend: str, source, url: str, adapter: Optional[str] = None) -> str:
+    """Mode sesi pindai. Mode push dilayani worker pipeline (tahan restart backend), tetapi
+    worker itu hanya memindai situs web: folder lokal dan tautan berbagi OneDrive tetap
+    dipindai di backend, kalau tidak sesinya menunggu selamanya (temuan UAT Bebas 2)."""
+    if crawler_backend != "push":
+        return crawler_backend
+    from app.crawlers.registry import detect_adapter_from_url
+
+    if source is not None and source.source_type in (JenisSumber.folder_lokal, JenisSumber.onedrive_public):
+        return "simple_http"
+    if (adapter or detect_adapter_from_url(url) or "") == "onedrive_share":
+        return "simple_http"
+    return "push"
 
 
 def recover_stuck_scan_sessions(db: Session, stuck_minutes: int = 15, is_startup: bool = False) -> int:
