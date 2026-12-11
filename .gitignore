@@ -56,3 +56,9 @@ scratch/
 myvps.sh
 # Artefak build paket Python (pipeline/hero.egg-info)
 *.egg-info/
+
+# Dokumen internal mitra (DPEA OJK) — TIDAK BOLEH masuk repo
+/Data Internal/
+
+# Templat surat khas mitra (repo ini publik)
+surat.local.yaml

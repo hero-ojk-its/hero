@@ -139,3 +139,61 @@ def test_berkas_docx_dan_pdf_memuat_tabel_lampiran(doc):
                                                      "Usulan Tanggapan"]
     assert len(tabel.rows) == 3  # kepala + 2 pasal
     assert render_catatan_dinas_pdf(data).startswith(b"%PDF")
+
+
+def _laporan_catatan_dinas() -> dict[str, Any]:
+    """Bentuk laporan dengan `gaya: catatan_dinas` (susunan contoh keluaran mitra)."""
+    def pasal(n, usulan):
+        return {"pasal": f"Pasal {n}", "halaman": n, "uraian": f"Pada Pasal {n} disebutkan bahwa rekaan.",
+                "narasi": "rekaan", "usulan": usulan, "temuan": None, "dasar": []}
+
+    gabung = {"pasal": "Pasal 9, Pasal 14", "uraian": "Pada Pasal 9 dan Pasal 14 diatur ketentuan rekaan.",
+              "usulan": USULAN_9, "anggota": [pasal(9, USULAN_9), pasal(14, USULAN_9)]}
+    laporan = _laporan()
+    laporan["surat"].update({
+        "gaya": "catatan_dinas", "hal": f"Usulan Tanggapan atas {JUDUL}", "tembusan_kp": "KODE.UJI",
+        "butir": [
+            {"nomor": 1, "judul": "Latar Belakang", "isi": "Melalui nota dinas dimaksud, rekaan."},
+            {"nomor": 2, "judul": "Pokok Pengaturan", "isi": "Hal yang diatur:", "rincian": ["Ketentuan Umum"]},
+            {"nomor": 3, "judul": "Usulan Tanggapan", "isi": "Kami mengusulkan:", "tampil": "surat",
+             "pasal": [pasal(5, USULAN_5), gabung], "awal": ["Dukungan rekaan."], "akhir": ["Klausul rekaan."],
+             "paragraf_penutup": "Detail tanggapan sebagaimana matriks terlampir."},
+        ],
+        "lampiran": {"judul": "Matriks Tanggapan", "bentuk": "batang_tubuh",
+                     "kolom": ["Batang Tubuh", "Penjelasan", "Tanggapan", "Usulan Perubahan"],
+                     "baris": [{"pasal": "Pasal 5", "batang_tubuh": "Bunyi rekaan.", "tanggapan": "Analisis rekaan.",
+                                "usulan": USULAN_5}]},
+    })
+    return laporan
+
+
+def test_gaya_catatan_dinas_butir_berhuruf_dan_gabungan_dipecah_bila_ditanggapi(doc):
+    data = build_tanggapan_pov_data(doc, TanggapanPovEksporIn(), _laporan_catatan_dinas(), None)
+    usulan = data.butir_items[2]
+    teks = [pg.kutipan_paragraf for pg in usulan.pasal_groups]
+    assert [t[:2] for t in teks] == ["a.", "b.", "c.", "d."]
+    assert "Dukungan rekaan." in teks[0] and "Klausul rekaan." in teks[3]
+    assert "2 dari" not in usulan.catatan_awal and "0 dari 2 pasal" in usulan.catatan_awal
+    assert ("Lampiran", "Satu Set Berkas") in data.identitas_rows
+    assert dict(data.identitas_rows)["Hal"].startswith("Usulan Tanggapan atas ")
+    assert data.tata_letak_mitra and not data.tampilkan_judul_butir
+    assert data.lampiran_matriks.baris[0][:3] == ["Pasal 5\nBunyi rekaan.", "-", "Analisis rekaan."]
+
+    diisi = build_tanggapan_pov_data(doc, TanggapanPovEksporIn(), _laporan_catatan_dinas(),
+                                     {"Pasal 14": "Unit mengusulkan perubahan rekaan."})
+    teks = [pg.kutipan_paragraf for pg in diisi.butir_items[2].pasal_groups]
+    assert len(teks) == 5 and "Unit mengusulkan perubahan rekaan." in teks[3]
+
+    berkas = docx.Document(io.BytesIO(render_catatan_dinas_docx(data)))
+    assert round(berkas.sections[0].page_width / 36000) == 216 and len(berkas.sections) == 2
+    assert berkas.sections[1].page_width > berkas.sections[1].page_height
+    assert any(p.text == "KP: KODE.UJI" for p in berkas.paragraphs)
+    assert render_catatan_dinas_pdf(data).startswith(b"%PDF")
+
+
+def test_pdf_tidak_gagal_untuk_pasal_yang_sangat_panjang(doc):
+    """Bunyi pasal panjang di sel matriks pernah melebihi tinggi halaman -> LayoutError."""
+    laporan = _laporan_catatan_dinas()
+    laporan["surat"]["lampiran"]["baris"][0]["batang_tubuh"] = "ketentuan rekaan yang panjang sekali " * 600
+    data = build_tanggapan_pov_data(doc, TanggapanPovEksporIn(), laporan, None)
+    assert render_catatan_dinas_pdf(data).startswith(b"%PDF")

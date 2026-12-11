@@ -363,7 +363,7 @@ def draft_from_catalog(conn: sqlite3.Connection, doc_id: str) -> DraftDoc:
         raise KeyError(f"dokumen {doc_id} tidak ada di katalog")
     t = conn.execute("SELECT full_text FROM document_text WHERE doc_id = ?", (doc_id,)).fetchone()
     arts = [dict(r) for r in conn.execute(
-        "SELECT number, text, page FROM articles WHERE doc_id = ? ORDER BY id", (doc_id,))]
+        "SELECT number, text, page, bab FROM articles WHERE doc_id = ? ORDER BY id", (doc_id,))]
     ref = ref_for_record(d["doc_type"], d["number"], d["year"])
     judul = " ".join(x for x in (d["title"], d["subject"]) if x)
     return DraftDoc(judul, ref.key if ref else None, t["full_text"] if t else "", arts, doc_id)
@@ -381,7 +381,7 @@ def draft_from_pdf(path: Path, settings) -> DraftDoc:
         raise ValueError(f"PDF tidak terbaca: {res.error}")
     md = extract_metadata(res.text, None, Path(path).name)
     struct = parse_structure(res.pages)
-    arts = [{"number": a.number, "text": a.text, "page": a.page} for a in struct.articles]
+    arts = [{"number": a.number, "text": a.text, "page": a.page, "bab": a.bab} for a in struct.articles]
     ref = ref_for_record(md.doc_type, md.number, md.year)
     judul = " ".join(x for x in (md.title, md.subject) if x) or Path(path).stem
     return DraftDoc(judul, ref.key if ref else None, res.text, arts, None, "berkas")

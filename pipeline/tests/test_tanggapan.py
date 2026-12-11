@@ -64,30 +64,50 @@ def test_narasi_menunjuk_ayat_temuan_harmonisasi_dan_usulan():
     assert any(d.startswith("harmonisasi: Kontradiktif") for d in p5.dasar)
 
 
-def test_susunan_surat_kop_pembahasan_usulan_lampiran():
-    """Susunan keluaran yang diminta mitra (1 Des): kop, Pembahasan, Usulan Tanggapan, lampiran matriks."""
+def test_susunan_surat_mengikuti_pola_catatan_dinas():
     s = susun_tanggapan("Rancangan POJK tentang Keamanan Siber Bank Umum", ARTS, PROFIL, HARMONISASI).surat
-    assert (s["kepada"], s["dari"], s["tanggal"]) == ("Kepala Departemen", "Analis Eksekutif", "(diisi manual)")
-    assert s["hal"] == "Tanggapan atas Rancangan POJK tentang Keamanan Siber Bank Umum"
-    pembahasan, usulan = s["butir"][0], s["butir"][1]
-    assert pembahasan["judul"] == "Pembahasan" and pembahasan["tampil"] == "narasi"
-    assert usulan["judul"] == "Usulan Tanggapan" and usulan["tampil"] == "usulan"
-    assert [x["pasal"] for x in pembahasan["pasal"]] == ["Pasal 5", "Pasal 9"]
+    assert s["gaya"] == "catatan_dinas"
+    assert s["hal"] == "Usulan Tanggapan atas Rancangan POJK tentang Keamanan Siber Bank Umum"
+    assert s["pembuka"].startswith("Sehubungan dengan nota dinas")
+    assert [b["judul"] for b in s["butir"]] == ["Latar Belakang", "Pokok Pengaturan", "Usulan Tanggapan",
+                                                "Persetujuan"]
+    usulan = s["butir"][2]
     assert [x["pasal"] for x in usulan["pasal"]] == ["Pasal 5", "Pasal 9"]
+    assert usulan["pasal"][0]["uraian"].startswith("Pada Pasal 5 ayat (2) disebutkan bahwa")
+    assert "Dari sudut pandang" not in usulan["pasal"][0]["uraian"]
+    assert usulan["paragraf_penutup"] == "Detail tanggapan sebagaimana matriks terlampir."
 
 
-def test_lampiran_matriks_per_pasal():
-    """Lampiran matriks memuat seluruh pasal berdampak, bukan hanya yang wajib ditanggapi."""
+def test_lampiran_matriks_memakai_kolom_mitra():
     lap = susun_tanggapan("Rancangan POJK tentang Keamanan Siber Bank Umum", ARTS, PROFIL, HARMONISASI)
     lampiran = lap.surat["lampiran"]
-    assert lampiran["kolom"] == ["Pasal", "Pembahasan", "Temuan Harmonisasi", "Usulan Tanggapan"]
+    assert lampiran["kolom"] == ["Batang Tubuh", "Penjelasan", "Tanggapan", "Usulan Perubahan"]
     assert [b["pasal"] for b in lampiran["baris"]] == [p.pasal for p in lap.pasal_berdampak]
-    b5 = next(b for b in lampiran["baris"] if b["pasal"] == "Pasal 5")
-    assert b5["temuan"] == "Kontradiktif" and b5["wajib"] is True
-    assert b5["pembahasan"] and b5["usulan"]
-    md = render_markdown(lap)
-    assert "Lampiran — Matriks Tanggapan per Pasal" in md
-    assert "| Pasal | Pembahasan | Temuan Harmonisasi | Usulan Tanggapan |" in md
+    assert all(b["batang_tubuh"] and b["tanggapan"] and b["usulan"] for b in lampiran["baris"])
+    assert "| Batang Tubuh | Penjelasan | Tanggapan | Usulan Perubahan |" in render_markdown(lap)
+
+
+def test_pasal_dengan_usulan_sama_digabung_dan_bab_menjadi_pokok_pengaturan():
+    teks = "Bank wajib memiliki pusat pemulihan bencana untuk sistem elektronik yang digunakan."
+    arts = [{"number": "1", "page": 1, "text": "Dalam Peraturan ini yang dimaksud dengan Bank adalah bank umum. "
+             "BAB II SISTEM ELEKTRONIK"},
+            {"number": "2", "page": 1, "text": teks}, {"number": "3", "page": 1, "text": teks}]
+    s = susun_tanggapan("Rancangan POJK tentang Uji", arts, PROFIL).surat
+    assert s["butir"][1]["rincian"] == ["Ketentuan Umum", "Sistem Elektronik"]
+    gabung = [x for x in s["butir"][2]["pasal"] if x.get("anggota")]
+    assert len(gabung) == 1 and [a["pasal"] for a in gabung[0]["anggota"]] == ["Pasal 2", "Pasal 3"]
+
+
+def test_templat_lokal_dipakai_bila_ada(tmp_path):
+    import shutil
+    from pathlib import Path
+
+    asal = Path(__file__).resolve().parents[1] / "config" / "pov.yaml"
+    shutil.copy(asal, tmp_path / "pov.yaml")
+    (tmp_path / "surat.local.yaml").write_text("kepada: Kepala Satuan Uji\nklausul_penutup: Klausul uji.\n")
+    profil = next(iter(load_profiles(tmp_path / "pov.yaml").values()))
+    s = susun_tanggapan("Rancangan POJK tentang Uji", ARTS, profil).surat
+    assert s["kepada"] == "Kepala Satuan Uji" and s["butir"][2]["akhir"][-1] == "Klausul uji."
 
 
 def test_endpoint_profil_tersedia_di_layanan_analisa(tmp_settings):
@@ -141,3 +161,13 @@ def test_matriks_pasal_baru_tanpa_pembanding_dan_judul_menggantung_dibuang():
     baris = lap.surat["lampiran"]["baris"][0]
     assert baris["temuan"] == "Pasal Baru" and baris["pembanding"] is None
     assert "Bagian Ketujuh" not in lap.pasal_berdampak[0].kutipan
+
+
+def test_pokok_pengaturan_dari_kolom_bab_dan_penanda_butir_bukan_akhir_kalimat():
+    from hero.tanggapan.pov import pokok_pengaturan
+    from hero.teks import potong_kutipan
+
+    arts = [{"bab": "BAB I — Ketentuan Umum"}, {"bab": "BAB I — Ketentuan Umum"}, {"bab": "BAB II — Sanksi"}]
+    assert pokok_pengaturan(arts) == ["Ketentuan Umum", "Sanksi"]
+    teks = "Bank wajib: a. memiliki satuan kerja khusus untuk urusan tersebut; c. " + "melaporkan hasilnya " * 5
+    assert not potong_kutipan(teks, 90).endswith("c.")
