@@ -40,6 +40,7 @@ MEDIA_TYPE_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingm
 MEDIA_TYPE_PDF = "application/pdf"
 
 AWALAN_HAL = "tanggapan atas "
+AWALAN_HAL_USULAN = "usulan tanggapan atas "
 # Butir penampung tanggapan analis. Sejak susunan keluaran yang diminta mitra (1 Des) butir itu bernama
 # "Usulan Tanggapan"; nama lama tetap dikenali agar laporan tersimpan versi sebelumnya ikut terbaca.
 JUDUL_BUTIR_USULAN = "usulan tanggapan"
@@ -79,8 +80,9 @@ def hal_bawaan_tanggapan(hal_surat: Any, judul_dokumen: str) -> str:
     if not hal:
         judul = rapikan_judul_ojk(judul_dokumen.strip()) or judul_dokumen.strip()
         return f"Tanggapan atas {judul}".strip()
-    if hal.lower().startswith(AWALAN_HAL):
-        awalan, judul = hal[: len(AWALAN_HAL)], hal[len(AWALAN_HAL):].strip()
+    pola = next((a for a in (AWALAN_HAL_USULAN, AWALAN_HAL) if hal.lower().startswith(a)), None)
+    if pola:
+        awalan, judul = hal[: len(pola)], hal[len(pola):].strip()
         return f"{awalan}{rapikan_judul_ojk(judul) or judul}"
     return rapikan_judul_ojk(hal) or hal
 
@@ -178,13 +180,43 @@ def bangun_lampiran_matriks(lampiran: Any, tanggapan: Optional[Dict[str, str]] =
         usulan = teks_analis or _teks(b.get("usulan")).strip()
         if usulan and not teks_analis:
             usulan = f"{usulan} {PENANDA_USULAN_SISTEM}"
+        if lampiran.get("bentuk") == "batang_tubuh":
+            batang = _teks(b.get("batang_tubuh")).strip()
+            baris.append([f"{nama}\n{batang}".strip(), _teks(b.get("penjelasan")).strip() or "-",
+                          _teks(b.get("tanggapan")).strip() or "-", usulan or "-"])
+            continue
         baris.append([nama, _teks(b.get("pembahasan")).strip() or "-", sel_temuan, usulan or "-"])
     return LampiranMatriks(judul=_teks(lampiran.get("judul")).strip() or "Matriks Tanggapan per Pasal",
                            kolom=kolom, baris=baris)
 
 
+def _urai_gabungan(daftar: List[Any], tanggapan: Dict[str, str]) -> List[Any]:
+    """Butir gabungan ("Pasal 9, Pasal 14") dipecah bila analis menanggapi salah satu pasalnya, agar
+    teks analis menempel pada pasalnya sendiri."""
+    hasil: List[Any] = []
+    for ps in daftar:
+        anggota = ps.get("anggota") if isinstance(ps, dict) else None
+        if isinstance(anggota, list) and any(
+            isinstance(a, dict) and kunci_pasal(a.get("pasal")) in tanggapan for a in anggota
+        ):
+            hasil.extend(anggota)
+        else:
+            hasil.append(ps)
+    return hasil
+
+
+def _butir_polos(label_awal: int, teks: List[Any], penanda: Optional[str]) -> List[PasalGroupItem]:
+    """Butir berhuruf yang bukan pasal (hal yang diatur, kalimat dukungan, klausul penutup)."""
+    hasil = []
+    for i, t in enumerate(x for x in teks if _teks(x).strip()):
+        label = get_letter_label(label_awal + i)
+        hasil.append(PasalGroupItem(pasal_label=label, kutipan_paragraf=f"{label} {_teks(t).strip()}",
+                                    temuan_items=[], penanda=penanda))
+    return hasil
+
+
 def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = None,
-                    tampil: Optional[str] = None) -> List[PasalGroupItem]:
+                    tampil: Optional[str] = None, mulai: int = 0) -> List[PasalGroupItem]:
     """
     Satu PasalGroupItem per pasal: "a. Pasal N" + narasi + usulan (+ "(temuan harmonisasi: …)").
     Narasi pipeline umumnya diawali nama pasal ("Pasal 5 mengatur …"), maka label huruf cukup
@@ -196,12 +228,12 @@ def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = Non
     tanggapan = tanggapan or {}
     hasil: List[PasalGroupItem] = []
     pasal_valid = [ps for ps in daftar if isinstance(ps, dict)]
-    for idx, ps in enumerate(pasal_valid):
+    for idx, ps in enumerate(pasal_valid, start=mulai):
         huruf = get_letter_label(idx)
         nama = _nama_pasal(ps.get("pasal"), idx)
         label = f"{huruf} {nama}"
 
-        narasi = _teks(ps.get("narasi"))
+        narasi = _teks(ps.get("uraian") if tampil == "surat" else ps.get("narasi"))
         teks_analis = tanggapan.get(kunci_pasal(ps.get("pasal")))
         usulan = teks_analis or _teks(ps.get("usulan"))
         # `tampil` dari butir surat: "narasi" (butir Pembahasan) atau "usulan" (butir Usulan Tanggapan).
@@ -213,12 +245,14 @@ def _kelompok_pasal(daftar: List[Any], tanggapan: Optional[Dict[str, str]] = Non
         else:
             bagian = [t for t in (narasi, usulan) if t.strip()]
         temuan = _teks(ps.get("temuan")).strip()
-        if temuan and tampil != "usulan":
+        if temuan and tampil not in ("usulan", "surat"):
             bagian.append(f"(temuan harmonisasi: {temuan})")
         isi = " ".join(bagian)
 
         if not isi:
             paragraf = label
+        elif tampil == "surat" and narasi.strip():
+            paragraf = f"{huruf} {isi}"
         elif tampil != "usulan" and narasi.startswith(nama):
             paragraf = f"{huruf} {isi}"
         else:
@@ -294,7 +328,10 @@ def build_tanggapan_pov_data(
     dari = payload.dari or _teks(surat.get("dari")).strip() or settings.cd_default_dari
     sifat = payload.sifat or settings.cd_default_sifat
     lampiran_matriks = bangun_lampiran_matriks(surat.get("lampiran"), tanggapan)
-    lampiran_bawaan = "1 (satu) lembar matriks tanggapan" if lampiran_matriks else settings.cd_default_lampiran
+    mitra = surat.get("gaya") == "catatan_dinas"
+    lampiran_bawaan = settings.cd_default_lampiran
+    if lampiran_matriks:
+        lampiran_bawaan = "Satu Set Berkas" if mitra else "1 (satu) lembar matriks tanggapan"
     lampiran = payload.lampiran or lampiran_bawaan
     hal = payload.hal or hal_bawaan_tanggapan(surat.get("hal"), judul_dokumen)
     tanggal_str = format_tanggal_indonesia(payload.tanggal) if payload.tanggal else settings.cd_placeholder_tanggal
@@ -320,32 +357,46 @@ def build_tanggapan_pov_data(
          if isinstance(b.get("pasal"), list) and _teks(b.get("judul")).strip().lower() in JUDUL_BUTIR_TANGGAPAN),
         next((b for b in reversed(butir_valid) if isinstance(b.get("pasal"), list)), None),
     )
+    jumlah_pasal: Dict[int, int] = {}  # butir -> banyaknya butir PASAL (tanpa butir polos)
+    jumlah_ditanggapi: Dict[int, int] = {}
     for idx, b in enumerate(butir_valid):
         nomor = b.get("nomor") if isinstance(b.get("nomor"), int) and not isinstance(b.get("nomor"), bool) else idx + 1
         daftar_pasal = b.get("pasal") if isinstance(b.get("pasal"), list) else None
+        awal = _butir_polos(0, b.get("awal") or [], PENANDA_USULAN_SISTEM)
+        kelompok: List[PasalGroupItem] = list(awal)
         if daftar_pasal is not None:
-            daftar_pasal = daftar_pasal + _pasal_tambahan_analis(daftar_pasal, laporan.get("pasal_berdampak"), tanggapan)
+            daftar_pasal = _urai_gabungan(daftar_pasal, tanggapan)
+            sudah_ada = daftar_pasal + [a for ps in daftar_pasal if isinstance(ps, dict)
+                                        for a in (ps.get("anggota") or [])]
+            daftar_pasal = daftar_pasal + _pasal_tambahan_analis(sudah_ada, laporan.get("pasal_berdampak"), tanggapan)
+            pasal_kelompok = _kelompok_pasal(daftar_pasal, tanggapan, _teks(b.get("tampil")).strip() or None,
+                                             mulai=len(kelompok))
+            jumlah_pasal[len(butir_list)] = len(pasal_kelompok)
+            jumlah_ditanggapi[len(butir_list)] = sum(1 for pg in pasal_kelompok if pg.penanda is None)
+            kelompok += pasal_kelompok
+        kelompok += _butir_polos(len(kelompok), b.get("rincian") or [], None)
+        kelompok += _butir_polos(len(kelompok), b.get("akhir") or [], PENANDA_USULAN_SISTEM)
         butir_list.append(
             ButirItem(
                 nomor=nomor,
                 judul_butir=_teks(b.get("judul")),
                 paragraf_utama=_teks(b.get("isi")),
-                pasal_groups=_kelompok_pasal(daftar_pasal, tanggapan, _teks(b.get("tampil")).strip() or None)
-                if daftar_pasal is not None else None,
+                pasal_groups=kelompok if (daftar_pasal is not None or kelompok) else None,
+                paragraf_penutup=_teks(b.get("paragraf_penutup")).strip() or None,
             )
         )
 
     # Ringkasan tanggapan analis di awal butir penampung tanggapan. Pasal dihitung dari butir itu saja:
     # butir Pembahasan memuat daftar pasal yang sama, jadi menjumlahkan semua butir menghitung ganda.
-    pokok_item = next(
-        (bi for bi in butir_list if bi.pasal_groups and bi.judul_butir.strip().lower() in JUDUL_BUTIR_TANGGAPAN),
-        next((bi for bi in reversed(butir_list) if bi.pasal_groups), None),
+    berpasal = [i for i in jumlah_pasal if jumlah_pasal[i]]
+    indeks_pokok = next(
+        (i for i in berpasal if butir_list[i].judul_butir.strip().lower() in JUDUL_BUTIR_TANGGAPAN),
+        berpasal[-1] if berpasal else None,
     )
-    if pokok_item is not None:
-        pasal_pokok = pokok_item.pasal_groups or []
-        ditanggapi = sum(1 for pg in pasal_pokok if pg.penanda is None)
-        pokok_item.catatan_awal = ringkasan_tanggapan_analis(
-            ditanggapi, len(pasal_pokok), max(0, _jumlah_isian_terisi(sudah) - ditanggapi)
+    if indeks_pokok is not None:
+        ditanggapi = jumlah_ditanggapi[indeks_pokok]
+        butir_list[indeks_pokok].catatan_awal = ringkasan_tanggapan_analis(
+            ditanggapi, jumlah_pasal[indeks_pokok], max(0, _jumlah_isian_terisi(sudah) - ditanggapi)
         )
 
     if catatan_akses and butir_list:
@@ -353,7 +404,7 @@ def build_tanggapan_pov_data(
             (bi for bi in butir_list if bi.judul_butir.strip().lower() in JUDUL_BUTIR_TANGGAPAN),
             next((bi for bi in butir_list if bi.pasal_groups is not None), butir_list[-1]),
         )
-        sasaran.paragraf_penutup = catatan_akses
+        sasaran.paragraf_penutup = " ".join(x for x in (sasaran.paragraf_penutup, catatan_akses) if x)
 
     return CatatanDinasData(
         nomor_cd=payload.nomor_cd or settings.cd_placeholder_nomor_cd,
@@ -367,7 +418,9 @@ def build_tanggapan_pov_data(
         penandatangan_nip=payload.penandatangan_nip or "…",
         footer_urd=FOOTER_URD,
         ai_footnote=None,
-        tampilkan_judul_butir=True,
+        tampilkan_judul_butir=not mitra,
+        tata_letak_mitra=mitra,
+        tembusan_kp=_teks(surat.get("tembusan_kp")).strip() or None,
         pernyataan_draft=pilih_pernyataan_draft(laporan.get("catatan"), PERNYATAAN_DRAFT_TANGGAPAN),
         lampiran_matriks=lampiran_matriks,
     )

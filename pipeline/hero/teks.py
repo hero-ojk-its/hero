@@ -10,7 +10,8 @@ import re
 
 # Akhir kalimat: titik/titik dua/titik koma lalu spasi, TETAPI bukan singkatan atau nomor
 # ("No. 11", "Pasal 1.", "a.") — karakter sebelum titik harus huruf/angka minimal dua.
-_AKHIR_KALIMAT = re.compile(r"(?<=[a-z0-9\)])[.;:](?=\s)")
+# "(?<!\b[a-z])": penanda butir "a." / "c." bukan akhir kalimat.
+_AKHIR_KALIMAT = re.compile(r"(?<=[a-z0-9\)])(?<!\b[a-z])[.;:](?=\s)")
 _SPASI = re.compile(r"\s+")
 # Batas bawah potongan yang masih dianggap "cukup panjang" bila dipotong di akhir kalimat.
 _MIN_RASIO = 0.6

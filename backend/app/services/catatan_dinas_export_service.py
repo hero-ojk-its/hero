@@ -14,6 +14,7 @@ import unicodedata
 import urllib.parse
 
 import docx
+from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
@@ -21,7 +22,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Mm, Pt, RGBColor
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
@@ -314,6 +315,10 @@ class CatatanDinasData:
     # kop, Pembahasan, Usulan Tanggapan, lampiran matriks). None: tidak ada lampiran (Catatan Dinas
     # harmonisasi tidak berubah).
     lampiran_matriks: Optional["LampiranMatriks"] = None
+    # True: tata letak mengikuti contoh Catatan Dinas mitra (kertas Letter, Bookman Old Style, lampiran
+    # melintang di DOCX). Bawaan False agar Catatan Dinas harmonisasi tidak berubah.
+    tata_letak_mitra: bool = False
+    tembusan_kp: Optional[str] = None
 
 
 def slug_judul_berkas(teks: str) -> str:
@@ -834,6 +839,9 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
     # Set font default ke Times New Roman
     style_normal = doc.styles["Normal"]
     style_normal.font.name = "Times New Roman"
+    if data.tata_letak_mitra:
+        section.page_width, section.page_height = Mm(216), Mm(279)
+        style_normal.font.name = "Bookman Old Style"
     style_normal.font.size = Pt(11)
     style_normal.paragraph_format.line_spacing = 1.15
     style_normal.paragraph_format.space_after = Pt(4)
@@ -1025,6 +1033,9 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
     if data.penandatangan_nip and data.penandatangan_nip != "-":
         p_sign.add_run(f"NIP {data.penandatangan_nip}")
 
+    if data.tembusan_kp:
+        doc.add_paragraph().add_run(f"KP: {data.tembusan_kp}").font.size = Pt(9)
+
     # 7. Catatan Kaki / Disclaimer (URD & AI Footnote)
     doc.add_paragraph()
     p_foot = doc.add_paragraph()
@@ -1044,7 +1055,7 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
         run_ai.font.color.rgb = RGBColor(100, 100, 100)
 
     if data.lampiran_matriks and data.lampiran_matriks.baris:
-        _tulis_lampiran_matriks_docx(doc, data.lampiran_matriks)
+        _tulis_lampiran_matriks_docx(doc, data.lampiran_matriks, melintang=data.tata_letak_mitra)
 
     _pasang_nomor_halaman_docx(doc)
 
@@ -1054,9 +1065,14 @@ def render_catatan_dinas_docx(data: CatatanDinasData) -> bytes:
     return buf.getvalue()
 
 
-def _tulis_lampiran_matriks_docx(doc: Any, lampiran: "LampiranMatriks") -> None:
+def _tulis_lampiran_matriks_docx(doc: Any, lampiran: "LampiranMatriks", melintang: bool = False) -> None:
     """Lampiran matriks di halaman baru: judul lalu satu tabel berbingkai, satu baris per pasal."""
-    doc.add_page_break()
+    if melintang:
+        bagian = doc.add_section(WD_SECTION.NEW_PAGE)
+        bagian.orientation = WD_ORIENT.LANDSCAPE
+        bagian.page_width, bagian.page_height = Mm(432), Mm(279)  # ukuran matriks pada contoh mitra
+    else:
+        doc.add_page_break()
     p_judul = doc.add_paragraph()
     p_judul.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_judul.paragraph_format.space_after = Pt(10)
@@ -1175,7 +1191,7 @@ def render_catatan_dinas_pdf(data: CatatanDinasData) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
-        pagesize=A4,
+        pagesize=LETTER if data.tata_letak_mitra else A4,
         leftMargin=25 * mm,
         rightMargin=25 * mm,
         topMargin=25 * mm,
@@ -1457,6 +1473,9 @@ def susun_story_pdf(data: CatatanDinasData) -> List[Any]:
     )
     story.append(KeepTogether(tbl_sign))
 
+    if data.tembusan_kp:
+        story.append(Paragraph(f"KP: {html.escape(data.tembusan_kp)}", style_body))
+
     # 7. Disclaimer & Catatan Kaki
     story.append(Spacer(1, 20))
     story.append(Paragraph(html.escape(data.footer_urd), style_foot))
@@ -1481,16 +1500,19 @@ def _flowable_lampiran_matriks(lampiran: LampiranMatriks, style_body: ParagraphS
 
     n = len(lampiran.kolom)
     lebar_total = 160.0
-    # Kolom pertama (nama pasal) sempit; kolom teks berbagi sisanya rata.
-    lebar = [22.0] + [(lebar_total - 22.0) / (n - 1)] * (n - 1) if n > 1 else [lebar_total]
+    # Kolom pertama hanya sempit bila isinya nama pasal; matriks mitra menaruh bunyi pasal di situ.
+    sempit = n > 1 and lampiran.kolom[0].strip().lower() == "pasal"
+    lebar = [22.0] + [(lebar_total - 22.0) / (n - 1)] * (n - 1) if sempit else [lebar_total / n] * n
 
     data_tabel: List[List[Any]] = [[Paragraph(html.escape(k), style_kepala) for k in lampiran.kolom]]
     for baris in lampiran.baris:
         data_tabel.append([
-            Paragraph(html.escape(baris[i] if i < len(baris) else "") or "-", style_sel) for i in range(n)
+            Paragraph(html.escape(baris[i] if i < len(baris) else "").replace("\n", "<br/>") or "-", style_sel)
+            for i in range(n)
         ])
 
-    tabel = Table(data_tabel, colWidths=[w * mm for w in lebar], repeatRows=1)
+    # splitInRow: baris yang lebih tinggi dari satu halaman dibelah, bukan membuat ekspor gagal.
+    tabel = Table(data_tabel, colWidths=[w * mm for w in lebar], repeatRows=1, splitInRow=1)
     tabel.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#999999")),
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EEEEEE")),
