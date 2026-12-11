@@ -36,6 +36,7 @@ from typing import Any
 import numpy as np
 import yaml
 
+from hero.teks import potong_di_judul, potong_kutipan
 from hero.harmonisasi.refs import (
     RELASI_EKSPLISIT, AmendmentPlan, Reference, amendment_plan, explicit_references,
 )
@@ -115,12 +116,15 @@ def load_config(path: str | Path | None = "config/harmonisasi.yaml") -> dict[str
 
 # Amendment instructions and section headings that the structure parser
 # leaves glued to the end of an article ("… 4. Di antara Pasal 12 dan …").
+# Pola mencocokkan AWAL judulnya saja: pemotongan dilakukan potong_di_judul(), yang melewati
+# judul yang sebenarnya RUJUKAN ("sebagaimana dimaksud dalam BAB III") — temuan QA 8 Des; teks
+# inilah yang dipakai untuk pencocokan harmonisasi, jadi rujukan yang terpotong menghilangkan
+# bagian normatif pasal dari perbandingan.
 _TRAILING = re.compile(
     r"\s+(?:\d+\.\s+(?:Ketentuan|Di\s*antara|Setelah|Pasal\s+\d+[A-Z]?\s+dihapus)\b"
     r"|Pasal\s+(?:I|II|III|IV|V)\b"
     r"|Paragraf\s+\d+\b|Bagian\s+(?:Kesatu|Kedua|Ketiga|Keempat|Kelima|Keenam|Ketujuh|"
-    r"Kedelapan|Kesembilan|Kesepuluh)\b|BAB\s+[IVXLC]+A?\b).*$",
-    re.DOTALL)
+    r"Kedelapan|Kesembilan|Kesepuluh)\b|BAB\s+[IVXLC]+A?\b)""")
 _WS = re.compile(r"\s+")
 
 # Normative signature: what changes when a provision changes.
@@ -145,7 +149,7 @@ oleh paling sedikit lambat lama""".split())
 
 
 def clean_article(text: str) -> str:
-    return _WS.sub(" ", _TRAILING.sub("", text or "")).strip()
+    return _WS.sub(" ", potong_di_judul(text or "", _TRAILING)).strip()
 
 
 def _tokens(text: str) -> list[str]:
@@ -331,8 +335,10 @@ def klausul_templat(teks: str) -> bool:
     return bool(_TEMPLAT.search((teks or "")[:400]))
 
 
-def _excerpt(text: str, n: int = 320) -> str:
-    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + " …"
+def _excerpt(text: str, n: int = 600) -> str:
+    """Kutipan pasal untuk temuan. Lihat hero.teks.potong_kutipan (QA 8 Des: 320 terlalu pendek
+    dan terpotong di tengah kalimat)."""
+    return potong_kutipan(text, n)
 
 
 # ---------------------------------------------------------------------------

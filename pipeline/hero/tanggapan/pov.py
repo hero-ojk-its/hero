@@ -21,6 +21,8 @@ from typing import Any
 
 import yaml
 
+from hero.teks import potong_kutipan
+
 VERSION = "tanggapan-pov-v0.1"
 CATATAN = ("Draft / Rekomendasi — disusun otomatis dari teks draft dan profil PoV. Wajib ditelaah dan "
            "disunting analis sebelum dikirim; keputusan final tetap kewenangan unit.")
@@ -222,12 +224,11 @@ def _kunci(pasal: str) -> str:
 # narasi (FR-POV-04)
 # ---------------------------------------------------------------------------
 
-def _ringkas_kutipan(teks: str, n: int = 260) -> str:
-    t = _WS.sub(" ", teks).strip()
-    t = re.sub(r"^\(\d+\)\s*", "", t)
-    if len(t) <= n:
-        return t.rstrip(" .;:")
-    return t[:n].rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
+def _ringkas_kutipan(teks: str, n: int = 600) -> str:
+    """Kutipan pasal di narasi/matriks. Lihat hero.teks.potong_kutipan (QA 8 Des: 260 terlalu
+    pendek dan terpotong di tengah kalimat). Nomor ayat di awal dibuang: narasi sudah menyebutnya."""
+    t = re.sub(r"^\(\d+\)\s*", "", _WS.sub(" ", teks).strip())
+    return potong_kutipan(t, n).rstrip(" .;:") if len(t) <= n else potong_kutipan(t, n)
 
 
 _KATA_FUNGSI = {"Dalam", "Setiap", "Apabila", "Jika", "Selain", "Untuk", "Pada", "Ketentuan", "Dengan",
@@ -249,6 +250,28 @@ def _nama_pembanding(h: dict[str, Any]) -> str:
     return f"{pasal} {nama}".strip() + (f" tentang {_judul_rapi(judul)}" if judul and nama else "")
 
 
+_AWALAN_FUNGSI = ("melalui", "secara", "dalam", "pada", "dengan", "untuk", "terkait", "atas",
+                  "oleh", "sebagai", "dari", "dan", "atau", "wajib", "dapat", "berupa", "tanpa")
+
+
+def _istilah_topik(topik: list[TopikKena], maks: int = 5) -> str:
+    """Daftar istilah untuk narasi "… antara lain terkait <istilah>".
+
+    Kata kunci profil dipakai mentah, sehingga frasa yang bukan nomina ikut tertulis dan narasinya
+    janggal ("antara lain terkait melalui sistem" — temuan QA 8 Des). Kata kunci yang dibuka kata
+    fungsi, terlalu pendek, atau berupa singkatan satu kata dibuang; bila semuanya terbuang, nama
+    topiknya yang dipakai agar kalimatnya tetap bermakna.
+    """
+    bersih: list[str] = []
+    for kata in dict.fromkeys(k.strip() for t in topik for k in t.kata):
+        if not kata or len(kata) < 4 or kata.split(" ", 1)[0].lower() in _AWALAN_FUNGSI:
+            continue
+        bersih.append(kata)
+    if not bersih:
+        bersih = [t.nama.lower() for t in topik]
+    return ", ".join(bersih[:maks])
+
+
 def susun_narasi(p: PasalTanggapan, profil: Profil) -> None:
     """Narasi bertemplat; setiap kalimat bersumber dari fakta yang dicatat di ``p.dasar``."""
     # Ayat yang disebut temuan harmonisasi ("ayat (2) ↔ ayat (1) — …") lebih dulu: narasi mengutip
@@ -256,7 +279,7 @@ def susun_narasi(p: PasalTanggapan, profil: Profil) -> None:
     disebut = [int(m.group(1)) for d in (p.harmonisasi or {}).get("perbedaan") or []
                for m in [re.match(r"ayat \((\d+)\) ↔", d)] if m]
     if p.definisi:
-        istilah = ", ".join(dict.fromkeys(k for t in p.topik for k in t.kata)) or "-"
+        istilah = _istilah_topik(p.topik) or "-"
         p.narasi = (f"{p.pasal} memuat definisi istilah yang bersinggungan dengan lingkup {profil.nama}, "
                     f"antara lain terkait {istilah}.")
         p.usulan = ("Kami mengusulkan agar definisi istilah tersebut diselaraskan dengan istilah yang sama "
@@ -268,7 +291,7 @@ def susun_narasi(p: PasalTanggapan, profil: Profil) -> None:
     kal: list[str] = [f"{sebut} mengatur bahwa {_awal_kecil(_ringkas_kutipan(teks_ayat))}."]
     p.dasar.append(f"kutipan {sebut} (hal. {p.halaman or '-'})")
     if p.topik:
-        istilah = ", ".join(dict.fromkeys(k for t in p.topik for k in t.kata))
+        istilah = _istilah_topik(p.topik)
         kal.append(f"Dari sudut pandang {profil.nama}, ketentuan ini {_dampak(profil, p)}, antara lain "
                    f"terkait {istilah}.")
         p.dasar.append("topik PoV: " + "; ".join(f"{t.nama} ← \"{t.bukti}\"" for t in p.topik[:3]))

@@ -127,6 +127,15 @@ def test_peringatan_tertulis_tetap_dikenali_bila_dokumennya_memakai_kata_itu():
     ("sehari-\nhari", "sehari-hari"),
     ("menyam-\npaikan laporan", "menyampaikan laporan"),         # pemenggalan sungguhan: disambung
     ("memper-\ntimbangkan", "mempertimbangkan"),
+    # QA 8 Des: kata ulang berimbuhan — akar katanya diulang, jadi tanda hubungnya bagian kata
+    ("prinsip kehati-\nhatian bank", "prinsip kehati-hatian bank"),
+    ("ketidak-\nsesuaian", "ketidaksesuaian"),                  # bukan kata ulang: tetap disambung
+    ("berturut-\nturut", "berturut-turut"),
+    ("seolah-\nolah", "seolah-olah"),
+    ("menanda-\ntangani", "menandatangani"),                    # pemenggalan, bukan kata ulang
+    ("peng-\ngunaan", "penggunaan"),
+    ("keten-\ntuan umum", "ketentuan umum"),
+    ("dilaksana-\nkan", "dilaksanakan"),
 ])
 def test_penggalan_akhir_baris(mentah, harapan):
     assert clean_text(mentah) == harapan
@@ -246,3 +255,64 @@ def test_potongan_tidak_berhenti_pada_penanda_butir_menggantung():
             "diaudit oleh akuntan publik terdaftar; b. laporan lain yang diminta.")
     hasil = potong_rapi(teks, maks=130)
     assert not hasil.rstrip(" …").endswith("a.")
+
+
+# -- QA 8 Des: panjang kutipan & istilah topik PoV ----------------------------
+def test_kutipan_lebih_panjang_dan_berhenti_di_akhir_kalimat():
+    """320/260 karakter terlalu pendek dan memotong di tengah kalimat (temuan QA 8 Des)."""
+    from hero.teks import potong_kutipan
+
+    kalimat = ("Bank wajib menyampaikan laporan insiden siber kepada Otoritas Jasa Keuangan "
+               "paling lambat 1 (satu) hari kerja setelah insiden diketahui. ")
+    teks = kalimat * 6
+    hasil = potong_kutipan(teks)
+    assert 320 < len(hasil) <= 600
+    assert hasil.endswith("diketahui.")          # kalimat utuh: tanpa elipsis
+    assert "…" not in hasil and ". …" not in hasil
+    assert potong_kutipan("Satu kalimat pendek saja.") == "Satu kalimat pendek saja."
+    # tanpa akhir kalimat di jendela: potong di batas kata, tanda baca tidak berdampingan elipsis
+    tanpa_titik = "ketentuan mengenai penyelenggaraan sistem elektronik, " * 30
+    pendek = potong_kutipan(tanpa_titik, 120)
+    assert pendek.endswith(" …") and ", …" not in pendek
+
+
+def test_kutipan_temuan_harmonisasi_dan_narasi_pov_memakai_panjang_sama():
+    from hero.harmonisasi.engine import _excerpt
+    from hero.tanggapan.pov import _ringkas_kutipan
+
+    teks = "Bank wajib memelihara rekam jejak audit atas setiap transaksi elektronik. " * 12
+    assert len(_excerpt(teks)) > 320 and len(_ringkas_kutipan(teks)) > 320
+
+
+def test_istilah_topik_tidak_memakai_kata_kunci_yang_bukan_nomina():
+    """"antara lain terkait melalui sistem" — kata kunci mentah membuat narasi janggal (QA 8 Des)."""
+    from hero.tanggapan.pov import TopikKena, _istilah_topik
+
+    topik = TopikKena("pelaporan_elektronik", "Pelaporan dan sistem elektronik pengawasan", 1,
+                      ["melalui sistem", "secara elektronik", "sistem pelaporan", "portal"], "bukti")
+    hasil = _istilah_topik([topik])
+    assert "melalui sistem" not in hasil and "secara elektronik" not in hasil
+    assert "sistem pelaporan" in hasil and "portal" in hasil
+    # seluruh kata kunci terbuang: nama topik dipakai agar kalimatnya tetap bermakna
+    hanya_fungsi = TopikKena("x", "Topik Uji", 1, ["melalui sistem", "dengan cara"], "bukti")
+    assert _istilah_topik([hanya_fungsi]) == "topik uji"
+
+
+def test_rujukan_antar_bagian_tidak_memotong_teks_pasal():
+    """"sebagaimana dimaksud dalam BAB III" bukan judul menggantung: teks pasal ikut terpotong dan
+    teks itulah yang dipakai untuk PENCOCOKAN harmonisasi (temuan QA 8 Des)."""
+    from hero.analysis.structured import _clean
+    from hero.harmonisasi.engine import clean_article
+
+    teks = ("Bank wajib menerapkan manajemen risiko sebagaimana dimaksud dalam BAB III dan "
+            "menyampaikan laporan hasil penilaian kepada Otoritas Jasa Keuangan.")
+    assert clean_article(teks) == teks
+    assert _clean(teks) == teks
+    rujuk_pasal = "Ketentuan ini dikecualikan bagi Bank yang diatur dalam Pasal II Peraturan ini."
+    assert clean_article(rujuk_pasal) == rujuk_pasal
+
+    # judul yang memang menggantung tetap dibuang
+    menggantung = "Isi pasal berakhir di sini. BAB III KETENTUAN PERALIHAN Pasal 20 Bank yang telah."
+    assert clean_article(menggantung) == "Isi pasal berakhir di sini."
+    assert _clean(menggantung) == "Isi pasal berakhir di sini."
+    assert clean_article("Ayat terakhir. Bagian Kedua Tata Cara") == "Ayat terakhir."

@@ -142,9 +142,23 @@ _LIGATURES = {
 _HYPHEN_BREAK = re.compile(r"(\w+)-[ \t]*\n[ \t]*(\w+)")
 
 
+def _ulang_sebagian(kiri: str, kanan: str) -> bool:
+    """Kata ulang berimbuhan: bagian kanan DIMULAI dengan akar yang juga menutup bagian kiri.
+
+    "kehati-/hatian" -> akar "hati" menutup "kehati" dan membuka "hatian", jadi tanda hubungnya
+    bagian dari katanya ("kehati-hatian", bukan "kehatihatian" — temuan QA 8 Des).
+    Pemenggalan biasa tidak cocok: "menyam-/paikan" tidak punya akar bersama.
+    """
+    for n in range(len(kanan), 3, -1):
+        if kiri.endswith(kanan[:n]):
+            return True
+    return False
+
+
 def _sambung_penggalan(m: "re.Match[str]") -> str:
     kiri, kanan = m.group(1), m.group(2)
-    ulang = kiri.lower() == kanan.lower() or (len(kanan) >= 4 and kiri.lower().endswith(kanan.lower()))
+    kr, kn = kiri.lower(), kanan.lower()
+    ulang = kr == kn or (len(kn) >= 4 and kr.endswith(kn)) or _ulang_sebagian(kr, kn)
     return f"{kiri}-{kanan}" if (kanan[:1].isupper() or ulang) else f"{kiri}{kanan}"
 _MULTI_BLANK = re.compile(r"\n{3,}")
 _TRAILING_WS = re.compile(r"[ \t]+\n")

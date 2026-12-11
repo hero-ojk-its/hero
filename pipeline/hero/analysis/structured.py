@@ -32,6 +32,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from hero.extract.structure import DIKTUM_ORDINAL
+from hero.teks import potong_di_judul
 
 VERSION = "v2.7"
 
@@ -94,8 +95,10 @@ _SANCTION_KINDS = (("teguran tertulis", "teguran tertulis"),
                    ("penurunan tingkat kesehatan", "penurunan tingkat kesehatan"))
 _LAMPIRAN_REF = re.compile(r"tercantum dalam[:\s]+(?:[a-z]\.\s*)?Lampiran", re.I)
 # Section headings the structure parser sometimes leaves at the end of an ayat.
-_TRAILING_HEADING = re.compile(r"\s+(Paragraf \d+|Bagian (Kesatu|Kedua|Ketiga|Keempat|Kelima|Keenam|"
-                               r"Ketujuh|Kedelapan|Kesembilan|Kesepuluh)|BAB [IVXLC]+)\b.*$", re.S)
+# Pola mencocokkan AWAL judulnya saja; potong_di_judul() melewati judul yang sebenarnya RUJUKAN
+# ("sebagaimana dimaksud dalam BAB III") agar isi ayat tidak ikut terpotong (temuan QA 8 Des).
+_TRAILING_HEADING = re.compile(r"\s+(?:Paragraf \d+|Bagian (?:Kesatu|Kedua|Ketiga|Keempat|Kelima|Keenam|"
+                               r"Ketujuh|Kedelapan|Kesembilan|Kesepuluh)|BAB [IVXLC]+)\b")
 # Tempered: the span may not contain " ini " — that is the regulation
 # referring to itself ("Pada saat Peraturan OJK ini mulai berlaku, …").
 _REVOKED_NAME = re.compile(r"((?:Peraturan|Surat Edaran|Keputusan)(?:(?!\bini\b)[^;]){0,120}?Nomor\s+[\w./-]+"
@@ -252,7 +255,7 @@ def split_ayat(text: str) -> list[tuple[int | None, str]]:
 
 
 def _clean(s: str) -> str:
-    return _TRAILING_HEADING.sub("", re.sub(r"\s+", " ", s).strip()).strip()
+    return potong_di_judul(re.sub(r"\s+", " ", s).strip(), _TRAILING_HEADING).strip()
 
 
 # Daftar berhuruf/berangka yang dibuka kalimat pengantar ("… wajib memenuhi

@@ -19,8 +19,13 @@ Restart=always
 RestartSec=15
 # Satu dokumen OCR penuh bisa memakan ratusan MB; batas ini mencegah satu
 # PDF rusak menjatuhkan layanan lain di VPS.
-MemoryHigh=700M
-MemoryMax=900M
+#
+# 700M/900M (nilai semula) terlalu ketat: worker berulang kali dimatikan OOM saat memproses PDF
+# hasil pindai, sehingga server dipasangi drop-in 1300M/1500M secara manual (temuan QA 8 Des).
+# Nilai di sini disamakan dengan yang sudah terbukti jalan di server agar drop-in itu tidak lagi
+# diperlukan dan tidak ada dua sumber kebenaran.
+MemoryHigh=1300M
+MemoryMax=1500M
 CPUQuota=100%
 Environment=OMP_THREAD_LIMIT=1
 Environment=OMP_NUM_THREADS=1
