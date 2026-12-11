@@ -37,6 +37,10 @@ Laporan lengkap ada di `HARMONISASI_EVALUASI.md` dan `HARMONISASI_EVALUASI_SELUR
 *Diukur ulang 1 Des 2026 dengan kode `main` (pasca #233). Jumlah pasangan 44, bukan 45 seperti
 24 Nov, karena satu pasangan tidak lagi lengkap di katalog uji. Recall tetap (92,9% → 92,8%).*
 
+*Diukur ulang 11 Des 2026 sebelum dan sesudah #309 (rujukan antar-bagian tidak lagi memotong teks
+pasal), pada katalog lokal yang sama: terarah **92,8%** dan seluruh KB **86,0%** di kedua versi.
+Ambang tidak berubah.*
+
 ## 2. Ambang kemiripan (ISU-06, #28; Weekly #10 keputusan 5)
 
 Pak Faris meminta ambang yang **disimulasikan dan bisa dijelaskan**, bukan *magic number*. Ambang

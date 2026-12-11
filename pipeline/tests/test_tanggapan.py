@@ -131,3 +131,13 @@ def test_judul_berulang_dan_kapital_dirapikan_untuk_hal_surat():
     assert rapikan_judul(j) == ("Peraturan Otoritas Jasa Keuangan Nomor 23 Tahun 2025 tentang Perubahan atas "
                                 "Peraturan Otoritas Jasa Keuangan Nomor 27 Tahun 2024 tentang Aset Kripto")
     assert rapikan_judul("Rancangan POJK tentang Keamanan Siber") == "Rancangan POJK tentang Keamanan Siber"
+
+
+def test_matriks_pasal_baru_tanpa_pembanding_dan_judul_menggantung_dibuang():
+    arts = [{"number": "7", "page": 1, "text": "Bank wajib melaporkan insiden siber melalui sistem elektronik "
+             "kepada Otoritas Jasa Keuangan. Bagian Ketujuh Pelaporan"}]
+    harm = {"temuan": [{"pasal_draft": "Pasal 7", "jenis": "pasal_baru"}]}
+    lap = susun_tanggapan("Rancangan POJK tentang Siber", arts, PROFIL, harm)
+    baris = lap.surat["lampiran"]["baris"][0]
+    assert baris["temuan"] == "Pasal Baru" and baris["pembanding"] is None
+    assert "Bagian Ketujuh" not in lap.pasal_berdampak[0].kutipan
