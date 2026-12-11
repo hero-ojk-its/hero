@@ -108,6 +108,16 @@ def is_ojk_sharepoint_url(url: str) -> bool:
     return host in ("ojk.go.id", "www.ojk.go.id") and "/regulasi/" in url.lower()
 
 
+# Halaman detail satu peraturan ("…/regulasi/[…/]Pages/<nama>.aspx"), bukan halaman daftar
+# ("Default.aspx"). Folder lampiran juga bernama "Pages" tetapi berakhiran berkas, jadi tidak cocok.
+_DETAIL_PATH = re.compile(r"/regulasi/(?:[^?#]*/)?Pages/(?!default\.aspx)[^/?#]+\.aspx$", re.IGNORECASE)
+
+
+def is_detail_url(url: str) -> bool:
+    """True bila ``url`` menunjuk halaman detail satu peraturan, bukan halaman daftar."""
+    return is_ojk_sharepoint_url(url) and bool(_DETAIL_PATH.search(urlparse(url).path or ""))
+
+
 def us_date_to_iso(value: str | None) -> str | None:
     """SharePoint renders dates en-US (M/D/YYYY): "7/1/2027" is 1 July.
 

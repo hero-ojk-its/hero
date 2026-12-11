@@ -361,6 +361,29 @@ def _list_jdih(site, scraper, cat, rep, say) -> None:
                         f"{len(entries)} (total {rep.listed})")
 
 
+def _detail_sharepoint(site, scraper, cat, rep, say) -> None:
+    """Alamat satu peraturan (``…/regulasi/Pages/<nama>.aspx``): daftarkan dan baca halaman itu saja.
+
+    Dulu alamat ini dibaca sebagai halaman daftar dan menghasilkan 0 rekaman (UAT 1.3)."""
+    source = rep.source
+    html, _ = scraper.get_html(site.url)
+    rep.pages = 1
+    if html is None:
+        rep.errors.append(f"halaman detail tidak terbaca: {site.url}")
+        return
+    detail = sharepoint.parse_detail(html, site.url)
+    row = sharepoint.ListingRow(url=site.url, title=detail.get("title") or site.url, page=0)
+    rep.listed = 1
+    rep.new += cat.upsert_inventory(record_from_sharepoint_row(row, source))
+    got = cat.get_inventory(site.url)
+    if got is None:
+        rep.errors.append(f"rekaman halaman detail tidak tersimpan: {site.url}")
+        return
+    cat.upsert_inventory(apply_sharepoint_detail(dict(got), detail, source))
+    rep.enriched = 1
+    say("list", f"{source}: 1 halaman detail dibaca ({len(detail.get('attachments') or [])} lampiran)")
+
+
 def _list_sharepoint(site, scraper, cat, rep, say, full, max_pages) -> None:
     source = rep.source
     kind = "rancangan" if source == SOURCE_RANCANGAN else "regulasi"
@@ -462,6 +485,9 @@ def discover_site(
         try:
             if adapter == "jdih_ojk":
                 _list_jdih(site, scraper, cat, rep, say)
+            elif adapter == "ojk_sharepoint" and sharepoint.is_detail_url(site.url):
+                _detail_sharepoint(site, scraper, cat, rep, say)
+                enrich = False          # halaman detailnya sudah dibaca di atas
             elif adapter == "ojk_sharepoint":
                 _list_sharepoint(site, scraper, cat, rep, say, do_full, max_pages)
             else:
