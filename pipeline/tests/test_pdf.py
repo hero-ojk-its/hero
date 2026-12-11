@@ -39,7 +39,10 @@ def test_probe_reports_invalid_file(tmp_path):
 
 
 def test_clean_text_joins_hyphenated_breaks():
-    assert clean_text("perundang-\nundangan") == "perundangundangan"
+    # "perundang-undangan" adalah kata ulang berimbuhan: tanda hubungnya bagian dari katanya,
+    # jadi penggalan akhir baris TIDAK boleh disambung rapat (dulu "perundangundangan").
+    assert clean_text("perundang-\nundangan") == "perundang-undangan"
+    assert clean_text("menyam-\npaikan") == "menyampaikan"
     assert clean_text("ﬁnansial") == "finansial"
 
 
