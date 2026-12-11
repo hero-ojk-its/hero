@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from hero.harmonisasi.engine import clean_article
 from hero.teks import potong_kutipan
 
 VERSION = "tanggapan-pov-v0.1"
@@ -449,7 +450,8 @@ def susun_tanggapan(judul: str, articles: list[dict[str, Any]], profil: Profil,
     hasil: list[PasalTanggapan] = []
     for a in articles:
         nomor = str(a.get("number") or "").strip()
-        teks = _WS.sub(" ", a.get("text") or "").strip()
+        # Judul "Bagian …"/"BAB …" yang menempel di ekor pasal ikut tercetak di kutipan bila tak dibuang.
+        teks = clean_article(a.get("text") or "")
         if not nomor or len(teks) < 30 or nomor.upper() in seen:
             continue
         seen.add(nomor.upper())
@@ -497,7 +499,9 @@ def _baris_matriks(daftar: list[PasalTanggapan]) -> list[dict[str, Any]]:
         baris.append({
             "pasal": p.pasal, "halaman": p.halaman, "tingkat": p.tingkat,
             "pembahasan": p.narasi or _ringkas_kutipan(p.kutipan),
-            "temuan": h.get("istilah"), "pembanding": _nama_pembanding(h) if h else None,
+            "temuan": h.get("istilah"),
+            # "Pasal Baru" tidak punya pembanding; tanpa cek ini selnya berbunyi "Pasal Baru — ketentuan".
+            "pembanding": _nama_pembanding(h) if (h.get("pembanding") or {}).get("key") else None,
             "usulan": p.usulan, "wajib": bool(p.wajib), "dasar": p.dasar,
         })
     return baris
