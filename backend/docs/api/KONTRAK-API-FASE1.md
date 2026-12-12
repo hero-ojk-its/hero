@@ -1520,9 +1520,10 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 - **Method & Path:** `GET /api/v1/ingest/failures`
 - **Query Params:** `job_id`, `failure_type`, `reason_code` (opsional, dapat diulang, misal `?reason_code=teks_kosong&reason_code=teks_kosong_ocr`), `source_id` (opsional, filter sumber scraping via job atau scan candidate), `tanpa_sumber` (opsional, boolean: jika `true`, hanya menampilkan kegagalan unggah manual tanpa sumber scraping; mengirim `tanpa_sumber=true` bersama `source_id` menghasilkan HTTP 422), `follow_up_status` (`belum_ditangani`, `diproses_ulang`, `diabaikan`, `all`), `include_duplicates` (`false`), `skip` (`0`), `limit` (`50`).
 - **Daftar Kode Alasan Kegagalan (`reason_code`):**
-  - `format_tidak_didukung`: Berkas bukan format PDF yang valid.
+  - `format_tidak_didukung`: Berkas bukan format PDF yang valid: ekstensi bukan `.pdf`, isi tanpa penanda `%PDF-`, atau isi berupa program/arsip yang diganti nama menjadi `.pdf` (mis. `.exe`, skrip, `.zip`, `.docx`), termasuk bila `%PDF-` diselipkan setelahnya.
   - `pdf_rusak`: Berkas PDF rusak, corrupt, stream terputus, atau tidak memiliki halaman valid (`FileRejectCode.pdf_rusak`).
   - `pdf_terenkripsi`: Berkas PDF dilindungi kata sandi pengguna / user password (`FileRejectCode.pdf_terenkripsi`).
+  - `pdf_tidak_aman`: PDF dapat dibuka, tetapi memuat perintah menjalankan program (aksi `/Launch`) atau menyisipkan berkas program (`FileRejectCode.pdf_tidak_aman`). `label_alasan`: "PDF tidak aman"; `failure_type` tetap `format_tidak_didukung`, tidak bisa diulang, tanpa karantina. PDF ber-JavaScript dan PDF dengan sisipan dokumen biasa (`.pdf`, `.docx`, `.xlsx`, gambar) tetap diterima.
   - `bukan_dokumen_regulasi`: Unggahan manual yang teksnya terbaca tetapi tanpa penanda dokumen peraturan maupun Catatan/Nota Dinas (`FileRejectCode.bukan_dokumen_regulasi`; lihat 6.1).
   - `teks_kosong`: Ekstraksi teks reguler menghasilkan teks kosong atau hanya spasi (perlu tinjauan manual atau proses ulang OCR).
   - `teks_kosong_ocr`: Ekstraksi OCR tidak menghasilkan teks (kemungkinan hasil pindai buram).
@@ -2429,7 +2430,7 @@ Field respons/parameter: `failure_type`
 
 | Nilai Enum (Backend) | Label UI Indonesia | Keterangan |
 |---|---|---|
-| `format_tidak_didukung` | **Format Tidak Didukung** | Berkas rusak, terenkripsi, atau bukan PDF valid. |
+| `format_tidak_didukung` | **Format Tidak Didukung** | Berkas rusak, terenkripsi, bukan PDF valid (termasuk program/arsip berekstensi `.pdf`), atau PDF tidak aman (`reason_code: pdf_tidak_aman`, label "PDF tidak aman"). |
 | `duplikat` | **Duplikat** | Berkas terdeteksi sebagai duplikat. |
 | `ekstraksi_gagal` | **Ekstraksi Gagal** | Gagal mengekstrak teks dari berkas. |
 | `ocr_gagal` | **OCR Gagal** | Gagal menjalankan OCR pada berkas hasil pemindaian. |
