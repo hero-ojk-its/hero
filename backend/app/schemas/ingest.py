@@ -110,6 +110,7 @@ class DuplicateDocumentInfo(BaseModel):
 LABEL_ALASAN_MAP = {
     "pdf_rusak": "PDF rusak",
     "pdf_terenkripsi": "PDF terkunci kata sandi",
+    "pdf_tidak_aman": "PDF tidak aman",
     "format_tidak_didukung": "Format tidak didukung",
     "ukuran_melebihi_batas": "Ukuran melebihi batas",
     "berkas_kosong": "Berkas kosong",

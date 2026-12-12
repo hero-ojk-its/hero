@@ -50,6 +50,49 @@
 
 ---
 
+## 🔒 Skenario Uji Keamanan Berkas
+
+Memastikan berkas berekstensi palsu dan PDF berbahaya ditolak. Semua berkas uji di bawah tidak berbahaya. Jalankan di folder sementara, di komputer yang memiliki Python dan `pypdf`:
+
+```python
+import io, zipfile
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+
+# 1. Program Windows yang diganti nama (cukup tanda awalnya; bisa juga menyalin .exe apa pun menjadi .pdf)
+open("uji_exe.pdf", "wb").write(b"MZ".ljust(200, b"\0") + b"%PDF-1.4\n")
+
+# 2. Berkas .docx yang diganti nama (bisa juga menyalin .docx asli menjadi .pdf)
+with zipfile.ZipFile("uji_docx.pdf", "w") as z:
+    z.writestr("word/document.xml", "<uji/>")
+
+# 3. PDF yang meminta pembaca PDF membuka program
+w = PdfWriter(); w.add_blank_page(200, 200)
+w.root_object[NameObject("/OpenAction")] = DictionaryObject({
+    NameObject("/S"): NameObject("/Launch"), NameObject("/F"): TextStringObject("calc.exe")})
+w.write("uji_launch.pdf")
+
+# 4. PDF dengan sisipan bernama program
+w = PdfWriter(); w.add_blank_page(200, 200)
+w.add_attachment("setup.exe", b"bukan program sungguhan")
+w.write("uji_sisipan.pdf")
+```
+
+Unggah tiap berkas lewat menu unggah manual, lalu periksa riwayat dan antrean kegagalan:
+
+| Berkas | `reason_code` | `label_alasan` | Pesan |
+|---|---|---|---|
+| `uji_exe.pdf` | `format_tidak_didukung` | Format tidak didukung | Isi berkas adalah program atau arsip, bukan PDF, meskipun berekstensi .pdf. |
+| `uji_docx.pdf` | `format_tidak_didukung` | Format tidak didukung | Sama dengan di atas. |
+| `uji_launch.pdf` | `pdf_tidak_aman` | PDF tidak aman | PDF memuat perintah untuk menjalankan program atau menyisipkan berkas program, sehingga ditolak demi keamanan. |
+| `uji_sisipan.pdf` | `pdf_tidak_aman` | PDF tidak aman | Sama dengan di atas. |
+
+- [ ] Keempat berkas berstatus gagal dengan `failure_type = format_tidak_didukung`, tidak bisa diproses ulang, dan tidak muncul di daftar dokumen.
+- [ ] PDF peraturan asli (termasuk yang terproteksi kata sandi pemilik) tetap berhasil diunggah.
+- [ ] Berkas yang sama ditaruh di folder lokal/OneDrive lalu ditarik: ditolak dengan `reason_code` yang sama.
+
+---
+
 ## 🚀 HARI-H (Rabu, 8 Oktober 2026) — Alur Presentasi Demo
 
 ### 1. Pre-Flight Check (15 Menit Sebelum Presentasi)
