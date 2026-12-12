@@ -1395,6 +1395,14 @@ export function pesanErrorDariKodeBerkas(
         deskripsi: 'Berkas PDF dilindungi kata sandi sehingga isi peraturan tidak dapat diekstrak oleh sistem.',
         solusi: 'Hapus proteksi kata sandi pada berkas PDF terlebih dahulu, lalu unggah ulang dokumen tersebut.',
       };
+    case 'pdf_tidak_aman':
+      return {
+        judul: 'Berkas PDF tidak aman',
+        deskripsi:
+          'PDF memuat perintah untuk menjalankan program atau menyisipkan berkas program, sehingga ditolak demi keamanan.',
+        solusi:
+          'Gunakan berkas PDF peraturan asli dari sumber resmi, atau cetak ulang/ekspor ulang dokumen menjadi PDF biasa, lalu unggah kembali.',
+      };
     case 'teks_kosong':
     case 'teks_kosong_ocr':
       return {
@@ -1438,6 +1446,13 @@ export function deteksiGalatValidasiEkstraksiMetadata(
   if (err.status === 422) {
     if (lower.includes('terenkripsi') || lower.includes('kata sandi')) {
       return pesanErrorDariKodeBerkas('pdf_terenkripsi', maxUploadMb);
+    }
+    // pdf_tidak_aman dicek sebelum "program atau arsip" karena keduanya memuat kata "program".
+    if (lower.includes('menjalankan program') || lower.includes('menyisipkan berkas program')) {
+      return pesanErrorDariKodeBerkas('pdf_tidak_aman', maxUploadMb);
+    }
+    if (lower.includes('program atau arsip')) {
+      return pesanErrorDariKodeBerkas('format_tidak_didukung', maxUploadMb);
     }
     if (lower.includes('berkas pdf rusak') || lower.includes('tidak memiliki halaman')) {
       return pesanErrorDariKodeBerkas('pdf_rusak', maxUploadMb);
