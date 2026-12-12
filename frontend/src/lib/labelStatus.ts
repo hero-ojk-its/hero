@@ -174,6 +174,7 @@ export const JENIS_KEGAGALAN_LABELS: Record<string, string> = {
 const ALASAN_GAGAL_LABELS: Record<string, string> = {
   pdf_rusak: 'PDF rusak / tidak bisa dibuka',
   pdf_terenkripsi: 'PDF terkunci kata sandi',
+  pdf_tidak_aman: 'PDF tidak aman',
   bukan_dokumen_regulasi: 'Bukan dokumen peraturan',
   teks_kosong: 'Teks tidak terbaca',
   teks_kosong_ocr: 'OCR tidak menghasilkan teks',
