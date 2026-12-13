@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from app.config import settings
 from app.database import get_db
 from app.models.audit_log import AuditLog
+from app.models.user import User
 from app.core.permissions import perlu_izin_admin, Izin
 
 router = APIRouter()
@@ -69,6 +70,10 @@ def get_audit_logs(
     db: Session = Depends(get_db),
     admin_user=Depends(perlu_izin_admin(Izin.AUDIT_BACA)),
 ):
+    """
+    Mengembalikan jejak audit, terbaru lebih dulu. Field 'username' adalah username akun 'user_id';
+    null untuk aksi sistem atau bila akunnya tidak ditemukan.
+    """
     query = db.query(AuditLog)
     if action:
         query = query.filter(AuditLog.action == action)
@@ -102,10 +107,21 @@ def get_audit_logs(
         query = query.filter(AuditLog.timestamp <= sampai)
 
     logs = query.order_by(AuditLog.timestamp.desc()).offset(skip).limit(limit).all()
+
+    # Satu query untuk semua akun di halaman ini, bukan satu query per entri
+    id_pengguna = {log.user_id for log in logs if log.user_id is not None}
+    username_per_id: Dict[int, str] = {}
+    if id_pengguna:
+        username_per_id = {
+            baris.id: baris.username
+            for baris in db.query(User.id, User.username).filter(User.id.in_(id_pengguna))
+        }
+
     return [
         {
             "id": log.id,
             "user_id": log.user_id,
+            "username": username_per_id.get(log.user_id),
             "action": log.action,
             "target_resource": log.target_resource,
             "detail": log.detail,

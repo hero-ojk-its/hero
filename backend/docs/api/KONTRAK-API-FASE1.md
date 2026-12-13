@@ -2825,6 +2825,7 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
   }
   ```
 - `izin_khusus` opsional; tidak dikirim atau `null` = ikut bawaan peran. Aturan isinya sama dengan bagian C.
+- `nama_lengkap` dan `unit_kerja` opsional; spasi di awal/akhir dibuang, dan teks kosong disimpan sebagai `null`.
 - **Validasi & Proteksi:**
   - Password minimal 12 karakter (di-hash dengan bcrypt, `[:72]`).
   - Username harus unik (mengembalikan `409 Conflict` dengan kode `username_terdaftar` bila sudah ada).
@@ -2843,6 +2844,15 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
     "izin_khusus": ["AUDIT_BACA", "KB_BACA"]
   }
   ```
+- **Aturan `nama_lengkap` dan `unit_kerja`:**
+
+  | Yang dikirim | Hasil |
+  |---|---|
+  | Field tidak dikirim | Tidak berubah |
+  | `null`, `""`, atau hanya spasi | Dikosongkan (`null`) |
+  | Teks | Disimpan setelah spasi di awal/akhir dibuang |
+
+  Bila hasilnya sama dengan nilai lama, tidak ada entri audit.
 - **Aturan `izin_khusus`:**
 
   | Yang dikirim | Hasil |
@@ -2912,6 +2922,22 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
   - `ada_detail`: Filter ketersediaan detail (boolean). `true` → hanya entri dengan `detail` tidak null dan bukan `{}`; `false` → hanya entri dengan `detail` null/kosong; `null` → seluruh entri.
   - `dari`: Waktu awal filter rentang timestamp (ISO 8601, inklusif).
   - `sampai`: Waktu akhir filter rentang timestamp (ISO 8601, inklusif).
+- **Respons (200 OK):** Daftar entri, terbaru lebih dulu.
+  ```json
+  [
+    {
+      "id": 812,
+      "user_id": 3,
+      "username": "siti_adminkb",
+      "action": "LOGIN",
+      "target_resource": "user:3",
+      "detail": {"username": "siti_adminkb", "peran": "admin_kb"},
+      "ip_address": "10.0.0.5",
+      "timestamp": "2026-12-13T08:00:00Z"
+    }
+  ]
+  ```
+  `username` adalah username akun `user_id` saat ini, termasuk untuk akun nonaktif. Nilainya `null` untuk aksi sistem (`user_id` = `null`) atau bila akunnya tidak ditemukan.
 - **Format Detail per Aksi (Standardisasi Langkah 34):**
   | Aksi | Isi `detail` |
   |---|---|
