@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * Profil dan Hak Akses Pengguna Aktif
-         * @description Mengembalikan profil pengguna aktif dan daftar izin yang dimiliki berdasarkan peran.
+         * @description Mengembalikan profil pengguna aktif dan daftar izin efektifnya (izin khusus akun, atau bawaan peran).
+         *     Field 'pakai_izin_khusus' bernilai true bila akun memakai izin khusus.
          *     Bila mode autentikasi dinonaktifkan (AUTH_ENABLED=false), mengembalikan {'auth_enabled': False}.
          */
         get: operations["get_current_user_profile_api_v1_auth_me_get"];
@@ -1764,8 +1765,29 @@ export interface paths {
          * Buat akun pengguna baru
          * @description Membuat akun pengguna baru dengan peran tertentu.
          *     Password minimal 12 karakter di-hash menggunakan bcrypt.
+         *     izin_khusus opsional: bila tidak dikirim atau null, akun memakai izin bawaan perannya.
          */
         post: operations["create_user_api_v1_users__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/katalog-izin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Katalog izin dan izin bawaan tiap peran
+         * @description Daftar izin beserta label dan kelompoknya untuk layar centang hak akses, serta izin bawaan tiap peran.
+         */
+        get: operations["katalog_izin_api_v1_users_katalog_izin_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1787,12 +1809,18 @@ export interface paths {
         head?: never;
         /**
          * Perbarui data atau peran akun pengguna
-         * @description Memperbarui profil, peran, status aktif, atau password akun pengguna.
+         * @description Memperbarui profil, peran, status aktif, izin khusus, atau password akun pengguna.
          *     Tidak ada endpoint DELETE — akun cukup dinonaktifkan (is_active=False).
          *
          *     Aturan perlindungan:
          *     - 409 'admin_terakhir': Ditolak bila perubahan menyebabkan tidak ada Admin Sistem aktif.
          *     - 409 'ubah_diri_sendiri': Ditolak bila Admin Sistem menonaktifkan atau menurunkan peran akun sendiri.
+         *     - 409 'cabut_izin_sendiri': Ditolak bila akun sendiri kehilangan hak Kelola pengguna.
+         *     - 409 'pengelola_terakhir': Ditolak bila tidak ada lagi akun aktif dengan hak Kelola pengguna.
+         *
+         *     izin_khusus: tidak dikirim = tidak berubah; null = kembali ke bawaan peran; daftar = disimpan.
+         *     Mengganti peran tanpa mengirim izin_khusus mengembalikan akun ke bawaan peran barunya.
+         *     422 'izin_tidak_lengkap': izin prasyarat belum disertakan dalam daftar.
          */
         patch: operations["update_user_api_v1_users__user_id__patch"];
         trace?: never;
@@ -3485,6 +3513,28 @@ export interface components {
             alasan?: string | null;
         };
         /**
+         * Izin
+         * @description Daftar kode hak akses fitur dalam sistem HERO.
+         * @enum {string}
+         */
+        Izin: "KB_BACA" | "KB_BACA_NONPUBLIK" | "DOKUMEN_UNGGAH" | "METADATA_KOREKSI" | "KEGAGALAN_KELOLA" | "ANALISA_JALANKAN" | "ANALISA_EKSPOR" | "MODE_ATUR" | "SUMBER_KELOLA" | "KB_KELOLA" | "STATUS_UBAH" | "AUDIT_BACA" | "PENGGUNA_KELOLA" | "TANGGAPAN_TINJAU" | "DRAFT_PUBLIKASI";
+        /** IzinKatalogItem */
+        IzinKatalogItem: {
+            /** Kode */
+            kode: string;
+            /** Label */
+            label: string;
+            /** Kelompok */
+            kelompok: string;
+            /** Keterangan */
+            keterangan: string;
+            /**
+             * Butuh
+             * @description Kode izin lain yang wajib ikut dicentang
+             */
+            butuh: string[];
+        };
+        /**
          * JenisJobIngest
          * @description Tipe sumber pekerjaan ingest
          * @enum {string}
@@ -3613,6 +3663,18 @@ export interface components {
             name: string;
             /** Source Type */
             source_type: string;
+        };
+        /** KatalogIzinResponse */
+        KatalogIzinResponse: {
+            /** Izin */
+            izin: components["schemas"]["IzinKatalogItem"][];
+            /**
+             * Bawaan Peran
+             * @description Kode izin bawaan tiap peran (urut abjad)
+             */
+            bawaan_peran: {
+                [key: string]: string[];
+            };
         };
         /**
          * KlasifikasiAkses
@@ -4734,6 +4796,11 @@ export interface components {
              * @description Unit kerja / divisi
              */
             unit_kerja?: string | null;
+            /**
+             * Izin Khusus
+             * @description Daftar kode izin khusus akun; null = ikut bawaan peran, [] = tanpa izin
+             */
+            izin_khusus?: components["schemas"]["Izin"][] | null;
         };
         /** UserResponse */
         UserResponse: {
@@ -4751,6 +4818,16 @@ export interface components {
             is_active: boolean;
             /** Created At */
             created_at?: string | null;
+            /**
+             * Izin Khusus
+             * @description Izin khusus akun (urut abjad); null = ikut bawaan peran
+             */
+            izin_khusus?: string[] | null;
+            /**
+             * Izin Efektif
+             * @description Izin yang berlaku saat ini (urut abjad); kosong bila akun nonaktif
+             */
+            izin_efektif: string[];
         };
         /** UserUpdateIn */
         UserUpdateIn: {
@@ -4776,6 +4853,11 @@ export interface components {
              * @description Password baru minimal 12 karakter
              */
             password?: string | null;
+            /**
+             * Izin Khusus
+             * @description Daftar kode izin khusus akun; null = ikut bawaan peran, [] = tanpa izin. Bila field tidak dikirim, izin khusus tidak berubah, kecuali peran diganti (kembali ke null)
+             */
+            izin_khusus?: components["schemas"]["Izin"][] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -8388,6 +8470,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    katalog_izin_api_v1_users_katalog_izin_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Internal-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KatalogIzinResponse"];
                 };
             };
             /** @description Validation Error */

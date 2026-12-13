@@ -131,7 +131,7 @@ export default function KelolaPenggunaPanel() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">User Management</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Kelola akun lokal, peran, dan status aktif pengguna HERO.
+            Kelola akun lokal, peran, hak akses, dan status aktif pengguna HERO.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -308,6 +308,14 @@ export default function KelolaPenggunaPanel() {
                           <Shield size={10} className="mr-1" />
                           {labelPeran(user.role)}
                         </span>
+                        {Array.isArray(user.izin_khusus) && (
+                          <span
+                            title={`Hak akses diatur khusus: ${user.izin_khusus.length} izin`}
+                            className="ml-1.5 inline-flex items-center rounded border border-gray-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-700"
+                          >
+                            Izin khusus
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {user.is_active ? (

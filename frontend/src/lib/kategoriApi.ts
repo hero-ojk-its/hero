@@ -194,10 +194,10 @@ export interface PesanGalatKategori {
 }
 
 const IZIN_DITOLAK: Record<AksiKategori, string> = {
-  muat: 'Peran Anda tidak memiliki izin melihat kategori Knowledge Base.',
-  buat: 'Peran Anda tidak memiliki izin membuat kategori.',
-  ubah: 'Peran Anda tidak memiliki izin mengubah kategori.',
-  hapus: 'Peran Anda tidak memiliki izin menghapus kategori.',
+  muat: 'Akun Anda tidak memiliki izin melihat kategori Knowledge Base.',
+  buat: 'Akun Anda tidak memiliki izin membuat kategori.',
+  ubah: 'Akun Anda tidak memiliki izin mengubah kategori.',
+  hapus: 'Akun Anda tidak memiliki izin menghapus kategori.',
 };
 
 function teksDetail(detail: unknown): string {

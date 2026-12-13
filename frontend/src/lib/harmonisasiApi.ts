@@ -564,7 +564,7 @@ export function pesanGalatHarmonisasi(err: unknown): PesanGalat {
       return { judul: 'Sesi berakhir', pesan: 'Sesi berakhir, silakan masuk lagi.' };
     case 403:
       if (kode === 'akses_ditolak') {
-        return { judul: 'Akses ditolak', pesan: 'Peran Anda tidak memiliki izin untuk menjalankan harmonisasi.' };
+        return { judul: 'Akses ditolak', pesan: 'Akun Anda tidak memiliki izin untuk menjalankan harmonisasi.' };
       }
       return { judul: 'Akses ditolak', pesan: 'Dokumen non-publik baru bisa diharmonisasi setelah fitur login aktif.' };
     case 404:

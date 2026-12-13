@@ -12,7 +12,7 @@ export interface ValidationErrorItem {
 }
 
 /** Pesan 403 akses_ditolak; tanpa kode izin mentah (mis. METADATA_KOREKSI) */
-export const PESAN_AKSES_DITOLAK = 'Peran Anda tidak memiliki izin untuk aksi ini.';
+export const PESAN_AKSES_DITOLAK = 'Akun Anda tidak memiliki izin untuk aksi ini.';
 
 export interface ApiErrorOptions {
   retryAfter?: number | null;

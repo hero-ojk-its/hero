@@ -250,11 +250,11 @@ function pesanGalat(err: unknown, pesan403: string, pesan404?: string): PesanGal
 
 export function pesanGalatCorong(err: unknown): PesanGalatCorong {
   // 404 (Langkah 32): source_id tidak ada; kartu tidak mengirim source_id, jadi hanya sebagai jaring pengaman
-  return pesanGalat(err, 'Peran Anda tidak memiliki izin melihat statistik corong.', 'Sumber dokumen untuk statistik corong tidak ditemukan.');
+  return pesanGalat(err, 'Akun Anda tidak memiliki izin melihat statistik corong.', 'Sumber dokumen untuk statistik corong tidak ditemukan.');
 }
 
 export function pesanGalatDrilldown(err: unknown): PesanGalatCorong {
-  return pesanGalat(err, 'Peran Anda tidak memiliki izin melihat daftar kegagalan.');
+  return pesanGalat(err, 'Akun Anda tidak memiliki izin melihat daftar kegagalan.');
 }
 
 /** Persen terhadap tahap sebelumnya (boleh > 100); null bila tahap sebelumnya 0 */
