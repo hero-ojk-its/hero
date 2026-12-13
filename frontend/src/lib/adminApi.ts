@@ -74,6 +74,14 @@ export async function getUsers(
 
 export type UserCreateIn = components['schemas']['UserCreateIn'];
 export type UserUpdateIn = components['schemas']['UserUpdateIn'];
+export type KatalogIzin = components['schemas']['KatalogIzinResponse'];
+
+/**
+ * Mengambil daftar izin (label, kelompok, prasyarat) dan izin bawaan tiap peran (GET /api/v1/users/katalog-izin).
+ */
+export async function getKatalogIzin(signal?: AbortSignal): Promise<KatalogIzin> {
+  return apiFetch<KatalogIzin>('/api/v1/users/katalog-izin', { signal });
+}
 
 /**
  * Membuat akun pengguna lokal baru (POST /api/v1/users/).
@@ -88,7 +96,7 @@ export async function createUser(payload: UserCreateIn, signal?: AbortSignal): P
 }
 
 /**
- * Memperbarui peran, status aktif, nama, atau unit kerja pengguna (PATCH /api/v1/users/{id}).
+ * Memperbarui peran, status aktif, izin khusus, nama, atau unit kerja pengguna (PATCH /api/v1/users/{id}).
  */
 export async function updateUser(
   userId: number,

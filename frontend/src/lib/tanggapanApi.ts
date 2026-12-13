@@ -547,7 +547,7 @@ export function pesanGalatTanggapan(err: unknown): PesanGalat {
       if (kode === 'akses_ditolak') {
         return {
           judul: 'Akses ditolak',
-          pesan: 'Peran Anda tidak memiliki izin untuk menyusun atau mengekspor draft tanggapan.',
+          pesan: 'Akun Anda tidak memiliki izin untuk menyusun atau mengekspor draft tanggapan.',
         };
       }
       return {

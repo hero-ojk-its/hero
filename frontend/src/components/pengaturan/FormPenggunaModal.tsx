@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Eye, EyeOff, Loader2, UserPlus, UserCog, X } from 'lucide-react';
 import {
   createUser,
   updateUser,
+  getKatalogIzin,
   extractSafeErrorMessage,
+  type KatalogIzin,
   type UserResponse,
 } from '../../lib/adminApi';
+import HakAksesPengguna from './HakAksesPengguna';
+import { izinKhususSama, type Izin, type IzinKhusus } from './izinPengguna';
 import { OPSI_PERAN, type Peran } from './peranPengguna';
 
 const POLA_USERNAME = /^[a-z0-9._-]+$/;
@@ -30,12 +34,18 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
   const [namaLengkap, setNamaLengkap] = useState(pengguna?.nama_lengkap ?? '');
   const [unitKerja, setUnitKerja] = useState(pengguna?.unit_kerja ?? '');
   const [peran, setPeran] = useState<Peran>((pengguna?.role as Peran) ?? 'analis');
+  const izinKhususAwal: IzinKhusus = pengguna?.izin_khusus ?? null;
+  const [izinKhusus, setIzinKhusus] = useState<IzinKhusus>(izinKhususAwal);
+  const [katalog, setKatalog] = useState<KatalogIzin | null>(null);
+  const [galatKatalog, setGalatKatalog] = useState<string | null>(null);
+  const [percobaanKatalog, setPercobaanKatalog] = useState(0);
   const [sandi, setSandi] = useState('');
   const [ulangSandi, setUlangSandi] = useState('');
   const [lihatSandi, setLihatSandi] = useState(false);
   const [sudahKirim, setSudahKirim] = useState(false);
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
+  const refGalat = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -44,6 +54,27 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onTutup, sibuk]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getKatalogIzin(controller.signal)
+      .then(setKatalog)
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setGalatKatalog(extractSafeErrorMessage(err).message);
+      });
+    return () => controller.abort();
+  }, [percobaanKatalog]);
+
+  // Form bisa tergulir ke bawah saat disimpan, jadi pesan galat di atas perlu dibawa ke layar
+  useEffect(() => {
+    if (galat) refGalat.current?.scrollIntoView({ block: 'nearest' });
+  }, [galat]);
+
+  // Ganti peran = ikut bawaan peran baru (sama dengan aturan backend); kembali ke peran semula memulihkan izinnya
+  const pilihPeran = (baru: Peran) => {
+    setPeran(baru);
+    setIzinKhusus(baru === pengguna?.role ? izinKhususAwal : null);
+  };
 
   const usernameBersih = username.trim();
   const galatField: Record<string, string | null> = {
@@ -66,11 +97,15 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
     setSibuk(true);
     setGalat(null);
     try {
+      const nilaiIzin = izinKhusus as Izin[] | null;
       if (modeUbah) {
+        const gantiPeran = !kunciPeran && peran !== pengguna.role;
+        const kirimIzin = katalog !== null && (gantiPeran || !izinKhususSama(izinKhusus, izinKhususAwal));
         const hasil = await updateUser(pengguna.id, {
           nama_lengkap: namaLengkap.trim(),
           unit_kerja: unitKerja.trim(),
-          ...(kunciPeran || peran === pengguna.role ? {} : { role: peran }),
+          ...(gantiPeran ? { role: peran } : {}),
+          ...(kirimIzin ? { izin_khusus: nilaiIzin } : {}),
         });
         onTersimpan(hasil, 'ubah');
       } else {
@@ -80,6 +115,7 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
           role: peran,
           nama_lengkap: namaLengkap.trim() || null,
           unit_kerja: unitKerja.trim() || null,
+          ...(nilaiIzin !== null ? { izin_khusus: nilaiIzin } : {}),
         });
         onTersimpan(hasil, 'tambah');
       }
@@ -99,14 +135,14 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
     ) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
       <form
         role="dialog"
         aria-modal="true"
         aria-labelledby="judul-form-pengguna"
         onSubmit={kirim}
         noValidate
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white shadow-xl border border-gray-200"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl bg-white shadow-xl border border-gray-200"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-5">
           <div className="flex items-start gap-3">
@@ -119,7 +155,7 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
                 {modeUbah
-                  ? `Perbarui data dan peran akun @${pengguna.username}.`
+                  ? `Perbarui data, peran, dan hak akses akun @${pengguna.username}.`
                   : 'Buat akun lokal untuk masuk ke HERO.'}
               </p>
             </div>
@@ -137,7 +173,7 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
 
         <div className="px-5 pt-5 space-y-4">
           {galat && (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div ref={refGalat} role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
               <AlertCircle size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />
               <span>{galat}</span>
             </div>
@@ -215,7 +251,7 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
                     name="fp-peran"
                     value={o.value}
                     checked={peran === o.value}
-                    onChange={() => setPeran(o.value)}
+                    onChange={() => pilihPeran(o.value)}
                     disabled={kunciPeran || sibuk}
                     className="mt-0.5 accent-red-700"
                   />
@@ -231,6 +267,25 @@ export default function FormPenggunaModal({ pengguna, usernameSaya, onTutup, onT
                 Anda tidak dapat menurunkan peran akun Anda sendiri.
               </p>
             )}
+          </fieldset>
+
+          <fieldset disabled={sibuk}>
+            <HakAksesPengguna
+              katalog={katalog}
+              galatKatalog={galatKatalog}
+              onMuatUlang={() => {
+                setGalatKatalog(null);
+                setPercobaanKatalog((n) => n + 1);
+              }}
+              peran={peran}
+              izinKhusus={izinKhusus}
+              onUbah={(izin) => {
+                setIzinKhusus(izin);
+                setGalat(null);
+              }}
+              akunSendiri={akunSendiri}
+              nonaktif={modeUbah && !pengguna.is_active}
+            />
           </fieldset>
 
           {!modeUbah && (

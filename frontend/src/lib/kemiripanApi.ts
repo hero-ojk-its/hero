@@ -88,7 +88,7 @@ export function pesanGalatKemiripan(err: unknown): PesanKemiripan {
       return { judul: 'Sesi berakhir', pesan: 'Sesi berakhir, silakan masuk lagi.', jenis: 'galat', bisaCobaLagi: false };
     case 403:
       return kodeGalat(err) === 'akses_ditolak'
-        ? { judul: 'Akses ditolak', pesan: 'Peran Anda tidak memiliki izin melihat kemiripan draft.', jenis: 'netral', bisaCobaLagi: false }
+        ? { judul: 'Akses ditolak', pesan: 'Akun Anda tidak memiliki izin melihat kemiripan draft.', jenis: 'netral', bisaCobaLagi: false }
         : { judul: 'Akses ditolak', pesan: 'Kemiripan draft non-publik baru bisa dilihat setelah fitur login aktif.', jenis: 'netral', bisaCobaLagi: false };
     case 404:
       return { judul: 'Dokumen tidak ditemukan', pesan: 'Kemiripan draft tidak tersedia karena dokumen tidak ditemukan.', jenis: 'netral', bisaCobaLagi: false };
