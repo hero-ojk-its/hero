@@ -135,6 +135,7 @@
           "Audit Logs"
         ],
         "summary": "Daftar Audit Log",
+        "description": "Mengembalikan jejak audit, terbaru lebih dulu. Field 'username' adalah username akun 'user_id';\nnull untuk aksi sistem atau bila akunnya tidak ditemukan.",
         "operationId": "get_audit_logs_api_v1_audit_logs__get",
         "security": [
           {
@@ -6572,7 +6573,7 @@
           "Users"
         ],
         "summary": "Perbarui data atau peran akun pengguna",
-        "description": "Memperbarui profil, peran, status aktif, izin khusus, atau password akun pengguna.\nTidak ada endpoint DELETE — akun cukup dinonaktifkan (is_active=False).\n\nAturan perlindungan:\n- 409 'admin_terakhir': Ditolak bila perubahan menyebabkan tidak ada Admin Sistem aktif.\n- 409 'ubah_diri_sendiri': Ditolak bila Admin Sistem menonaktifkan atau menurunkan peran akun sendiri.\n- 409 'cabut_izin_sendiri': Ditolak bila akun sendiri kehilangan hak Kelola pengguna.\n- 409 'pengelola_terakhir': Ditolak bila tidak ada lagi akun aktif dengan hak Kelola pengguna.\n\nizin_khusus: tidak dikirim = tidak berubah; null = kembali ke bawaan peran; daftar = disimpan.\nMengganti peran tanpa mengirim izin_khusus mengembalikan akun ke bawaan peran barunya.\n422 'izin_tidak_lengkap': izin prasyarat belum disertakan dalam daftar.",
+        "description": "Memperbarui profil, peran, status aktif, izin khusus, atau password akun pengguna.\nTidak ada endpoint DELETE — akun cukup dinonaktifkan (is_active=False).\n\nAturan perlindungan:\n- 409 'admin_terakhir': Ditolak bila perubahan menyebabkan tidak ada Admin Sistem aktif.\n- 409 'ubah_diri_sendiri': Ditolak bila Admin Sistem menonaktifkan atau menurunkan peran akun sendiri.\n- 409 'cabut_izin_sendiri': Ditolak bila akun sendiri kehilangan hak Kelola pengguna.\n- 409 'pengelola_terakhir': Ditolak bila tidak ada lagi akun aktif dengan hak Kelola pengguna.\n\nnama_lengkap/unit_kerja: tidak dikirim = tidak berubah; null atau teks kosong = dikosongkan.\nizin_khusus: tidak dikirim = tidak berubah; null = kembali ke bawaan peran; daftar = disimpan.\nMengganti peran tanpa mengirim izin_khusus mengembalikan akun ke bawaan peran barunya.\n422 'izin_tidak_lengkap': izin prasyarat belum disertakan dalam daftar.",
         "operationId": "update_user_api_v1_users__user_id__patch",
         "security": [
           {
@@ -14957,7 +14958,7 @@
               }
             ],
             "title": "Nama Lengkap",
-            "description": "Nama lengkap pengguna"
+            "description": "Nama lengkap pengguna; null atau teks kosong = dikosongkan"
           },
           "unit_kerja": {
             "anyOf": [
@@ -14970,7 +14971,7 @@
               }
             ],
             "title": "Unit Kerja",
-            "description": "Unit kerja / divisi"
+            "description": "Unit kerja / divisi; null atau teks kosong = dikosongkan"
           },
           "password": {
             "anyOf": [

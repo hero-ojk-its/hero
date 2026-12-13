@@ -222,6 +222,7 @@ def update_user(
     - 409 'cabut_izin_sendiri': Ditolak bila akun sendiri kehilangan hak Kelola pengguna.
     - 409 'pengelola_terakhir': Ditolak bila tidak ada lagi akun aktif dengan hak Kelola pengguna.
 
+    nama_lengkap/unit_kerja: tidak dikirim = tidak berubah; null atau teks kosong = dikosongkan.
     izin_khusus: tidak dikirim = tidak berubah; null = kembali ke bawaan peran; daftar = disimpan.
     Mengganti peran tanpa mengirim izin_khusus mengembalikan akun ke bawaan peran barunya.
     422 'izin_tidak_lengkap': izin prasyarat belum disertakan dalam daftar.
@@ -335,15 +336,16 @@ def update_user(
         diff_detail["is_active_sesudah"] = payload.is_active
         target.is_active = payload.is_active
 
-    if payload.nama_lengkap is not None and target.nama_lengkap != payload.nama_lengkap:
-        diff_detail["nama_lengkap_sebelum"] = target.nama_lengkap
-        diff_detail["nama_lengkap_sesudah"] = payload.nama_lengkap
-        target.nama_lengkap = payload.nama_lengkap
-
-    if payload.unit_kerja is not None and target.unit_kerja != payload.unit_kerja:
-        diff_detail["unit_kerja_sebelum"] = target.unit_kerja
-        diff_detail["unit_kerja_sesudah"] = payload.unit_kerja
-        target.unit_kerja = payload.unit_kerja
+    # Teks profil: yang dikirim dipakai, termasuk null (= dikosongkan). Nilai lama "" dianggap kosong juga.
+    for field in ("nama_lengkap", "unit_kerja"):
+        if field not in payload.model_fields_set:
+            continue
+        lama = getattr(target, field) or None
+        baru = getattr(payload, field)
+        if baru != lama:
+            diff_detail[f"{field}_sebelum"] = lama
+            diff_detail[f"{field}_sesudah"] = baru
+        setattr(target, field, baru)
 
     if payload.password:
         plain_bytes = payload.password[:72].encode("utf-8")
