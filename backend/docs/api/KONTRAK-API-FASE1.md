@@ -2650,13 +2650,24 @@ curl -X POST "http://localhost:8000/api/v1/internal/documents/status/recompute" 
 
 Sistem otorisasi HERO Backend menggunakan kontrol akses berbasis peran (RBAC) yang terpusat pada matriks hak akses `HAK_AKSES_PERAN`.
 
+Matriks itu adalah izin **bawaan** tiap peran. Sebuah akun boleh punya daftar izin sendiri (`izin_khusus`) yang **menggantikan** seluruh bawaan perannya. Yang dipakai untuk setiap keputusan akses adalah **izin efektif**:
+
+| Kondisi akun | Izin efektif |
+|---|---|
+| `izin_khusus` = `null` | Bawaan peran (matriks 16.1) |
+| `izin_khusus` = daftar kode | Tepat isi daftar itu |
+| `izin_khusus` = `[]` | Tidak punya izin apa pun |
+| Akun nonaktif | Tidak punya izin apa pun |
+
+Perubahan izin langsung berlaku pada permintaan berikutnya, tanpa login ulang.
+
 > **Catatan Mode Autentikasi:**
 > Selama konfigurasi lingkungan `AUTH_ENABLED=false` (default pengujian dan staging), endpoint operasional terbuka tanpa token dan tanpa pengecekan peran, **dengan dua pengecualian**:
 > - **Endpoint administratif** (`/api/v1/users`, `/api/v1/audit-logs`, memakai `perlu_izin_admin`): bila `ADMIN_BUTUH_KUNCI_SAAT_AUTH_MATI=true` (bawaan), wajib header `X-Internal-API-Key` yang cocok dengan `INTERNAL_API_KEY`; tanpa/keliru → `403 {"detail": {"code": "butuh_login", "message": "Endpoint ini hanya tersedia saat login aktif (AUTH_ENABLED=true) atau dengan kunci internal."}}`. Hanya bila variabel itu `false` endpoint ini terbuka tanpa kunci. Inilah penyebab 403 pada `/audit-logs` di staging saat login nonaktif.
 > - **Dokumen korpus non-publik**: bila `PROTECT_NON_PUBLIC_WHEN_AUTH_DISABLED=true` (bawaan), tetap ditolak 403 (lihat 16.2).
 > Ketika `AUTH_ENABLED=true` diaktifkan, seluruh endpoint yang dilindungi mewajibkan header `Authorization: Bearer <token_jwt>` dan memvalidasi izin pengguna.
 
-### 16.1 Matriks Hak Akses Peran
+### 16.1 Matriks Hak Akses Peran (Bawaan)
 
 | Izin | Analis | Admin KB | Admin Sistem | Pilot User | Deskripsi & Cakupan Fitur |
 |---|:---:|:---:|:---:|:---:|---|
@@ -2674,6 +2685,7 @@ Sistem otorisasi HERO Backend menggunakan kontrol akses berbasis peran (RBAC) ya
 | `AUDIT_BACA` | — | — | ✅ | — | Membaca jejak audit aktivitas sistem (`GET /api/v1/audit-logs/`) |
 | `PENGGUNA_KELOLA` | — | — | ✅ | — | Manajemen akun pengguna (`GET`, `POST`, `PATCH /api/v1/users/`) |
 | `TANGGAPAN_TINJAU` | ✅ | — | — | ✅ | Peninjauan tanggapan draft regulasi (Fase 4) |
+| `DRAFT_PUBLIKASI` | — | ✅ | — | — | Persetujuan publikasi draft kajian |
 
 ### 16.2 Format Respons Galat Otorisasi (401 & 403)
 
@@ -2692,7 +2704,7 @@ Sistem otorisasi HERO Backend menggunakan kontrol akses berbasis peran (RBAC) ya
      ```
 
 2. **403 Forbidden (`akses_ditolak` atau `butuh_login`):**
-   - Pengguna aktif tetapi perannya tidak memiliki izin fitur yang diminta:
+   - Pengguna aktif tetapi izin efektifnya tidak memuat izin fitur yang diminta:
      ```json
      {
        "detail": {
@@ -2738,7 +2750,7 @@ Sistem otorisasi HERO Backend menggunakan kontrol akses berbasis peran (RBAC) ya
 
 ### 16.3 Profil Pengguna & Hak Akses Aktif (`/api/v1/auth/me`)
 
-Endpoint ini digunakan antarmuka pengguna (frontend) untuk merender navigasi dan menu sesuai hak akses peran pengguna yang sedang login.
+Endpoint ini digunakan antarmuka pengguna (frontend) untuk merender navigasi dan menu sesuai izin efektif pengguna yang sedang login. `izin` selalu berisi izin efektif; `pakai_izin_khusus` bernilai `true` bila akun memakai izin khusus.
 
 - **Method & Path:** `GET /api/v1/auth/me`
 - **Header:** `Authorization: Bearer <token_jwt>` (Wajib bila auth aktif)
@@ -2760,7 +2772,8 @@ Endpoint ini digunakan antarmuka pengguna (frontend) untuk merender navigasi dan
       "METADATA_KOREKSI",
       "MODE_ATUR",
       "TANGGAPAN_TINJAU"
-    ]
+    ],
+    "pakai_izin_khusus": false
   }
   ```
 - **Respons saat `AUTH_ENABLED=false` (200 OK):**
@@ -2772,7 +2785,7 @@ Endpoint ini digunakan antarmuka pengguna (frontend) untuk merender navigasi dan
 
 ### 16.4 Manajemen Akun Pengguna (`/api/v1/users`)
 
-Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_KELOLA` (khusus Admin Sistem).
+Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_KELOLA` (bawaan: Admin Sistem; dapat diberikan ke akun lain lewat `izin_khusus`).
 
 #### A. Daftar Pengguna
 - **Method & Path:** `GET /api/v1/users/`
@@ -2789,11 +2802,14 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
       "unit_kerja": "Divisi TI",
       "role": "admin_sistem",
       "is_active": true,
-      "created_at": "2026-10-19T08:00:00Z"
+      "created_at": "2026-10-19T08:00:00Z",
+      "izin_khusus": null,
+      "izin_efektif": ["AUDIT_BACA", "MODE_ATUR", "PENGGUNA_KELOLA"]
     }
   ]
   ```
   *(Catatan: Hash password tidak pernah disertakan dalam respons).*
+- `izin_khusus` dan `izin_efektif` urut abjad. Untuk akun nonaktif `izin_efektif` selalu `[]`; untuk mengisi kotak centang gunakan `izin_khusus`, atau `bawaan_peran[role]` dari katalog bila `null`.
 
 #### B. Buat Pengguna Baru
 - **Method & Path:** `POST /api/v1/users/`
@@ -2804,9 +2820,11 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
     "password": "PasswordAman123!",
     "role": "admin_kb",
     "nama_lengkap": "Siti Rahmawati",
-    "unit_kerja": "Pustaka Regulasi"
+    "unit_kerja": "Pustaka Regulasi",
+    "izin_khusus": null
   }
   ```
+- `izin_khusus` opsional; tidak dikirim atau `null` = ikut bawaan peran. Aturan isinya sama dengan bagian C.
 - **Validasi & Proteksi:**
   - Password minimal 12 karakter (di-hash dengan bcrypt, `[:72]`).
   - Username harus unik (mengembalikan `409 Conflict` dengan kode `username_terdaftar` bila sudah ada).
@@ -2821,12 +2839,63 @@ Seluruh endpoint di bawah prefix `/api/v1/users` dilindungi oleh izin `PENGGUNA_
     "is_active": false,
     "nama_lengkap": "Siti Rahmawati S.H.",
     "unit_kerja": "Biro Analisis Hukum",
-    "password": "PasswordBaru456!"
+    "password": "PasswordBaru456!",
+    "izin_khusus": ["AUDIT_BACA", "KB_BACA"]
   }
   ```
+- **Aturan `izin_khusus`:**
+
+  | Yang dikirim | Hasil |
+  |---|---|
+  | Field tidak dikirim, peran tidak berganti | Tidak berubah |
+  | Field tidak dikirim, peran berganti | Kembali ke `null` (ikut bawaan peran baru) |
+  | `null` | Kembali ke bawaan peran |
+  | Daftar kode (termasuk `[]`) | Disimpan; duplikat dibuang dan diurutkan |
+
+  `role` dan `izin_khusus` boleh dikirim sekaligus; nilai yang dikirim yang dipakai. Mengirim `role` yang sama dengan peran sekarang tidak dianggap ganti peran.
+- **Validasi `izin_khusus` (422):**
+  - Kode di luar daftar izin → format validasi standar (bagian 1.3).
+  - Izin prasyarat (`butuh` di katalog, bagian D) belum disertakan:
+    ```json
+    {
+      "detail": {
+        "code": "izin_tidak_lengkap",
+        "message": "Izin yang dipilih belum lengkap. Tambahkan juga: Baca Knowledge Base.",
+        "kurang": ["KB_BACA"]
+      }
+    }
+    ```
 - **Aturan Proteksi Integritas:**
   1. **409 `admin_terakhir`:** Ditolak bila perubahan akan menyebabkan tidak ada lagi Admin Sistem aktif di sistem.
   2. **409 `ubah_diri_sendiri`:** Admin Sistem dilarang menonaktifkan atau menurunkan peran akun miliknya sendiri demi mencegah penguncian akses tak terpulihkan.
+  3. **409 `cabut_izin_sendiri`:** Perubahan membuat akun sendiri kehilangan `PENGGUNA_KELOLA`. Izin lain milik sendiri boleh diubah. Tidak berlaku saat `AUTH_ENABLED=false`. Pesan: "Anda tidak dapat mencabut hak Kelola pengguna dari akun Anda sendiri."
+  4. **409 `pengelola_terakhir`:** Perubahan (izin khusus, peran, atau penonaktifan) membuat tidak ada lagi akun aktif dengan `PENGGUNA_KELOLA` efektif. Tetap berlaku saat `AUTH_ENABLED=false`. Pesan: "Minimal harus ada satu akun aktif yang memiliki hak Kelola pengguna."
+
+  Bentuk galat: `{"detail": {"code": "...", "message": "..."}}`. Bila beberapa aturan kena sekaligus, urutan yang dilaporkan: `ubah_diri_sendiri`, `admin_terakhir`, `cabut_izin_sendiri`, `pengelola_terakhir`.
+- **Jejak audit:** perubahan hak dicatat di `UPDATE_USER` (atau `CREATE_USER` bila akun dibuat dengan izin khusus) dengan `izin_khusus_sebelum`, `izin_khusus_sesudah`, `izin_efektif_sebelum`, dan `izin_efektif_sesudah`. Field `izin_khusus_*` hanya ada bila nilainya berubah. Tanpa perubahan nyata, tidak ada entri audit.
+
+#### D. Katalog Izin
+- **Method & Path:** `GET /api/v1/users/katalog-izin`
+- **Respons (200 OK, dipotong):** 15 entri `izin`, urutannya adalah urutan tampil yang disarankan.
+  ```json
+  {
+    "izin": [
+      {
+        "kode": "KB_BACA_NONPUBLIK",
+        "label": "Baca dokumen non-publik",
+        "kelompok": "Knowledge Base",
+        "keterangan": "Membuka dan mengunduh dokumen berklasifikasi non-publik.",
+        "butuh": ["KB_BACA"]
+      }
+    ],
+    "bawaan_peran": {
+      "admin_sistem": ["AUDIT_BACA", "MODE_ATUR", "PENGGUNA_KELOLA"],
+      "pilot_user": ["TANGGAPAN_TINJAU"]
+    }
+  }
+  ```
+- `kelompok`: Knowledge Base, Ingest, Analisa, Administrasi.
+- `butuh`: izin yang wajib ikut dicentang. `KB_BACA_NONPUBLIK`, `KB_KELOLA`, `STATUS_UBAH`, `DRAFT_PUBLIKASI`, `METADATA_KOREKSI` butuh `KB_BACA`; `ANALISA_EKSPOR` butuh `ANALISA_JALANKAN`; lainnya `[]`.
 
 ### 16.5 Jejak Audit Aktivitas (`GET /api/v1/audit-logs/`)
 

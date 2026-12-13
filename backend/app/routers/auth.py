@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.permissions import HAK_AKSES_PERAN, Izin, PeranPengguna, perlu_izin
+from app.core.permissions import Izin, izin_efektif, kode_urut, perlu_izin
 from app.database import get_db
 from app.models.user import User
 from app.models.percobaan_login import PercobaanLogin
@@ -128,7 +128,8 @@ def get_current_user_profile(
     current_user: Optional[User] = Depends(get_current_user),
 ):
     """
-    Mengembalikan profil pengguna aktif dan daftar izin yang dimiliki berdasarkan peran.
+    Mengembalikan profil pengguna aktif dan daftar izin efektifnya (izin khusus akun, atau bawaan peran).
+    Field 'pakai_izin_khusus' bernilai true bila akun memakai izin khusus.
     Bila mode autentikasi dinonaktifkan (AUTH_ENABLED=false), mengembalikan {'auth_enabled': False}.
     """
     if not settings.auth_enabled:
@@ -141,22 +142,14 @@ def get_current_user_profile(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    role_val = current_user.role
-    role_enum = None
-    if isinstance(role_val, PeranPengguna):
-        role_enum = role_val
-    elif isinstance(role_val, str) and role_val in PeranPengguna._value2member_map_:
-        role_enum = PeranPengguna(role_val)
-
-    allowed_perms = HAK_AKSES_PERAN.get(role_enum, set()) if role_enum else set()
-
     return {
         "auth_enabled": True,
         "username": current_user.username,
         "nama_lengkap": current_user.nama_lengkap,
         "unit_kerja": current_user.unit_kerja,
         "role": current_user.role,
-        "izin": sorted(list(p.value for p in allowed_perms)),
+        "izin": kode_urut(izin_efektif(current_user)),
+        "pakai_izin_khusus": current_user.izin_khusus is not None,
     }
 
 

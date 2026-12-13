@@ -3,10 +3,10 @@ app/schemas/user.py
 Skema Pydantic untuk manajemen pengguna dan profil peran (Langkah 23, US-01 #32).
 """
 from datetime import datetime
-from typing import Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
-from app.core.permissions import PeranPengguna
+from app.core.permissions import Izin, PeranPengguna
 
 
 class UserResponse(BaseModel):
@@ -19,6 +19,21 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     created_at: Optional[datetime] = None
+    izin_khusus: Optional[List[str]] = Field(None, description="Izin khusus akun (urut abjad); null = ikut bawaan peran")
+    izin_efektif: List[str] = Field(..., description="Izin yang berlaku saat ini (urut abjad); kosong bila akun nonaktif")
+
+
+class IzinKatalogItem(BaseModel):
+    kode: str
+    label: str
+    kelompok: str
+    keterangan: str
+    butuh: List[str] = Field(..., description="Kode izin lain yang wajib ikut dicentang")
+
+
+class KatalogIzinResponse(BaseModel):
+    izin: List[IzinKatalogItem]
+    bawaan_peran: Dict[str, List[str]] = Field(..., description="Kode izin bawaan tiap peran (urut abjad)")
 
 
 class UserCreateIn(BaseModel):
@@ -27,6 +42,7 @@ class UserCreateIn(BaseModel):
     role: PeranPengguna = Field(..., description="Peran akses pengguna")
     nama_lengkap: Optional[str] = Field(None, max_length=150, description="Nama lengkap pengguna")
     unit_kerja: Optional[str] = Field(None, max_length=150, description="Unit kerja / divisi")
+    izin_khusus: Optional[List[Izin]] = Field(None, description="Daftar kode izin khusus akun; null = ikut bawaan peran, [] = tanpa izin")
 
 
 class UserUpdateIn(BaseModel):
@@ -35,3 +51,7 @@ class UserUpdateIn(BaseModel):
     nama_lengkap: Optional[str] = Field(None, max_length=150, description="Nama lengkap pengguna")
     unit_kerja: Optional[str] = Field(None, max_length=150, description="Unit kerja / divisi")
     password: Optional[str] = Field(None, min_length=12, description="Password baru minimal 12 karakter")
+    izin_khusus: Optional[List[Izin]] = Field(
+        None,
+        description="Daftar kode izin khusus akun; null = ikut bawaan peran, [] = tanpa izin. Bila field tidak dikirim, izin khusus tidak berubah, kecuali peran diganti (kembali ke null)",
+    )

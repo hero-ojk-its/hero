@@ -1,18 +1,23 @@
 """
 app/core/permissions.py
-Matriks hak akses dan dependensi otorisasi berbasis peran (Langkah 23, US-01 #32).
+Matriks hak akses dan dependensi otorisasi (Langkah 23, US-01 #32; izin per pengguna Langkah 41).
 
 Prinsip utama:
-- Hanya dict HAK_AKSES_PERAN yang menentukan siapa boleh apa.
+- Dict HAK_AKSES_PERAN menentukan izin bawaan tiap peran.
+- Akun boleh punya daftar izin sendiri (users.izin_khusus) yang menggantikan bawaan perannya.
+- Semua keputusan izin dibaca lewat izin_efektif(user), bukan langsung dari HAK_AKSES_PERAN.
 - Router tidak boleh memeriksa nama peran secara langsung.
 - Bila AUTH_ENABLED=false, seluruh pemeriksaan otorisasi dilewati (mengembalikan None).
 """
+import logging
 from enum import Enum
-from typing import Any, Callable, Dict, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from fastapi import Depends, HTTPException, status
 
 from app.config import settings
+
+logger = logging.getLogger("hero")
 
 
 class Izin(str, Enum):
@@ -95,6 +100,176 @@ def _resolve_role_enum(role: Any) -> Optional[PeranPengguna]:
     return None
 
 
+# Katalog izin untuk layar Pengaturan > User Management (urutan = urutan tampil).
+# butuh = izin lain yang wajib ikut dimiliki supaya izin ini berguna.
+KATALOG_IZIN: List[Dict[str, Any]] = [
+    {
+        "kode": Izin.KB_BACA.value,
+        "label": "Baca Knowledge Base",
+        "kelompok": "Knowledge Base",
+        "keterangan": "Mencari dan membuka dokumen, kategori, serta ringkasan dashboard.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.KB_BACA_NONPUBLIK.value,
+        "label": "Baca dokumen non-publik",
+        "kelompok": "Knowledge Base",
+        "keterangan": "Membuka dan mengunduh dokumen berklasifikasi non-publik.",
+        "butuh": [Izin.KB_BACA.value],
+    },
+    {
+        "kode": Izin.KB_KELOLA.value,
+        "label": "Kelola Knowledge Base",
+        "kelompok": "Knowledge Base",
+        "keterangan": "Mengatur kategori, menempatkan dokumen ke folder, serta mengaktifkan atau menonaktifkan dokumen.",
+        "butuh": [Izin.KB_BACA.value],
+    },
+    {
+        "kode": Izin.STATUS_UBAH.value,
+        "label": "Ubah status keberlakuan",
+        "kelompok": "Knowledge Base",
+        "keterangan": "Mengubah status keberlakuan regulasi, misalnya berlaku atau dicabut.",
+        "butuh": [Izin.KB_BACA.value],
+    },
+    {
+        "kode": Izin.DRAFT_PUBLIKASI.value,
+        "label": "Setujui publikasi draft",
+        "kelompok": "Knowledge Base",
+        "keterangan": "Menyetujui publikasi draft kajian.",
+        "butuh": [Izin.KB_BACA.value],
+    },
+    {
+        "kode": Izin.DOKUMEN_UNGGAH.value,
+        "label": "Unggah dokumen",
+        "kelompok": "Ingest",
+        "keterangan": "Mengunggah berkas PDF ke sistem secara manual.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.METADATA_KOREKSI.value,
+        "label": "Koreksi metadata",
+        "kelompok": "Ingest",
+        "keterangan": "Memperbaiki data dokumen seperti judul, nomor, dan tahun, termasuk antrean yang perlu diperiksa.",
+        "butuh": [Izin.KB_BACA.value],
+    },
+    {
+        "kode": Izin.KEGAGALAN_KELOLA.value,
+        "label": "Kelola kegagalan ingest",
+        "kelompok": "Ingest",
+        "keterangan": "Melihat dokumen yang gagal diproses, mencoba ulang, atau mengabaikannya.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.SUMBER_KELOLA.value,
+        "label": "Kelola sumber data",
+        "kelompok": "Ingest",
+        "keterangan": "Mengatur situs dan folder sumber, serta menjalankan pemindaian dan penarikan dokumen.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.ANALISA_JALANKAN.value,
+        "label": "Jalankan analisa",
+        "kelompok": "Analisa",
+        "keterangan": "Menjalankan analisa dan harmonisasi regulasi, serta melihat riwayatnya.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.ANALISA_EKSPOR.value,
+        "label": "Ekspor hasil analisa",
+        "kelompok": "Analisa",
+        "keterangan": "Mengunduh hasil analisa dan harmonisasi sebagai berkas.",
+        "butuh": [Izin.ANALISA_JALANKAN.value],
+    },
+    {
+        "kode": Izin.TANGGAPAN_TINJAU.value,
+        "label": "Tinjau tanggapan",
+        "kelompok": "Analisa",
+        "keterangan": "Menilai dan menanggapi temuan serta menyimpan versi draft tanggapan.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.MODE_ATUR.value,
+        "label": "Atur mode Deterministik/AI",
+        "kelompok": "Analisa",
+        "keterangan": "Memilih cara kerja analisa: Deterministik atau AI.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.PENGGUNA_KELOLA.value,
+        "label": "Kelola pengguna",
+        "kelompok": "Administrasi",
+        "keterangan": "Membuat akun, mengubah peran, dan mengatur hak akses semua pengguna.",
+        "butuh": [],
+    },
+    {
+        "kode": Izin.AUDIT_BACA.value,
+        "label": "Baca audit log",
+        "kelompok": "Administrasi",
+        "keterangan": "Melihat catatan aktivitas pengguna di sistem.",
+        "butuh": [],
+    },
+]
+
+
+def hitung_izin(peran: Any, izin_khusus: Any, is_active: Any) -> Set[Izin]:
+    """
+    Menghitung himpunan izin dari nilai peran, izin khusus, dan status akun (tanpa perlu objek User,
+    sehingga dapat dipakai untuk menguji dampak suatu perubahan sebelum disimpan):
+    - akun nonaktif atau peran tak dikenal: himpunan kosong
+    - izin_khusus None: bawaan HAK_AKSES_PERAN[peran]
+    - izin_khusus list: hanya kode yang dikenal; kode lain diabaikan dan dicatat di log
+    - izin_khusus berbentuk lain (data rusak): himpunan kosong, supaya tidak ada izin yang terbuka tanpa sengaja
+    """
+    role_enum = _resolve_role_enum(peran)
+    if not is_active or not role_enum:
+        return set()
+    if izin_khusus is None:
+        return set(HAK_AKSES_PERAN.get(role_enum, set()))
+    return _saring_kode_izin(izin_khusus)
+
+
+def _saring_kode_izin(izin_khusus: Any) -> Set[Izin]:
+    """Mengambil kode izin yang dikenal dari nilai izin_khusus tersimpan; sisanya diabaikan."""
+    if not isinstance(izin_khusus, list):
+        logger.warning("[Izin] izin_khusus bukan daftar (%s); dianggap kosong", type(izin_khusus).__name__)
+        return set()
+
+    dikenal = {k for k in izin_khusus if isinstance(k, str) and k in Izin._value2member_map_}
+    asing = [k for k in izin_khusus if not isinstance(k, str) or k not in dikenal]
+    if asing:
+        logger.warning("[Izin] Kode izin khusus tidak dikenal diabaikan: %s", [str(k)[:40] for k in asing])
+    return {Izin(k) for k in dikenal}
+
+
+def izin_efektif(user: Optional[Any]) -> Set[Izin]:
+    """Satu-satunya sumber kebenaran izin akun: izin khusus bila ada, selain itu bawaan peran."""
+    if not user:
+        return set()
+    return hitung_izin(
+        getattr(user, "role", None),
+        getattr(user, "izin_khusus", None),
+        getattr(user, "is_active", False),
+    )
+
+
+def izin_khusus_dikenal(user: Any) -> Optional[List[str]]:
+    """Izin khusus akun untuk respons API: None bila ikut peran, selain itu kode yang dikenal urut abjad."""
+    if user.izin_khusus is None:
+        return None
+    return kode_urut(_saring_kode_izin(user.izin_khusus))
+
+
+def izin_yang_kurang(daftar_izin: Any) -> List[str]:
+    """Kode izin prasyarat ('butuh' di KATALOG_IZIN) yang belum ada di daftar_izin, urut abjad."""
+    kode = set(kode_urut(daftar_izin))
+    return sorted({b for entri in KATALOG_IZIN if entri["kode"] in kode for b in entri["butuh"]} - kode)
+
+
+def kode_urut(daftar_izin: Any) -> List[str]:
+    """Mengubah kumpulan Izin menjadi daftar kode unik urut abjad."""
+    return sorted({iz.value for iz in daftar_izin})
+
+
 def boleh_baca_nonpublik(user: Optional[Any] = None) -> bool:
     """
     Menentukan apakah pengguna diizinkan membaca dokumen non-publik:
@@ -104,26 +279,12 @@ def boleh_baca_nonpublik(user: Optional[Any] = None) -> bool:
     if not settings.auth_enabled:
         return not settings.protect_non_public_when_auth_disabled
 
-    if not user or not getattr(user, "is_active", False):
-        return False
-
-    role_enum = _resolve_role_enum(getattr(user, "role", None))
-    if not role_enum:
-        return False
-
-    allowed_perms = HAK_AKSES_PERAN.get(role_enum, set())
-    return Izin.KB_BACA_NONPUBLIK in allowed_perms
+    return Izin.KB_BACA_NONPUBLIK in izin_efektif(user)
 
 
 def punya_izin(user: Optional[Any], izin: Izin) -> bool:
     """Helper untuk memeriksa apakah user aktif memiliki izin tertentu."""
-    if not user or not getattr(user, "is_active", False):
-        return False
-    role_enum = _resolve_role_enum(getattr(user, "role", None))
-    if not role_enum:
-        return False
-    allowed_perms = HAK_AKSES_PERAN.get(role_enum, set())
-    return izin in allowed_perms
+    return izin in izin_efektif(user)
 
 
 def check_non_public_access(doc: Any, user: Optional[Any] = None) -> None:
@@ -159,7 +320,7 @@ def perlu_salah_satu_izin(daftar_izin: list) -> Callable[..., Any]:
     - auth_enabled=true:
       - tanpa token / token tidak valid: 401
       - akun nonaktif: 401
-      - peran tidak punya salah satu izin: 403 {"code": "akses_ditolak"}
+      - izin efektif akun tidak memuat salah satu izin: 403 {"code": "akses_ditolak"}
     """
     from app.routers.auth import get_current_user
 
@@ -184,8 +345,7 @@ def perlu_salah_satu_izin(daftar_izin: list) -> Callable[..., Any]:
             )
 
         role = getattr(user, "role", None)
-        role_enum = _resolve_role_enum(role)
-        allowed_perms = HAK_AKSES_PERAN.get(role_enum, set()) if role_enum else set()
+        allowed_perms = izin_efektif(user)
 
         if not any(iz in allowed_perms for iz in daftar_izin):
             izin_str = "/".join(iz.value if hasattr(iz, "value") else str(iz) for iz in daftar_izin)
@@ -207,13 +367,13 @@ def perlu_salah_satu_izin(daftar_izin: list) -> Callable[..., Any]:
 
 def perlu_izin(izin: Izin) -> Callable[..., Any]:
     """
-    FastAPI dependency factory untuk memvalidasi hak akses pengguna berdasarkan matriks izin:
+    FastAPI dependency factory untuk memvalidasi hak akses pengguna berdasarkan izin efektif akun:
     - auth_enabled=false: kembalikan None dan izinkan akses (tidak mengubah perilaku lama).
     - auth_enabled=true:
       - tanpa token / token tidak valid: 401
       - akun nonaktif: 401 "Akun pengguna tidak aktif"
-      - peran tidak punya izin: 403 {"code": "akses_ditolak", "izin": "<nama izin>", "peran": "<peran>"}
-    - Peran dibaca dari DB setiap request, bukan dari klaim token, supaya perubahan peran langsung berlaku.
+      - izin efektif akun tidak memuat izin: 403 {"code": "akses_ditolak", "izin": "<nama izin>", "peran": "<peran>"}
+    - Peran dan izin khusus dibaca dari DB setiap request, bukan dari klaim token, supaya perubahan langsung berlaku.
     """
     from app.routers.auth import get_current_user
 
@@ -238,8 +398,7 @@ def perlu_izin(izin: Izin) -> Callable[..., Any]:
             )
 
         role = getattr(user, "role", None)
-        role_enum = _resolve_role_enum(role)
-        allowed_perms = HAK_AKSES_PERAN.get(role_enum, set()) if role_enum else set()
+        allowed_perms = izin_efektif(user)
 
         if izin not in allowed_perms:
             izin_str = izin.value if hasattr(izin, "value") else str(izin)
