@@ -4,6 +4,7 @@ Menyimpan data pengguna sistem HERO beserta hashed password dan role akses.
 """
 import logging
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, CheckConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import validates
 from app.database import Base
@@ -22,6 +23,7 @@ class User(Base):
         nama_lengkap    → Nama lengkap pengguna (opsional)
         unit_kerja      → Unit kerja / divisi pengguna (opsional)
         role            → Peran akses: 'analis' | 'admin_kb' | 'admin_sistem' | 'pilot_user'
+        izin_khusus     → Daftar kode izin khusus akun (NULL = ikut bawaan peran, [] = tanpa izin)
         is_active       → Apakah akun aktif (False = suspended / nonaktif)
         created_at      → Timestamp pembuatan akun
     """
@@ -56,6 +58,11 @@ class User(Base):
         nullable=False,
         default="analis",
         comment="Peran akses: analis | admin_kb | admin_sistem | pilot_user",
+    )
+    izin_khusus = Column(
+        JSONB(none_as_null=True),
+        nullable=True,
+        comment="Daftar kode izin khusus akun; NULL = ikut bawaan peran",
     )
     is_active = Column(
         Boolean,

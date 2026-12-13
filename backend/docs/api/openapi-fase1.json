@@ -11,7 +11,7 @@
           "Auth"
         ],
         "summary": "Profil dan Hak Akses Pengguna Aktif",
-        "description": "Mengembalikan profil pengguna aktif dan daftar izin yang dimiliki berdasarkan peran.\nBila mode autentikasi dinonaktifkan (AUTH_ENABLED=false), mengembalikan {'auth_enabled': False}.",
+        "description": "Mengembalikan profil pengguna aktif dan daftar izin efektifnya (izin khusus akun, atau bawaan peran).\nField 'pakai_izin_khusus' bernilai true bila akun memakai izin khusus.\nBila mode autentikasi dinonaktifkan (AUTH_ENABLED=false), mengembalikan {'auth_enabled': False}.",
         "operationId": "get_current_user_profile_api_v1_auth_me_get",
         "responses": {
           "200": {
@@ -6452,7 +6452,7 @@
           "Users"
         ],
         "summary": "Buat akun pengguna baru",
-        "description": "Membuat akun pengguna baru dengan peran tertentu.\nPassword minimal 12 karakter di-hash menggunakan bcrypt.",
+        "description": "Membuat akun pengguna baru dengan peran tertentu.\nPassword minimal 12 karakter di-hash menggunakan bcrypt.\nizin_khusus opsional: bila tidak dikirim atau null, akun memakai izin bawaan perannya.",
         "operationId": "create_user_api_v1_users__post",
         "security": [
           {
@@ -6511,13 +6511,68 @@
         }
       }
     },
+    "/api/v1/users/katalog-izin": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Katalog izin dan izin bawaan tiap peran",
+        "description": "Daftar izin beserta label dan kelompoknya untuk layar centang hak akses, serta izin bawaan tiap peran.",
+        "operationId": "katalog_izin_api_v1_users_katalog_izin_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Internal-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Internal-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KatalogIzinResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/{user_id}": {
       "patch": {
         "tags": [
           "Users"
         ],
         "summary": "Perbarui data atau peran akun pengguna",
-        "description": "Memperbarui profil, peran, status aktif, atau password akun pengguna.\nTidak ada endpoint DELETE — akun cukup dinonaktifkan (is_active=False).\n\nAturan perlindungan:\n- 409 'admin_terakhir': Ditolak bila perubahan menyebabkan tidak ada Admin Sistem aktif.\n- 409 'ubah_diri_sendiri': Ditolak bila Admin Sistem menonaktifkan atau menurunkan peran akun sendiri.",
+        "description": "Memperbarui profil, peran, status aktif, izin khusus, atau password akun pengguna.\nTidak ada endpoint DELETE — akun cukup dinonaktifkan (is_active=False).\n\nAturan perlindungan:\n- 409 'admin_terakhir': Ditolak bila perubahan menyebabkan tidak ada Admin Sistem aktif.\n- 409 'ubah_diri_sendiri': Ditolak bila Admin Sistem menonaktifkan atau menurunkan peran akun sendiri.\n- 409 'cabut_izin_sendiri': Ditolak bila akun sendiri kehilangan hak Kelola pengguna.\n- 409 'pengelola_terakhir': Ditolak bila tidak ada lagi akun aktif dengan hak Kelola pengguna.\n\nizin_khusus: tidak dikirim = tidak berubah; null = kembali ke bawaan peran; daftar = disimpan.\nMengganti peran tanpa mengirim izin_khusus mengembalikan akun ke bawaan peran barunya.\n422 'izin_tidak_lengkap': izin prasyarat belum disertakan dalam daftar.",
         "operationId": "update_user_api_v1_users__user_id__patch",
         "security": [
           {
@@ -11471,6 +11526,66 @@
         "type": "object",
         "title": "InvalidateAnalysisCacheIn"
       },
+      "Izin": {
+        "type": "string",
+        "enum": [
+          "KB_BACA",
+          "KB_BACA_NONPUBLIK",
+          "DOKUMEN_UNGGAH",
+          "METADATA_KOREKSI",
+          "KEGAGALAN_KELOLA",
+          "ANALISA_JALANKAN",
+          "ANALISA_EKSPOR",
+          "MODE_ATUR",
+          "SUMBER_KELOLA",
+          "KB_KELOLA",
+          "STATUS_UBAH",
+          "AUDIT_BACA",
+          "PENGGUNA_KELOLA",
+          "TANGGAPAN_TINJAU",
+          "DRAFT_PUBLIKASI"
+        ],
+        "title": "Izin",
+        "description": "Daftar kode hak akses fitur dalam sistem HERO."
+      },
+      "IzinKatalogItem": {
+        "properties": {
+          "kode": {
+            "type": "string",
+            "title": "Kode"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kelompok": {
+            "type": "string",
+            "title": "Kelompok"
+          },
+          "keterangan": {
+            "type": "string",
+            "title": "Keterangan"
+          },
+          "butuh": {
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "type": "array",
+            "title": "Butuh",
+            "description": "Kode izin lain yang wajib ikut dicentang"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kode",
+          "label",
+          "kelompok",
+          "keterangan",
+          "butuh"
+        ],
+        "title": "IzinKatalogItem"
+      },
       "JenisJobIngest": {
         "type": "string",
         "enum": [
@@ -11848,6 +11963,34 @@
           "source_type"
         ],
         "title": "JobSourceInfo"
+      },
+      "KatalogIzinResponse": {
+        "properties": {
+          "izin": {
+            "items": {
+              "$ref": "#/components/schemas/IzinKatalogItem"
+            },
+            "type": "array",
+            "title": "Izin"
+          },
+          "bawaan_peran": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Bawaan Peran",
+            "description": "Kode izin bawaan tiap peran (urut abjad)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "izin",
+          "bawaan_peran"
+        ],
+        "title": "KatalogIzinResponse"
       },
       "KlasifikasiAkses": {
         "type": "string",
@@ -14666,6 +14809,21 @@
             ],
             "title": "Unit Kerja",
             "description": "Unit kerja / divisi"
+          },
+          "izin_khusus": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Izin"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Izin Khusus",
+            "description": "Daftar kode izin khusus akun; null = ikut bawaan peran, [] = tanpa izin"
           }
         },
         "type": "object",
@@ -14727,6 +14885,30 @@
               }
             ],
             "title": "Created At"
+          },
+          "izin_khusus": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Izin Khusus",
+            "description": "Izin khusus akun (urut abjad); null = ikut bawaan peran"
+          },
+          "izin_efektif": {
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "type": "array",
+            "title": "Izin Efektif",
+            "description": "Izin yang berlaku saat ini (urut abjad); kosong bila akun nonaktif"
           }
         },
         "type": "object",
@@ -14734,7 +14916,8 @@
           "id",
           "username",
           "role",
-          "is_active"
+          "is_active",
+          "izin_efektif"
         ],
         "title": "UserResponse"
       },
@@ -14801,6 +14984,21 @@
             ],
             "title": "Password",
             "description": "Password baru minimal 12 karakter"
+          },
+          "izin_khusus": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Izin"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Izin Khusus",
+            "description": "Daftar kode izin khusus akun; null = ikut bawaan peran, [] = tanpa izin. Bila field tidak dikirim, izin khusus tidak berubah, kecuali peran diganti (kembali ke null)"
           }
         },
         "type": "object",
