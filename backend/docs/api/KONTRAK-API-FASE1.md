@@ -606,6 +606,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
 ```
 <!-- /AUTO:scan_pull_zip_response -->
 - **Unduh ZIP:** `GET /api/v1/scans/{scan_id}/download` setelah status sesi `selesai`.
+- **Pesan sumber setelah penarikan (5.1 & 5.2):** `last_run_message` sumber memuat rincian pindai sesi yang sama **dan** ringkasan tarik, mis. `"Dipindai: 2 halaman, 57 PDF (baru 40, sudah ada 15, mungkin ada 2). Ditarik (knowledge_base): 2 berhasil, 0 duplikat, 0 gagal."` Tujuan ditulis dengan nilai mentah `destination` (`knowledge_base` / `unduh_folder`, label UI di [12.6](#126-tujuan-penarikan-berkas-tujuantarik)).
 
 ---
 
