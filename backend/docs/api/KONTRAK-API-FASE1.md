@@ -217,6 +217,7 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 ```
 <!-- /AUTO:source_create_web_response -->
 - **Normalisasi URL situs web** (berlaku juga untuk `PUT`/`PATCH /api/v1/scraping-sources/{id}`): sebelum disimpan, akhiran `*`/`/*` pada path dibuang (`https://contoh.go.id/dokumen/*` → `https://contoh.go.id/dokumen/`), dan halaman regulasi OJK `https://ojk.go.id/id/regulasi`, `/id/regulasi/`, `/id/regulasi/*` (juga `www.`, `http://`, huruf besar/kecil bebas) disimpan sebagai `https://ojk.go.id/id/regulasi/default.aspx` (halaman daftar yang dipahami adapter `sharepoint_postback`; halaman detail tiap regulasi ikut dibuka tanpa menaikkan kedalaman). URL lain (termasuk `default.aspx` dan halaman detail regulasi) tidak berubah. Respons `url` memuat hasil normalisasi; pemeriksaan duplikat memakai URL hasil normalisasi.
+- **Alamat kembar (400):** bila URL hasil normalisasi sudah dipakai sumber lain, `POST` ditolak `400` dengan `detail` berupa string yang mengarahkan ke sumber yang sudah ada, contoh: `"Alamat 'https://ojk.go.id/id/regulasi/default.aspx' sudah terdaftar sebagai sumber ID 1 ('OJK'). Jalankan atau ubah sumber tersebut dari tab Scraping URL, tidak perlu menambah sumber baru."` Pesan selalu memuat frasa `sudah terdaftar` dan `ID <angka>` (ID sumber yang ada) sebelum nama sumber; klien boleh membaca keduanya.
 
 ### 2.2 Tambah Sumber Folder Lokal
 - **Method & Path:** `POST /api/v1/scraping-sources/`
@@ -1698,6 +1699,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 - **Integrasi Ekstraksi (Data/ML):** `PATCH /api/v1/internal/documents/{id}/extraction`
   - `bidang` (alias `sektor`, `sector`) dinormalkan ke kode kategori baku sebelum disimpan (lihat [12.14](#1214-kode-bidang--sektor-bidang)).
   - Mendukung field opsional `kunci_identitas` (alias `identity_key`, string maks 120) dan `jumlah_halaman` (alias `page_count`, integer >= 1).
+  - **Tutup otomatis catatan kegagalan:** bila hasil ekstraksi membuat dokumen **aktif** dan **`terindeks`**, semua `ingest_failures` milik dokumen itu (`document_id`) yang `follow_up_status`-nya bukan `diabaikan` ditutup dalam transaksi yang sama: `follow_up_status = diabaikan`, `resolved_document_id` = id dokumen, `handling_note = "Ditutup otomatis: ekstraksi ulang berhasil (dokumen terindeks)"`; `reason_code`/`failure_type` tidak diubah. Per catatan ditulis audit `UPDATE_FAILURE` (pelaku sistem, `user_id` kosong) dengan `before`/`after` (`status`, `catatan`, `resolved_document_id`) dan `alasan_tutup: "ekstraksi_ulang_berhasil"`; audit `EXTRACTION_RESULT` memuat `kegagalan_ditutup` (daftar id). Hasil `perlu_koreksi`, ekstraksi gagal, atau dokumen nonaktif tidak menutup apa pun. Bentuk respons endpoint tidak berubah.
   - Respons sukses 200 menyertakan objek `duplikat`:
     ```json
     {
@@ -2447,7 +2449,7 @@ Field respons/parameter: `follow_up_status`
 |---|---|---|
 | `belum_ditangani` | **Belum Ditangani** | Kegagalan baru tercatat dan belum ditangani. |
 | `diproses_ulang` | **Diproses Ulang** | Proses retry sedang berjalan. |
-| `diabaikan` | **Diabaikan** | Kurator memutuskan untuk mengabaikan kegagalan ini. |
+| `diabaikan` | **Diabaikan** | Kegagalan ditutup: diabaikan kurator, tercatat sebagai duplikat, atau ditutup otomatis oleh sistem karena ekstraksi ulang dokumennya berhasil (lihat Integrasi Ekstraksi; audit `UPDATE_FAILURE` dengan `alasan_tutup: "ekstraksi_ulang_berhasil"`). |
 
 
 ### 12.12 Jenis Tugas Ingest (`JenisJobIngest`)
