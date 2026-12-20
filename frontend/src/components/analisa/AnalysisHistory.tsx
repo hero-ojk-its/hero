@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Lock,
 } from 'lucide-react';
 import {
   listDraftDocuments,
@@ -13,6 +14,7 @@ import {
   type AnalysisRunItem,
 } from '../../lib/analisaApi';
 import type { DocumentItem } from '../../lib/api';
+import { KLASIFIKASI_AKSES_LABELS } from '../../pages/ingest/labels';
 
 interface AnalysisHistoryProps {
   onOpenWorkspace: (docId: number, stage: 'summary' | 'analisa') => void;
@@ -441,6 +443,15 @@ export default function AnalysisHistory({
                                 {doc.regulation_type}
                               </span>
                             )}
+                            {doc.access_classification === 'non_publik' && (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 rounded bg-rose-50 text-rose-700 font-sans font-semibold text-[10px] border border-rose-200"
+                                title="Dokumen Non-Publik: hanya dapat dilihat pengguna yang berwenang"
+                              >
+                                <Lock size={9} />
+                                {KLASIFIKASI_AKSES_LABELS.non_publik}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -510,6 +521,15 @@ export default function AnalysisHistory({
                         {doc.regulation_type && (
                           <span className="px-1.5 py-0.2 rounded bg-gray-100 text-gray-600 font-sans font-medium text-[10px] border border-gray-200/60">
                             {doc.regulation_type}
+                          </span>
+                        )}
+                        {doc.access_classification === 'non_publik' && (
+                          <span
+                            className="inline-flex items-center gap-0.5 px-1.5 rounded bg-rose-50 text-rose-700 font-sans font-semibold text-[10px] border border-rose-200"
+                            title="Dokumen Non-Publik: hanya dapat dilihat pengguna yang berwenang"
+                          >
+                            <Lock size={9} />
+                            {KLASIFIKASI_AKSES_LABELS.non_publik}
                           </span>
                         )}
                       </div>

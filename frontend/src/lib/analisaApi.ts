@@ -1245,6 +1245,9 @@ export async function listDraftDocuments(
     document_role: 'draft_kajian',
     limit: params?.limit ?? 10,
     skip: params?.skip ?? 0,
+    // Riwayat draft diurutkan dari yang terakhir diunggah. Tanpa ini backend memakai urutan
+    // tanggal penetapan, sehingga draft baru (tanpa tanggal) tampil di halaman terakhir (temuan UAT 2.2).
+    sort: 'created_desc',
   };
   if (params?.q) {
     queryParams.q = params.q;
