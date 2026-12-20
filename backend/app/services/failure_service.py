@@ -796,6 +796,70 @@ class FailureService:
         return RetryResult(failure=failure, item_result=result, job=new_job)
 
 
+CATATAN_TUTUP_EKSTRAKSI_BERHASIL = "Ditutup otomatis: ekstraksi ulang berhasil (dokumen terindeks)"
+ALASAN_TUTUP_EKSTRAKSI_BERHASIL = "ekstraksi_ulang_berhasil"
+
+
+def tutup_kegagalan_ekstraksi_berhasil(db: Session, doc) -> List[int]:
+    """
+    UAT 1.15: menutup catatan kegagalan yang masih terbuka milik `doc` setelah ekstraksinya berhasil.
+
+    Hanya berjalan bila dokumen aktif DAN berstatus terindeks. Catatan "terbuka" = follow_up_status selain
+    'diabaikan', dengan document_id == doc.id. Catatan ditutup ke 'diabaikan' (satu-satunya status penutup yang
+    ada), resolved_document_id diisi id dokumen, dan handling_note diberi keterangan. reason_code/failure_type
+    TIDAK diubah (alasan gagal aslinya). Satu audit UPDATE_FAILURE per catatan, dengan sebelum/sesudah dan
+    `alasan_tutup` agar bisa dibedakan dari 'diabaikan' manual maupun karena duplikat.
+
+    Tidak melakukan commit: dipanggil di dalam transaksi pembaruan dokumen. Mengembalikan daftar id yang ditutup.
+    """
+    from app.models.enums import StatusPemrosesan
+
+    if doc is None or not doc.is_active or doc.processing_status != StatusPemrosesan.terindeks:
+        return []
+
+    terbuka = (
+        db.query(IngestFailure)
+        .filter(
+            IngestFailure.document_id == doc.id,
+            IngestFailure.follow_up_status != StatusTindakLanjut.diabaikan,
+        )
+        .order_by(IngestFailure.id)
+        .all()
+    )
+
+    def _keadaan(f: IngestFailure) -> dict:
+        return {
+            "status": f.follow_up_status.value if hasattr(f.follow_up_status, "value") else str(f.follow_up_status),
+            "catatan": f.handling_note,
+            "resolved_document_id": f.resolved_document_id,
+        }
+
+    ditutup: List[int] = []
+    for f in terbuka:
+        sebelum = _keadaan(f)
+        f.follow_up_status = StatusTindakLanjut.diabaikan
+        f.resolved_document_id = doc.id
+        f.handling_note = CATATAN_TUTUP_EKSTRAKSI_BERHASIL
+        record_audit(
+            db,
+            action=UPDATE_FAILURE,
+            user_id=None,
+            target_resource=f"ingest_failure:{f.id}",
+            detail={
+                "failure_id": f.id,
+                "document_id": doc.id,
+                "before": sebelum,
+                "after": _keadaan(f),
+                "alasan_tutup": ALASAN_TUTUP_EKSTRAKSI_BERHASIL,
+                "pelaku": "sistem",
+                "jalur": "internal_hasil_ekstraksi",
+            },
+            commit=False,
+        )
+        ditutup.append(f.id)
+    return ditutup
+
+
 def get_failure_service(
     db: Session,
     storage: StorageService = None,

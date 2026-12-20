@@ -1699,6 +1699,7 @@ Mendukung penelusuran riwayat analisa dan harmonisasi dokumen (US-10 #56). Setia
 - **Integrasi Ekstraksi (Data/ML):** `PATCH /api/v1/internal/documents/{id}/extraction`
   - `bidang` (alias `sektor`, `sector`) dinormalkan ke kode kategori baku sebelum disimpan (lihat [12.14](#1214-kode-bidang--sektor-bidang)).
   - Mendukung field opsional `kunci_identitas` (alias `identity_key`, string maks 120) dan `jumlah_halaman` (alias `page_count`, integer >= 1).
+  - **Tutup otomatis catatan kegagalan:** bila hasil ekstraksi membuat dokumen **aktif** dan **`terindeks`**, semua `ingest_failures` milik dokumen itu (`document_id`) yang `follow_up_status`-nya bukan `diabaikan` ditutup dalam transaksi yang sama: `follow_up_status = diabaikan`, `resolved_document_id` = id dokumen, `handling_note = "Ditutup otomatis: ekstraksi ulang berhasil (dokumen terindeks)"`; `reason_code`/`failure_type` tidak diubah. Per catatan ditulis audit `UPDATE_FAILURE` (pelaku sistem, `user_id` kosong) dengan `before`/`after` (`status`, `catatan`, `resolved_document_id`) dan `alasan_tutup: "ekstraksi_ulang_berhasil"`; audit `EXTRACTION_RESULT` memuat `kegagalan_ditutup` (daftar id). Hasil `perlu_koreksi`, ekstraksi gagal, atau dokumen nonaktif tidak menutup apa pun. Bentuk respons endpoint tidak berubah.
   - Respons sukses 200 menyertakan objek `duplikat`:
     ```json
     {
@@ -2448,7 +2449,7 @@ Field respons/parameter: `follow_up_status`
 |---|---|---|
 | `belum_ditangani` | **Belum Ditangani** | Kegagalan baru tercatat dan belum ditangani. |
 | `diproses_ulang` | **Diproses Ulang** | Proses retry sedang berjalan. |
-| `diabaikan` | **Diabaikan** | Kurator memutuskan untuk mengabaikan kegagalan ini. |
+| `diabaikan` | **Diabaikan** | Kegagalan ditutup: diabaikan kurator, tercatat sebagai duplikat, atau ditutup otomatis oleh sistem karena ekstraksi ulang dokumennya berhasil (lihat Integrasi Ekstraksi; audit `UPDATE_FAILURE` dengan `alasan_tutup: "ekstraksi_ulang_berhasil"`). |
 
 
 ### 12.12 Jenis Tugas Ingest (`JenisJobIngest`)

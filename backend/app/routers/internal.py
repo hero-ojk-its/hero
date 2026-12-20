@@ -58,6 +58,7 @@ from app.services.version_service import recompute_status, sync_relations
 from app.services.attachment_service import detect_attachment_heuristic, link_attachment, link_pending_children
 from app.services.judul_service import periksa_judul
 from app.services.document_service import tandai_ekstraksi_kehabisan_percobaan
+from app.services.failure_service import tutup_kegagalan_ekstraksi_berhasil
 
 logger = logging.getLogger("hero")
 router = APIRouter()
@@ -835,6 +836,10 @@ def patch_extraction_result(
     else:
         doc.processing_status = StatusPemrosesan.terindeks
 
+    # UAT 1.15: ekstraksi berhasil (aktif + terindeks) -> tutup catatan kegagalan terbuka milik dokumen ini.
+    # Ikut transaksi commit hasil ekstraksi di bawah; bila commit gagal, penutupan ikut batal.
+    kegagalan_ditutup = tutup_kegagalan_ekstraksi_berhasil(db, doc)
+
     audit_detail = {
         "document_id": doc.id,
         "status": doc.processing_status.value,
@@ -842,6 +847,8 @@ def patch_extraction_result(
         "ignored_fields": ignored_fields,
         "low_confidence_fields": low_confidence_fields,
     }
+    if kegagalan_ditutup:
+        audit_detail["kegagalan_ditutup"] = kegagalan_ditutup
     if judul_info is not None:
         audit_detail["judul"] = judul_info
 
