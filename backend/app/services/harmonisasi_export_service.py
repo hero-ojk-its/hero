@@ -33,6 +33,8 @@ from app.services.tanggapan_service import (
 logger = logging.getLogger("hero")
 
 FOOTER_URD = "Keputusan final tetap kewenangan Pengawas / unit terkait."
+# UAT 3.17: label yang sama di semua format ekspor laporan harmonisasi (XLSX & Catatan Dinas sudah memuatnya).
+LABEL_DRAFT_HARMONISASI = "DRAFT / REKOMENDASI — keluaran sistem bukan keputusan"
 
 JENIS_LABEL_MAP = {
     # Pemetaan jenis temuan internal/engine ke label ekspor (XLSX, DOCX, Catatan Dinas, Lembar Sampling).
@@ -354,6 +356,12 @@ def export_harmonisasi_to_docx(
     h_title = document.add_heading("Laporan Harmonisasi", level=1)
     h_title.style.font.size = Pt(18)
 
+    # Label draft (UAT 3.17) tepat di bawah judul agar terbaca sebelum isi laporan
+    p_label = document.add_paragraph()
+    run_label = p_label.add_run(LABEL_DRAFT_HARMONISASI)
+    run_label.bold = True
+    run_label.font.color.rgb = RGBColor(192, 0, 0)
+
     # 2. Identitas Draft
     p_meta = document.add_paragraph()
     p_meta.add_run("Judul Regulasi: ").bold = True
@@ -489,6 +497,9 @@ def export_harmonisasi_to_csv(data: Dict[str, Any]) -> bytes:
         "Catatan Analis",
         "Dinilai Oleh",
         "Kunci Temuan",
+        # UAT 3.17: label draft sebagai kolom terakhir di tiap baris temuan, agar struktur tetap
+        # "1 baris = 1 temuan" dan kolom lama tidak bergeser bagi pembaca berbasis posisi maupun nama.
+        "Keterangan",
     ])
 
     temuan_list = data.get("temuan") if isinstance(data.get("temuan"), list) else []
@@ -529,6 +540,7 @@ def export_harmonisasi_to_csv(data: Dict[str, Any]) -> bytes:
             netralkan_sel_csv(cat),
             netralkan_sel_csv(oleh),
             netralkan_sel_csv(t.get("kunci_temuan") or ""),
+            LABEL_DRAFT_HARMONISASI,
         ])
 
     csv_text = output.getvalue()
@@ -940,6 +952,7 @@ def export_harmonisasi(
         }
     elif fmt == "json":
         export_payload = {
+            "label": LABEL_DRAFT_HARMONISASI,  # UAT 3.17; field tambahan, kunci lama tidak berubah
             "metadata": {
                 "dokumen": {
                     "id": doc.id,
