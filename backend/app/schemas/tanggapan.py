@@ -96,7 +96,7 @@ class TanggapanPovEksporIn(IsianKopNaskahDinas):
 
     format: Optional[str] = Field("docx", description="Format berkas: docx (bawaan) atau pdf")
     nomor_cd: Optional[str] = Field(None, description="Nomor Catatan Dinas (maks 60); kosong = placeholder")
-    tanggal: Optional[date] = Field(None, description="Tanggal (YYYY-MM-DD); kosong = placeholder")
+    tanggal: Optional[date] = Field(None, description="Tanggal (YYYY-MM-DD); kosong = tanggal hari ini (WIB)")
     yth: Optional[str] = Field(None, description="Yth. (maks 200); kosong = `surat.kepada` dari layanan analisa")
     dari: Optional[str] = Field(None, description="Dari (maks 200); kosong = `surat.dari` dari layanan analisa")
     sifat: Optional[str] = Field(None, description="Sifat (maks 60); kosong = bawaan Catatan Dinas")

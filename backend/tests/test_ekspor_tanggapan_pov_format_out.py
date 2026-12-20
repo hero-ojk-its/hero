@@ -173,7 +173,8 @@ def test_gaya_catatan_dinas_butir_berhuruf_dan_gabungan_dipecah_bila_ditanggapi(
     teks = [pg.kutipan_paragraf for pg in usulan.pasal_groups]
     assert [t[:2] for t in teks] == ["a.", "b.", "c.", "d."]
     assert "Dukungan rekaan." in teks[0] and "Klausul rekaan." in teks[3]
-    assert "2 dari" not in usulan.catatan_awal and "0 dari 2 pasal" in usulan.catatan_awal
+    # UAT 4.13: dihitung per pasal (gabungan "Pasal 9, Pasal 14" = 2 pasal), butir polos a./d. tidak dihitung
+    assert "2 dari" not in usulan.catatan_awal and "0 dari 3 pasal" in usulan.catatan_awal
     assert ("Lampiran", "Satu Set Berkas") in data.identitas_rows
     assert dict(data.identitas_rows)["Hal"].startswith("Usulan Tanggapan atas ")
     assert data.tata_letak_mitra and not data.tampilkan_judul_butir

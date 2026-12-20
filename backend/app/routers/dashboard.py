@@ -67,18 +67,22 @@ def get_dashboard_summary(
     duplicate_docs = doc_stats.duplicate_docs or 0
     attachment_docs = doc_stats.attachment or 0
 
-    # 3. Status Keberlakuan (Hanya dokumen aktif bukan lampiran, semua enum disertakan dengan default 0)
+    # 3. Status Keberlakuan (Hanya corpus eksisting aktif bukan lampiran, semua enum disertakan dengan default 0)
+    # UAT 1.1: rincian ini harus berjumlah sama dengan corpus_documents. Draft kajian tidak punya
+    # status keberlakuan yang bermakna, jadi tidak ikut dihitung. Nilai NULL/tak dikenal (kolomnya
+    # NOT NULL, tetapi berjaga dari data lama) dimasukkan ke tidak_diketahui agar jumlahnya tetap pas.
     by_status_keberlakuan = {s.value: 0 for s in StatusKeberlakuan}
     status_keb_query = (
         db.query(Document.status_keberlakuan, func.count(Document.id))
-        .filter(Document.is_active == True, bukan_lampiran)  # noqa: E712
+        .filter(Document.document_role == PeranDokumen.corpus_eksisting, Document.is_active == True, bukan_lampiran)  # noqa: E712
         .group_by(Document.status_keberlakuan)
         .all()
     )
     for st, cnt in status_keb_query:
-        if st is not None:
-            key = st.value if hasattr(st, "value") else str(st)
-            by_status_keberlakuan[key] = cnt
+        key = st.value if hasattr(st, "value") else (str(st) if st is not None else None)
+        if key not in by_status_keberlakuan:
+            key = StatusKeberlakuan.tidak_diketahui.value
+        by_status_keberlakuan[key] += cnt
 
     # 4. Status Pemrosesan (Hanya dokumen aktif bukan lampiran, semua enum disertakan dengan default 0)
     by_processing_status = {s.value: 0 for s in StatusPemrosesan}

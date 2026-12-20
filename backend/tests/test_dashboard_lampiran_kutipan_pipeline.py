@@ -83,7 +83,9 @@ def test_dashboard_lampiran_tidak_dihitung_sebagai_regulasi(client: TestClient, 
     assert kb["corpus_documents"] == 1
     assert kb["draft_documents"] == 1
     assert kb["by_status_keberlakuan"]["berlaku"] == 1
-    assert kb["by_status_keberlakuan"]["tidak_diketahui"] == 1
+    # UAT 1.1: rincian status keberlakuan hanya corpus eksisting (draft tidak ikut), sehingga = corpus_documents
+    assert kb["by_status_keberlakuan"]["tidak_diketahui"] == 0
+    assert sum(kb["by_status_keberlakuan"].values()) == kb["corpus_documents"]
     assert kb["by_processing_status"]["terindeks"] == 1
     assert kb["by_processing_status"]["diterima"] == 1
     assert kb["by_regulation_type"] == [{"regulation_type": "POJK", "label": "POJK", "count": 1}]

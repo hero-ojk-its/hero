@@ -14,6 +14,7 @@ dan pernyataan itu; teks bebas layanan analisa tetap apa adanya.
 """
 import re
 import urllib.parse
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.config import settings
@@ -57,6 +58,15 @@ PERNYATAAN_DRAFT_TANGGAPAN = (
     "Draft / Rekomendasi — disusun otomatis dari teks draft dan profil PoV. Wajib ditelaah dan "
     "disunting analis sebelum dikirim; keputusan final tetap kewenangan unit."
 )
+
+# UAT 4.13: tanggal kosong memakai tanggal hari ini (WIB, UTC+7, tanpa musim panas) sesuai petunjuk di dialog
+# ekspor ("tanggal bawaan sistem"), bukan titik-titik.
+WIB = timezone(timedelta(hours=7))
+
+
+def tanggal_bawaan_hari_ini() -> date:
+    return datetime.now(WIB).date()
+
 
 _SPASI = re.compile(r"\s+")
 _KATA_BERISI = re.compile(r"\w{3,}")
@@ -293,6 +303,25 @@ def ringkasan_tanggapan_analis(ditanggapi: int, total: int, tidak_dimuat: int = 
     return kalimat
 
 
+def _hitung_pasal(daftar: List[Any], tanggapan: Dict[str, str]) -> Tuple[int, int]:
+    """
+    UAT 4.13: (jumlah pasal, pasal yang ditanggapi analis), dihitung PER PASAL seperti layar Draft Tanggapan.
+    Butir gabungan pipeline ("Pasal 9, Pasal 14", dengan `anggota`) dihitung sebanyak anggotanya, bukan satu,
+    agar "N dari M pasal" sama dengan jumlah pasal wajib di layar. Yang ditanggapi = pasal yang teks analisnya
+    tertulis di berkas (kunci cocok dengan peta_tanggapan_analis), tidak bergantung pada penanda tampilan.
+    """
+    total = ditanggapi = 0
+    for ps in daftar:
+        if not isinstance(ps, dict):
+            continue
+        anggota = [a for a in (ps.get("anggota") or []) if isinstance(a, dict)]
+        banyak = len(anggota) or 1
+        total += banyak
+        if kunci_pasal(ps.get("pasal")) in tanggapan:
+            ditanggapi += banyak
+    return total, ditanggapi
+
+
 def _jumlah_isian_terisi(sudah: Optional[Dict[str, Any]]) -> int:
     """Isian `sudah` yang tidak kosong (aturan sama dengan hitungan "N pasal ditanggapi" pada versi di layar)."""
     return sum(1 for k, v in (sudah or {}).items() if str(k).strip() and isinstance(v, str) and v.strip())
@@ -334,7 +363,7 @@ def build_tanggapan_pov_data(
         lampiran_bawaan = "Satu Set Berkas" if mitra else "1 (satu) lembar matriks tanggapan"
     lampiran = payload.lampiran or lampiran_bawaan
     hal = payload.hal or hal_bawaan_tanggapan(surat.get("hal"), judul_dokumen)
-    tanggal_str = format_tanggal_indonesia(payload.tanggal) if payload.tanggal else settings.cd_placeholder_tanggal
+    tanggal_str = format_tanggal_indonesia(payload.tanggal or tanggal_bawaan_hari_ini())
 
     identitas_rows = [
         ("Yth.", yth),
@@ -357,7 +386,7 @@ def build_tanggapan_pov_data(
          if isinstance(b.get("pasal"), list) and _teks(b.get("judul")).strip().lower() in JUDUL_BUTIR_TANGGAPAN),
         next((b for b in reversed(butir_valid) if isinstance(b.get("pasal"), list)), None),
     )
-    jumlah_pasal: Dict[int, int] = {}  # butir -> banyaknya butir PASAL (tanpa butir polos)
+    jumlah_pasal: Dict[int, int] = {}  # butir -> banyaknya PASAL (anggota gabungan dihitung satu-satu, tanpa butir polos)
     jumlah_ditanggapi: Dict[int, int] = {}
     for idx, b in enumerate(butir_valid):
         nomor = b.get("nomor") if isinstance(b.get("nomor"), int) and not isinstance(b.get("nomor"), bool) else idx + 1
@@ -371,8 +400,7 @@ def build_tanggapan_pov_data(
             daftar_pasal = daftar_pasal + _pasal_tambahan_analis(sudah_ada, laporan.get("pasal_berdampak"), tanggapan)
             pasal_kelompok = _kelompok_pasal(daftar_pasal, tanggapan, _teks(b.get("tampil")).strip() or None,
                                              mulai=len(kelompok))
-            jumlah_pasal[len(butir_list)] = len(pasal_kelompok)
-            jumlah_ditanggapi[len(butir_list)] = sum(1 for pg in pasal_kelompok if pg.penanda is None)
+            jumlah_pasal[len(butir_list)], jumlah_ditanggapi[len(butir_list)] = _hitung_pasal(daftar_pasal, tanggapan)
             kelompok += pasal_kelompok
         kelompok += _butir_polos(len(kelompok), b.get("rincian") or [], None)
         kelompok += _butir_polos(len(kelompok), b.get("akhir") or [], PENANDA_USULAN_SISTEM)
