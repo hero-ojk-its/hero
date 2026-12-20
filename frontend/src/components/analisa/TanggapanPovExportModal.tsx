@@ -17,7 +17,6 @@ import type {
   TanggapanPovExportPayload,
   TanggapanPovExportResult,
   TanggapanVersiRingkas,
-  KelengkapanTanggapan,
   PesanGalat,
 } from '../../lib/tanggapanApi';
 
@@ -28,7 +27,11 @@ export interface TanggapanPovExportModalProps {
   profil: string;
   denganHarmonisasi: boolean;
   tanggapanSudah: Record<string, string>;
-  kelengkapan?: KelengkapanTanggapan | null;
+  /**
+   * Jumlah pasal wajib yang masih kosong di editor saat dialog dibuka. Dihitung dari isi editor,
+   * bukan dari laporan saat generate, agar sama dengan angka di editor (temuan UAT 4.13).
+   */
+  jumlahWajibBelum?: number;
   defaultYth?: string | null;
   defaultDari?: string | null;
   defaultHal?: string | null;
@@ -56,7 +59,7 @@ export const TanggapanPovExportModal: React.FC<TanggapanPovExportModalProps> = (
   profil,
   denganHarmonisasi,
   tanggapanSudah,
-  kelengkapan,
+  jumlahWajibBelum = 0,
   defaultYth,
   defaultDari,
   defaultHal,
@@ -205,7 +208,7 @@ export const TanggapanPovExportModal: React.FC<TanggapanPovExportModalProps> = (
     }
   };
 
-  const jumlahBelum = kelengkapan?.belum ?? 0;
+  const jumlahBelum = jumlahWajibBelum;
   const isKelengkapanBelumLengkap = jumlahBelum > 0;
 
   return (

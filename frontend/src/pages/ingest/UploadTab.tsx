@@ -34,6 +34,8 @@ import {
   extractMetadataFromPdf,
   periksaHeaderPdf,
   deteksiGalatValidasiEkstraksiMetadata,
+  pesanErrorDariKodeBerkas,
+  type PesanErrorUnggah,
   pesanGalatEkstraksiMetadata,
   normalizeExtractedMetadata,
   REGULATION_TYPE_OPTIONS,
@@ -51,6 +53,23 @@ import { PeringatanIsiAlert } from '../../components/PeringatanIsiAlert';
 import { BidangOptions } from '../../components/BidangOptions';
 import NamingFormatPicker from './components/NamingFormatPicker';
 import ManualUploadJobHistory from './components/ManualUploadJobHistory';
+
+/**
+ * Berkas yang ditolak sebelum diunggah. Pesannya diambil dari katalog yang sama dengan halaman
+ * Analisa (judul, deskripsi, solusi) agar bahasanya seragam dan selalu menyertakan solusi (temuan UAT 1.14).
+ */
+interface BerkasDitolak extends PesanErrorUnggah {
+  nama: string;
+}
+
+function berkasDitolak(nama: string, kode: string, maxUploadMb: number, deskripsi?: string): BerkasDitolak {
+  const pesan = pesanErrorDariKodeBerkas(kode, maxUploadMb) ?? {
+    judul: 'Berkas tidak dapat diproses',
+    deskripsi: 'Berkas tidak dapat dibaca sebagai dokumen PDF.',
+    solusi: 'Periksa kembali file yang dipilih, lalu unggah ulang dokumen PDF peraturan yang sesuai.',
+  };
+  return { nama, ...pesan, deskripsi: deskripsi ?? pesan.deskripsi };
+}
 
 interface QueuedFileItem {
   id: string;
@@ -90,7 +109,7 @@ export default function UploadTab() {
   const [uploadStep, setUploadStep] = useState<1 | 2>(1);
   const [isDragging, setIsDragging] = useState(false);
   const [queuedFiles, setQueuedFiles] = useState<QueuedFileItem[]>([]);
-  const [clientErrors, setClientErrors] = useState<string[]>([]);
+  const [clientErrors, setClientErrors] = useState<BerkasDitolak[]>([]);
 
   // Peran Dokumen: Wajib dipilih sebelum unggah, TANPA nilai awal
   const [documentRole, setDocumentRole] = useState<'corpus_eksisting' | 'draft_kajian' | null>(null);
@@ -407,10 +426,7 @@ export default function UploadTab() {
         setQueuedFiles((prev) => prev.filter((f) => f.id !== targetItem.id));
         activeSingleFileIdRef.current = null;
         resetSingleFileMetadata(true);
-        setClientErrors((prev) => [
-          ...prev,
-          `Berkas "${targetItem.name}" ditolak: ${invalidFileErr.deskripsi}`,
-        ]);
+        setClientErrors((prev) => [...prev, { nama: targetItem.name, ...invalidFileErr }]);
         return;
       }
 
@@ -428,14 +444,14 @@ export default function UploadTab() {
 
   // Handle files added via input or drag-drop
   const handleFilesAdded = async (rawFiles: File[]) => {
-    const newErrors: string[] = [];
+    const newErrors: BerkasDitolak[] = [];
     const validItems: QueuedFileItem[] = [];
 
     for (const file of rawFiles) {
       // Validasi Ekstensi PDF di sisi klien
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
       if (!isPdf) {
-        newErrors.push(`Berkas "${file.name}" ditolak. Hanya berkas PDF yang diterima.`);
+        newErrors.push(berkasDitolak(file.name, 'format_tidak_didukung', maxUploadMb));
         continue;
       }
 
@@ -446,14 +462,19 @@ export default function UploadTab() {
       // Ditolak di sini, sebelum satu byte pun diunggah
       if (file.size > maxUploadBytes) {
         newErrors.push(
-          `Berkas "${file.name}" ditolak. Ukurannya ${sizeStr}, melebihi batas ${maxUploadMb}MB per berkas.`
+          berkasDitolak(
+            file.name,
+            'ukuran_melebihi_batas',
+            maxUploadMb,
+            `Ukuran berkas ${sizeStr}, melebihi batas ${maxUploadMb}MB per berkas.`
+          )
         );
         continue;
       }
 
       // Berkas 0 byte tidak akan pernah lolos validasi backend (berkas_kosong).
       if (file.size === 0) {
-        newErrors.push(`Berkas "${file.name}" ditolak karena kosong (0 byte).`);
+        newErrors.push(berkasDitolak(file.name, 'berkas_kosong', maxUploadMb));
         continue;
       }
 
@@ -461,7 +482,12 @@ export default function UploadTab() {
       const headerValid = await periksaHeaderPdf(file);
       if (!headerValid) {
         newErrors.push(
-          `Berkas "${file.name}" ditolak. Isi berkas bukan dokumen PDF yang valid (%PDF- tidak ditemukan).`
+          berkasDitolak(
+            file.name,
+            'pdf_rusak',
+            maxUploadMb,
+            'Nama berkas berakhiran .pdf, tetapi isinya bukan dokumen PDF atau berkasnya rusak.'
+          )
         );
         continue;
       }
@@ -989,11 +1015,21 @@ export default function UploadTab() {
                 <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-xs text-red-800 space-y-1">
                   <div className="flex items-center font-bold text-sm text-red-900 mb-1">
                     <AlertCircle size={16} className="mr-1.5 text-red-600 shrink-0" />
-                    Berkas Ditolak di Sisi Klien
+                    {clientErrors.length > 1
+                      ? `${clientErrors.length} berkas tidak dapat ditambahkan`
+                      : 'Berkas tidak dapat ditambahkan'}
                   </div>
                   {clientErrors.map((err, idx) => (
-                    <div key={idx} className="flex items-center justify-between">
-                      <span>• {err}</span>
+                    <div key={idx} className="space-y-0.5 pl-5 pt-1">
+                      <p>
+                        <span className="font-semibold break-all">{err.nama}</span>
+                        {' – '}
+                        <span className="font-semibold">{err.judul}.</span> {err.deskripsi}
+                      </p>
+                      <p className="text-red-700">
+                        <span className="font-semibold">Solusi: </span>
+                        {err.solusi}
+                      </p>
                     </div>
                   ))}
                   <div className="pt-1 text-right">
