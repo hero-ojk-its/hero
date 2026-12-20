@@ -5,12 +5,15 @@ import ScrapingTab from './ScrapingTab';
 import SyncTab from './SyncTab';
 import UploadTab from './UploadTab';
 import HistoryTab from './HistoryTab';
+import { IZIN_TAB_INGEST, punyaSalahSatuIzin, useIzin, type TabIngest } from '../../lib/aksesHalaman';
 
 export default function IngestDokumen() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
 
-  const activeTab: 'scraping' | 'sync' | 'upload' | 'riwayat' =
+  const izin = useIzin();
+  const tabBoleh = (tab: TabIngest) => punyaSalahSatuIzin(izin, IZIN_TAB_INGEST[tab]);
+  const tabDiminta: TabIngest =
     tabParam === 'upload'
       ? 'upload'
       : tabParam === 'sync'
@@ -18,9 +21,14 @@ export default function IngestDokumen() {
       : tabParam === 'riwayat' || tabParam === 'history'
       ? 'riwayat'
       : 'scraping';
+  // Tab yang tidak diizinkan tidak ditampilkan; bila diminta lewat URL, buka tab pertama yang boleh
+  const urutanTab: TabIngest[] = ['scraping', 'sync', 'upload', 'riwayat'];
+  const activeTab: TabIngest = tabBoleh(tabDiminta)
+    ? tabDiminta
+    : urutanTab.find(tabBoleh) ?? tabDiminta;
 
-  const handleTabChange = (tab: 'scraping' | 'sync' | 'upload' | 'riwayat') => {
-    setSearchParams(tab === 'scraping' ? {} : { tab });
+  const handleTabChange = (tab: TabIngest) => {
+    setSearchParams(tab === urutanTab.find(tabBoleh) ? {} : { tab });
   };
 
   return (
@@ -45,6 +53,7 @@ export default function IngestDokumen() {
 
       {/* Tabs Navigation */}
       <div className="flex space-x-6 border-b border-gray-200">
+        {tabBoleh('scraping') && (
         <button
           type="button"
           onClick={() => handleTabChange('scraping')}
@@ -57,7 +66,9 @@ export default function IngestDokumen() {
           <Globe size={18} className="mr-2" />
           Scraping URL
         </button>
+        )}
 
+        {tabBoleh('sync') && (
         <button
           type="button"
           onClick={() => handleTabChange('sync')}
@@ -70,7 +81,9 @@ export default function IngestDokumen() {
           <RefreshCw size={18} className="mr-2" />
           Sinkronisasi OneDrive / Folder Lokal
         </button>
+        )}
 
+        {tabBoleh('upload') && (
         <button
           type="button"
           onClick={() => handleTabChange('upload')}
@@ -83,7 +96,9 @@ export default function IngestDokumen() {
           <UploadCloud size={18} className="mr-2" />
           Upload Manual
         </button>
+        )}
 
+        {tabBoleh('riwayat') && (
         <button
           type="button"
           onClick={() => handleTabChange('riwayat')}
@@ -96,6 +111,7 @@ export default function IngestDokumen() {
           <History size={18} className="mr-2" />
           Riwayat & Kegagalan
         </button>
+        )}
       </div>
 
       {/* Tab Panels */}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
   BookOpen,
@@ -16,6 +16,13 @@ import {
 } from 'lucide-react';
 import { logout, getMe, getStoredToken } from '../lib/authApi';
 import { ApiError, EVENT_SESI_HABIS } from '../lib/api';
+import {
+  IzinContext,
+  bolehBukaPath,
+  halamanAwal,
+  type DaftarIzin,
+} from '../lib/aksesHalaman';
+import TidakAdaAkses from '../components/TidakAdaAkses';
 
 const STORAGE_KEY = 'hero_sidebar_collapsed';
 
@@ -49,6 +56,8 @@ export default function DashboardLayout() {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState<boolean>(false);
   // Penjaga halaman: isi halaman baru tampil setelah status login diketahui.
   const [aksesSiap, setAksesSiap] = useState<boolean>(false);
+  // Izin efektif akun; null = tanpa batasan tampilan (login nonaktif / profil tidak terbaca)
+  const [izin, setIzin] = useState<DaftarIzin>(null);
   const authAktifRef = useRef<boolean>(false);
   const locationRef = useRef(location);
   useEffect(() => {
@@ -94,6 +103,7 @@ export default function DashboardLayout() {
             role: profile.role,
           });
         }
+        setIzin(profile.auth_enabled && Array.isArray(profile.izin) ? profile.izin : null);
         setAksesSiap(true);
       })
       .catch((err: unknown) => {
@@ -149,7 +159,20 @@ export default function DashboardLayout() {
     { name: 'Ingest Dokumen', path: '/ingest', icon: <FilePlus size={18} aria-hidden="true" /> },
     { name: 'Analisa Regulasi', path: '/analisa', icon: <Search size={18} aria-hidden="true" /> },
     { name: 'Audit Log', path: '/audit-logs', icon: <History size={18} aria-hidden="true" /> },
-  ];
+  ].filter((item) => bolehBukaPath(izin, item.path));
+  const bolehPengaturan = bolehBukaPath(izin, '/settings');
+
+  // Halaman yang tidak boleh dibuka akun ini: Dashboard dialihkan ke halaman pertama yang boleh,
+  // halaman lain diganti keterangan "Tidak ada akses" (backend tetap menolak permintaannya).
+  const bolehHalamanIni = bolehBukaPath(izin, location.pathname);
+  const awal = halamanAwal(izin);
+  const isiHalaman = bolehHalamanIni ? (
+    <Outlet />
+  ) : location.pathname === '/' && awal ? (
+    <Navigate to={awal.path} replace />
+  ) : (
+    <TidakAdaAkses tujuan={awal} />
+  );
 
   const displayName = currentUser?.nama_lengkap || 'Pengguna';
   const displayRole = currentUser?.role ? labelPeran(currentUser.role) : 'Pengguna HERO';
@@ -195,6 +218,7 @@ export default function DashboardLayout() {
                   <p className="text-[11px] text-gray-500 truncate">{displayRole}</p>
                 </div>
 
+                {bolehPengaturan && (
                 <div className="py-1">
                   <Link
                     to="/settings"
@@ -205,6 +229,7 @@ export default function DashboardLayout() {
                     Pengaturan
                   </Link>
                 </div>
+                )}
 
                 <div className="border-t border-gray-100 pt-1">
                   <button
@@ -295,7 +320,7 @@ export default function DashboardLayout() {
         {/* Page Content */}
         <main className="flex-1 overflow-auto min-w-0 p-8">
           {aksesSiap ? (
-            <Outlet />
+            <IzinContext.Provider value={izin}>{isiHalaman}</IzinContext.Provider>
           ) : (
             <div className="flex h-full items-center justify-center text-sm text-gray-500" role="status">
               <Loader2 size={18} className="mr-2 animate-spin text-gray-400" aria-hidden="true" />
