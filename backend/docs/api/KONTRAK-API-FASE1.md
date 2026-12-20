@@ -217,6 +217,7 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 ```
 <!-- /AUTO:source_create_web_response -->
 - **Normalisasi URL situs web** (berlaku juga untuk `PUT`/`PATCH /api/v1/scraping-sources/{id}`): sebelum disimpan, akhiran `*`/`/*` pada path dibuang (`https://contoh.go.id/dokumen/*` → `https://contoh.go.id/dokumen/`), dan halaman regulasi OJK `https://ojk.go.id/id/regulasi`, `/id/regulasi/`, `/id/regulasi/*` (juga `www.`, `http://`, huruf besar/kecil bebas) disimpan sebagai `https://ojk.go.id/id/regulasi/default.aspx` (halaman daftar yang dipahami adapter `sharepoint_postback`; halaman detail tiap regulasi ikut dibuka tanpa menaikkan kedalaman). URL lain (termasuk `default.aspx` dan halaman detail regulasi) tidak berubah. Respons `url` memuat hasil normalisasi; pemeriksaan duplikat memakai URL hasil normalisasi.
+- **Alamat kembar (400):** bila URL hasil normalisasi sudah dipakai sumber lain, `POST` ditolak `400` dengan `detail` berupa string yang mengarahkan ke sumber yang sudah ada, contoh: `"Alamat 'https://ojk.go.id/id/regulasi/default.aspx' sudah terdaftar sebagai sumber ID 1 ('OJK'). Jalankan atau ubah sumber tersebut dari tab Scraping URL, tidak perlu menambah sumber baru."` Pesan selalu memuat frasa `sudah terdaftar` dan `ID <angka>` (ID sumber yang ada) sebelum nama sumber; klien boleh membaca keduanya.
 
 ### 2.2 Tambah Sumber Folder Lokal
 - **Method & Path:** `POST /api/v1/scraping-sources/`

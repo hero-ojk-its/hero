@@ -196,9 +196,14 @@ def create_scraping_source(
     # 3. Cek keunikan URL / Jalur
     existing = db.query(ScrapingSource).filter(ScrapingSource.url == valid_url).first()
     if existing:
+        # UAT 1.10 (opsi B): arahkan pengguna ke sumber yang sudah ada. Pesan wajib tetap memuat
+        # "sudah terdaftar" dan "ID <angka>" sebelum nama: FE (SourceFormModal, RealSyncTab) membacanya.
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Alamat '{valid_url}' sudah terdaftar pada situs sumber ID {existing.id} ('{existing.name}').",
+            detail=(
+                f"Alamat '{valid_url}' sudah terdaftar sebagai sumber ID {existing.id} ('{existing.name}'). "
+                "Jalankan atau ubah sumber tersebut dari tab Scraping URL, tidak perlu menambah sumber baru."
+            ),
         )
 
     # 4. Validasi default draft kajian + publik (Langkah 35, FR-SCR-04a)
