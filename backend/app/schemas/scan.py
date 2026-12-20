@@ -33,6 +33,13 @@ class CandidateMatchDocument(BaseModel):
     is_active: bool = True
     access_classification: Optional[str] = None
     document_role: Optional[str] = None
+    # UAT 1.12: metadata dokumen KB untuk baris "Sudah Ada" (kandidat folder/OneDrive sering belum punya
+    # metadata sendiri). Opsional; nilainya milik dokumen KB, bukan milik kandidat.
+    regulation_type: Optional[str] = None
+    bidang: Optional[str] = None
+    release_date: Optional[date] = None
+    regulation_year: Optional[int] = None
+    status_keberlakuan: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
