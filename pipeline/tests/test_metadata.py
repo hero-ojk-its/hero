@@ -1,6 +1,8 @@
 """Metadata extraction against the real opening formulas of OJK regulations."""
 from datetime import date
 
+import pytest
+
 from hero.extract.metadata import extract_metadata
 from hero.extract.metadata import _extract_subject
 
@@ -224,3 +226,15 @@ def test_undang_undang_asli_tetap_undang_undang():
             "OTORITAS JASA KEUANGAN\nDENGAN RAHMAT TUHAN YANG MAHA ESA\n")
     md = extract_metadata(teks)
     assert md.doc_type == "UU" and md.number == "21 Tahun 2011"
+
+
+@pytest.mark.parametrize("nomor", ["... TAHUN ...", ".../POJK.../20..."])
+def test_tahun_rancangan_tidak_diambil_dari_mengingat(nomor):
+    # UAT 2.4: nomor rancangan masih kosong, "Tahun 2004" berasal dari UU yang dirujuk.
+    teks = (f"RANCANGAN PERATURAN OTORITAS JASA KEUANGAN REPUBLIK INDONESIA\nNOMOR {nomor}\nTENTANG\n"
+            "PENYELENGGARAAN TEKNOLOGI INFORMASI\nMenimbang : a. bahwa perlu;\nMengingat : 1. Undang-Undang "
+            "Nomor 40 Tahun 2004 tentang Sistem Jaminan Sosial Nasional;\nMEMUTUSKAN:\nMenetapkan : "
+            "PERATURAN OTORITAS JASA KEUANGAN TENTANG PENYELENGGARAAN TEKNOLOGI INFORMASI.\nPasal 1\nIsi.\n")
+    assert extract_metadata(teks).year is None
+    assert extract_metadata(teks.replace(nomor, "... TAHUN 2026")).year == 2026
+    assert extract_metadata(teks[teks.index("Menimbang"):]).year is None

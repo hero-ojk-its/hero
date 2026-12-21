@@ -1357,3 +1357,32 @@ def test_versi_backend_berubah_bila_ekstraksi_atau_metadata_berubah():
     assert versi_backend("2026-11-10T10:00", "2026-11-10T11:00") != versi_backend("2026-11-10T12:00", "2026-11-10T11:00")
     assert versi_backend("2026-11-10T10:00", "2026-11-10T11:00") != versi_backend("2026-11-10T10:00", "2026-11-10T13:00")
     assert versi_backend(None, None) == "-|-"
+
+
+@pytest.mark.parametrize("peran, tahun_akhir", [("draft_kajian", None), ("corpus_eksisting", 2004)])
+def test_cermin_mengosongkan_tahun_draf_yang_dulu_salah(tmp_settings, monkeypatch, peran, tahun_akhir):
+    """UAT 2.4: tahun salah di katalog hilang setelah draf diekstraksi ulang tanpa tahun."""
+    from hero.bridge import sync
+    from hero.kb.catalog import Catalog
+
+    baris = {"id": 7, "title": "Rancangan X", "regulation_type": "POJK", "regulation_number": None,
+             "regulation_year": 2004, "document_role": peran, "file_hash": "c" * 64, "full_text": "Isi.",
+             "processing_status": "terindeks"}
+
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def execute(self, sql, params=None):
+            self.rows = [tuple(baris.values())] if "FROM documents" in sql else []
+            nama = list(baris) if "FROM documents" in sql else ["document_id"]
+            self.description = [type("C", (), {"name": n}) for n in nama]
+        def fetchall(self): return self.rows
+        def fetchone(self): return None
+
+    monkeypatch.setattr(sync.pg, "connect", lambda dsn=None: type(
+        "K", (), {"cursor": lambda self: Cur(), "close": lambda self: None})())
+    sync.mirror(tmp_settings)
+    baris["regulation_year"] = None
+    sync.mirror(tmp_settings)
+    with Catalog(tmp_settings.catalog_db) as cat:
+        assert cat.get("be-7")["year"] == tahun_akhir

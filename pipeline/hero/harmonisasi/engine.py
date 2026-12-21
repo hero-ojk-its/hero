@@ -45,7 +45,7 @@ VERSION = "harmonisasi-v0.3"
 LABELS = ("konflik", "menggantikan", "memperjelas", "duplikasi", "pasal_baru")
 # Istilah tampilan mengikuti definisi mitra (kunci internal tetap — backend/frontend memakainya).
 LABEL_TEXT = {
-    "konflik": "Kontradiktif", "menggantikan": "Menggantikan", "memperjelas": "Selaras / Melengkapi",
+    "konflik": "Kontradiktif", "menggantikan": "Menggantikan", "memperjelas": "Melengkapi",
     "duplikasi": "Tumpang Tindih", "pasal_baru": "Pasal Baru",
 }
 # Kosakata Pak Faris (Weekly #7) untuk "analisa": status tiap pasal terhadap KB.
@@ -562,7 +562,7 @@ def classify(d_text: str, match: CorpusArticle, sim: float, explicit: bool | set
     * ``konflik``      *Kontradiktif* — ayat lawan ayat: angka, batas waktu, nilai Rupiah, atau
                        modalitas (wajib/dilarang/dapat) berbeda, dan keduanya tetap berlaku.
     * ``duplikasi``    *Tumpang tindih* — substansi hampir sama, hanya beda redaksi.
-    * ``memperjelas``  *Selaras / melengkapi* — topik sama, tidak bertentangan, tidak mengulang.
+    * ``memperjelas``  *Melengkapi* — topik sama, tidak bertentangan, tidak mengulang.
 
     ``sim``       kemiripan "objek sama": leksikal, atau gabungan leksikal + makna bila ``hibrida``.
     ``semantik``  kemiripan makna saja (opsional) — mengenali tumpang tindih beda redaksi, dan
@@ -579,7 +579,7 @@ def classify(d_text: str, match: CorpusArticle, sim: float, explicit: bool | set
         if (semantik is not None and not explicit and sama_pihak is True
                 and semantik >= amb["topik_sama"]):
             return ("memperjelas", 0.5 + 0.15 * min(1.0, (semantik - amb["topik_sama"]) / 0.15),
-                    f"selaras/melengkapi: topik sama dengan {match.pasal} (kemiripan makna "
+                    f"melengkapi: topik sama dengan {match.pasal} (kemiripan makna "
                     f"{semantik:.2f}, pihak yang diatur sama) tetapi mengatur aspek lain — redaksinya "
                     f"berbeda (kemiripan {_banding(sim, t_same)})", [])
         conf = min(1.0, 0.5 + 0.5 * (t_same - sim) / t_same)
@@ -636,10 +636,10 @@ def classify(d_text: str, match: CorpusArticle, sim: float, explicit: bool | set
                 f"pertentangan angka/kewajiban — pertimbangkan merujuk alih-alih mengulang", [])
     if cov >= amb["cakupan_memperjelas"] and len(d_text) > len(match.teks) * 1.05:
         return ("memperjelas", above,
-                f"selaras/melengkapi: isi {match.pasal} masih termuat ({cov:.0%}) dan draft "
+                f"melengkapi: isi {match.pasal} masih termuat ({cov:.0%}) dan draft "
                 f"menambah rincian", [])
     return ("memperjelas", above * 0.85,
-            f"selaras/melengkapi: topik sama dengan {match.pasal} (kemiripan {sim:.2f}), tidak "
+            f"melengkapi: topik sama dengan {match.pasal} (kemiripan {sim:.2f}), tidak "
             f"bertentangan dan tidak mengulang (isi lama termuat {cov:.0%}) — draft mengatur aspek "
             f"lain dari objek yang sama", [])
 
@@ -1059,7 +1059,7 @@ def recommendations(findings: list[Finding], refs: list[Reference],
     dup = [f for f in findings if f.jenis == "duplikasi"]
     if dup:
         out.append(f"{len(dup)} pasal menduplikasi ketentuan yang sudah ada "
-                   f"({', '.join(f.pasal_draft for f in dup[:6])}) — pertimbangkan merujuk "
+                   f"({', '.join(f.pasal_draft for f in dup)}) — pertimbangkan merujuk "
                    f"alih-alih mengulang.")
     baru = [f for f in findings if f.jenis == "pasal_baru"]
     if baru:
