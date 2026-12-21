@@ -461,7 +461,7 @@ export const TanggapanPovExportModal: React.FC<TanggapanPovExportModalProps> = (
                   className="w-full h-9 px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-900 bg-white focus:ring-1 focus:ring-red-600 focus:border-red-600 outline-none transition-colors"
                 />
                 <span className="text-[11px] text-gray-400 block mt-1">
-                  Kosongkan bila ingin menggunakan tanggal bawaan sistem atau titik-titik (…).
+                  Kosongkan untuk memakai tanggal hari ini (WIB).
                 </span>
               </div>
 
