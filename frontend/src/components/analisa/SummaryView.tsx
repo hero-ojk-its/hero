@@ -363,7 +363,10 @@ export default function SummaryView({
   }, [handleJumpToPasal]);
 
   // 5. Handler Membuka Modal Detail Pasal dari Key Takeaways
-  const handleOpenPasalModal = useCallback((pasalStr: string) => {
+  // halaman: halaman PDF dari poin analisa (layanan analisa). Dipakai bila pasal terstruktur tidak
+  // punya halaman, agar "Buka PDF Asli" membuka halaman pasalnya, bukan halaman 1 (temuan UAT 2.6).
+  const handleOpenPasalModal = useCallback((pasalStr: string, halaman?: number | null) => {
+    const halamanPoin = typeof halaman === 'number' && halaman > 0 ? halaman : null;
     if (!pasalStr) return;
 
     if (isNoPasalRef(pasalStr)) {
@@ -373,6 +376,7 @@ export default function SummaryView({
         chapterTitle: 'Ketentuan Regulasi',
         contentText:
           'Poin ini merujuk pada ketentuan umum dokumen (tidak secara spesifik terikat pada satu nomor pasal, misalnya pada dokumen berbentuk Keputusan atau Diktum). Silakan periksa naskah regulasi untuk membaca bagian terkait.',
+        page: halamanPoin,
       });
       return;
     }
@@ -394,7 +398,7 @@ export default function SummaryView({
         articleNumber: matchedArticle.article_number,
         chapterTitle: matchedArticle.chapter_title,
         contentText: matchedArticle.content_text,
-        page: matchedArticle.page,
+        page: matchedArticle.page ?? halamanPoin,
       });
       return;
     }
@@ -412,6 +416,7 @@ export default function SummaryView({
           articleNumber: isTargetDiktum ? `Diktum ${parsedTarget.pasalNum}` : `Pasal ${parsedTarget.pasalNum}`,
           chapterTitle: isTargetDiktum ? 'Hasil Ekstraksi Diktum' : 'Hasil Ekstraksi Teks',
           contentText: match[0].trim(),
+          page: halamanPoin,
         });
         return;
       }
@@ -425,6 +430,7 @@ export default function SummaryView({
       chapterTitle: isTargetDiktum ? 'Rujukan Diktum Dokumen' : 'Rujukan Naskah Regulasi',
       contentText:
         `Teks lengkap untuk ${isTargetDiktum ? 'diktum' : 'pasal'} ini belum dapat dimuat secara terpisah. Anda dapat membuka naskah lengkap melalui tombol di bawah untuk menelusuri isi dokumen.`,
+      page: halamanPoin,
     });
   }, [docStatus?.articles, docText]);
 
@@ -1757,7 +1763,7 @@ export default function SummaryView({
                               {point.pasal && (
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenPasalModal(point.pasal!)}
+                                  onClick={() => handleOpenPasalModal(point.pasal!, point.halaman)}
                                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-red-700 hover:text-red-900 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors cursor-pointer shadow-2xs group"
                                   title={`Klik untuk membaca isi lengkap ${point.pasal}`}
                                 >

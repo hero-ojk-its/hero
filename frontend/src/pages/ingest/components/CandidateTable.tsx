@@ -28,6 +28,34 @@ import {
 
 const NON_UTAMA_DOC_KINDS = new Set(['abstrak', 'faq', 'lampiran', 'non_regulasi']);
 
+const kosong = (v: string | number | null | undefined) => v === null || v === undefined || v === '';
+
+/**
+ * Metadata yang ditampilkan untuk satu kandidat. Kandidat "Sudah Ada" yang kolomnya kosong
+ * (misalnya dari sinkron folder, yang hanya membaca nama berkas) diisi dari dokumen KB
+ * yang cocok (`match_document`) agar kolom tidak tampil "-" (temuan UAT 1.12).
+ */
+function metadataKandidat(cand: CandidateResponse) {
+  const kb = cand.match_status === 'sudah_ada' ? cand.match_document : null;
+  const ambil = (dariKandidat: string | null | undefined, dariKb: string | null | undefined) =>
+    !kosong(dariKandidat)
+      ? { nilai: dariKandidat as string, dariKb: false }
+      : !kosong(dariKb)
+        ? { nilai: dariKb as string, dariKb: true }
+        : null;
+  const tahun = (tgl?: string | null, thn?: number | null) => tgl || (thn ? String(thn) : null);
+  const statusKandidat =
+    cand.status_keberlakuan && cand.status_keberlakuan !== 'tidak_diketahui' ? cand.status_keberlakuan : null;
+  return {
+    nomor: ambil(cand.regulation_number, kb?.regulation_number),
+    jenis: ambil(cand.regulation_type, kb?.regulation_type),
+    bidang: ambil(cand.bidang, kb?.bidang),
+    tanggal: ambil(tahun(cand.release_date, cand.regulation_year), tahun(kb?.release_date, kb?.regulation_year)),
+    keberlakuan: ambil(statusKandidat, kb?.status_keberlakuan) ?? { nilai: cand.status_keberlakuan ?? null, dariKb: false },
+    idKb: kb?.id ?? null,
+  };
+}
+
 function isEligibleForSelectAllNew(cand: CandidateResponse): boolean {
   const kind = cand.doc_kind || 'utama';
   return cand.match_status !== 'sudah_ada' && !NON_UTAMA_DOC_KINDS.has(kind);
@@ -399,6 +427,7 @@ export default function CandidateTable({
               ) : (
                 candidates.map((cand) => {
                   const isSudahAda = cand.match_status === 'sudah_ada';
+                  const meta = metadataKandidat(cand);
                   const title = cand.document_title || cand.filename;
                   const targetUrl = cand.url || cand.detail_url || '';
 
@@ -451,8 +480,10 @@ export default function CandidateTable({
                           )}
 
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                            {cand.regulation_number && <span>No: {cand.regulation_number}</span>}
-                            {cand.regulation_type && <span>Jenis: {cand.regulation_type}</span>}
+                            {meta.nomor && <span>No: {meta.nomor.nilai}</span>}
+                            {meta.jenis && <span>Jenis: {meta.jenis.nilai}</span>}
+                            {meta.bidang && <span>Bidang: {meta.bidang.nilai}</span>}
+                            {meta.tanggal && <span>Tanggal: {meta.tanggal.nilai}</span>}
                             {NON_UTAMA_DOC_KINDS.has(cand.doc_kind || 'utama') && (
                               <span className="px-1.5 py-0.2 bg-gray-100 text-gray-600 border border-gray-200 rounded text-[10px]">
                                 {getDocKindLabel(cand.doc_kind)}
@@ -536,6 +567,8 @@ export default function CandidateTable({
                   ) : (
                     candidates.map((cand) => {
                       const isSudahAda = cand.match_status === 'sudah_ada';
+                      const meta = metadataKandidat(cand);
+                      const judulKb = meta.idKb ? `Diambil dari dokumen KB #${meta.idKb}` : undefined;
                       const title = cand.document_title || cand.filename;
                       const targetUrl = cand.url || cand.detail_url || '';
 
@@ -624,35 +657,35 @@ export default function CandidateTable({
                           </td>
 
                           {/* Nomor */}
-                          <td className="py-3 px-3 text-gray-700 font-medium">
-                            {cand.regulation_number || '-'}
+                          <td className="py-3 px-3 text-gray-700 font-medium" title={meta.nomor?.dariKb ? judulKb : undefined}>
+                            {meta.nomor?.nilai || '-'}
                           </td>
 
                           {/* Jenis */}
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3" title={meta.jenis?.dariKb ? judulKb : undefined}>
                             <span className="font-semibold text-gray-800">
-                              {cand.regulation_type || '-'}
+                              {meta.jenis?.nilai || '-'}
                             </span>
                           </td>
 
                           {/* Bidang */}
-                          <td className="py-3 px-3 text-gray-600">
-                            {cand.bidang || '-'}
+                          <td className="py-3 px-3 text-gray-600" title={meta.bidang?.dariKb ? judulKb : undefined}>
+                            {meta.bidang?.nilai || '-'}
                           </td>
 
                           {/* Tanggal / Tahun */}
-                          <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
-                            {cand.release_date || (cand.regulation_year ? String(cand.regulation_year) : '-')}
+                          <td className="py-3 px-3 text-gray-600 whitespace-nowrap" title={meta.tanggal?.dariKb ? judulKb : undefined}>
+                            {meta.tanggal?.nilai || '-'}
                           </td>
 
                           {/* Status Keberlakuan */}
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-3 px-3 whitespace-nowrap" title={meta.keberlakuan.dariKb ? judulKb : undefined}>
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getStatusKeberlakuanBadgeClass(
-                                cand.status_keberlakuan
+                                meta.keberlakuan.nilai
                               )}`}
                             >
-                              {getStatusKeberlakuanLabel(cand.status_keberlakuan)}
+                              {getStatusKeberlakuanLabel(meta.keberlakuan.nilai)}
                             </span>
                           </td>
 
