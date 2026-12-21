@@ -73,7 +73,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Daftar Audit Log */
+        /**
+         * Daftar Audit Log
+         * @description Mengembalikan jejak audit, terbaru lebih dulu. Field 'username' adalah username akun 'user_id';
+         *     null untuk aksi sistem atau bila akunnya tidak ditemukan.
+         */
         get: operations["get_audit_logs_api_v1_audit_logs__get"];
         put?: never;
         post?: never;
@@ -1818,6 +1822,7 @@ export interface paths {
          *     - 409 'cabut_izin_sendiri': Ditolak bila akun sendiri kehilangan hak Kelola pengguna.
          *     - 409 'pengelola_terakhir': Ditolak bila tidak ada lagi akun aktif dengan hak Kelola pengguna.
          *
+         *     nama_lengkap/unit_kerja: tidak dikirim = tidak berubah; null atau teks kosong = dikosongkan.
          *     izin_khusus: tidak dikirim = tidak berubah; null = kembali ke bawaan peran; daftar = disimpan.
          *     Mengganti peran tanpa mengirim izin_khusus mengembalikan akun ke bawaan peran barunya.
          *     422 'izin_tidak_lengkap': izin prasyarat belum disertakan dalam daftar.
@@ -2299,6 +2304,16 @@ export interface components {
             access_classification?: string | null;
             /** Document Role */
             document_role?: string | null;
+            /** Regulation Type */
+            regulation_type?: string | null;
+            /** Bidang */
+            bidang?: string | null;
+            /** Release Date */
+            release_date?: string | null;
+            /** Regulation Year */
+            regulation_year?: number | null;
+            /** Status Keberlakuan */
+            status_keberlakuan?: string | null;
         };
         /**
          * CandidateResponse
@@ -4840,12 +4855,12 @@ export interface components {
             is_active?: boolean | null;
             /**
              * Nama Lengkap
-             * @description Nama lengkap pengguna
+             * @description Nama lengkap pengguna; null atau teks kosong = dikosongkan
              */
             nama_lengkap?: string | null;
             /**
              * Unit Kerja
-             * @description Unit kerja / divisi
+             * @description Unit kerja / divisi; null atau teks kosong = dikosongkan
              */
             unit_kerja?: string | null;
             /**

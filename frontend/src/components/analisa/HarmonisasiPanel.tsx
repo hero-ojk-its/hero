@@ -1490,17 +1490,31 @@ export default function HarmonisasiPanel({
             </div>
           )}
 
-          {/* Rekomendasi Sistem (Section E.8) */}
-          {Array.isArray(data.rekomendasi) && data.rekomendasi.length > 0 && (
+          {/* Rekomendasi Sistem (Section E.8) + rekap penilaian analis, sama dengan isi ekspor (temuan UAT 3.16) */}
+          {((Array.isArray(data.rekomendasi) && data.rekomendasi.length > 0) || temuan.length > 0) && (
             <div className="p-3.5 bg-blue-50/40 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5 mt-3">
               <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wider block">
                 Rekomendasi Hasil Analisa
               </span>
-              <ul className="list-disc pl-4 space-y-1 text-gray-700">
-                {data.rekomendasi.map((rek, rekIdx) => (
-                  <li key={rekIdx} className="leading-relaxed">{rek}</li>
-                ))}
-              </ul>
+              {Array.isArray(data.rekomendasi) && data.rekomendasi.length > 0 && (
+                <ul className="list-disc pl-4 space-y-1 text-gray-700">
+                  {data.rekomendasi.map((rek, rekIdx) => (
+                    <li key={rekIdx} className="leading-relaxed">{rek}</li>
+                  ))}
+                </ul>
+              )}
+              {temuan.length > 0 && (
+                <div className="pt-2 mt-1 border-t border-blue-200/70 space-y-0.5 text-gray-700">
+                  <p>
+                    <span className="font-semibold text-blue-900">Rekap penilaian analis:</span> Valid{' '}
+                    {rekapTanggapan.valid}, Tidak Relevan {rekapTanggapan.tidakRelevan}, Belum Dinilai{' '}
+                    {rekapTanggapan.belumDinilai}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-blue-900">{jumlahPerJenis.melengkapi}</span> temuan Melengkapi
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
