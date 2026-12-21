@@ -2144,7 +2144,7 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
   - `sifat` (opsional, string, maks 60): Sifat surat (bawaan: `settings.cd_default_sifat` = `"Biasa"`)
   - `lampiran` (opsional, string, maks 120): Lampiran (bawaan: `settings.cd_default_lampiran` = `"-"`)
   - `hal` (opsional, string, maks 300): Perihal (bawaan: `"Tanggapan atas <judul draf>"`, dicegah agar tidak menduplikasi jika judul draf sudah diawali kata tersebut)
-  - `tanggal` (opsional, date YYYY-MM-DD): Tanggal Catatan Dinas (bawaan: `settings.cd_placeholder_tanggal` = `"…"` karena diisi manual oleh pengguna; jika diisi, diformat misal `13 November 2026`)
+  - `tanggal` (opsional, date YYYY-MM-DD): Tanggal Catatan Dinas. Kosong = tanggal hari ini (WIB), sama dengan ekspor Draft Tanggapan PoV (UAT 4.13); jika diisi, tanggal pengguna dipakai. Keduanya diformat misal `13 November 2026`. `settings.cd_placeholder_tanggal` (`"…"`) kini hanya dipakai untuk `tanggal_nd`.
   - `unit_peminta` (opsional, string, maks 200): Unit kerja peminta nota dinas (bawaan: `"…"`)
   - `nomor_nd` (opsional, string, maks 60): Nomor Nota Dinas permintaan (bawaan: `"ND-xx/…/xxxx"`)
   - `tanggal_nd` (opsional, date YYYY-MM-DD): Tanggal Nota Dinas permintaan (bawaan: `"…"`)

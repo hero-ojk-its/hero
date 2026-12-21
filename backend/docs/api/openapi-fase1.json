@@ -8183,6 +8183,7 @@
                 "type": "null"
               }
             ],
+            "description": "Tanggal Catatan Dinas (YYYY-MM-DD); kosong = tanggal hari ini (WIB)",
             "title": "Tanggal"
           },
           "unit_peminta": {

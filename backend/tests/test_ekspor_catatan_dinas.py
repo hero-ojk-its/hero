@@ -269,8 +269,12 @@ def test_cd01_docx_ekspor_dengan_isian_form_lengkap(client: TestClient, db_sessi
     assert "Keputusan final tetap kewenangan Pengawas / unit terkait." in full_text
 
 
-def test_cd02_form_kosong_placeholder_dan_butir4_dilewati(client: TestClient, db_session: Session):
-    """2. Form kosong -> kop baku Weekly #10 (Kepala Departemen, Analis Eksekutif), hal default, tanggal '…' (bukan hari ini); butir 4 dilewati dan penomoran menyesuaikan."""
+def test_cd02_form_kosong_placeholder_dan_butir4_dilewati(client: TestClient, db_session: Session, monkeypatch):
+    """2. Form kosong -> kop baku Weekly #10 (Kepala Departemen, Analis Eksekutif), hal default, tanggal hari ini WIB
+    (sama dengan PoV, UAT 4.13); butir 4 dilewati dan penomoran menyesuaikan."""
+    from app.services import tanggapan_pov_export_service as pov
+
+    monkeypatch.setattr(pov, "tanggal_bawaan_hari_ini", lambda: datetime(2026, 12, 20).date())
     draft = create_test_doc(title="Draf Perbankan Digital")
     db_session.add(draft)
     db_session.commit()
@@ -284,8 +288,7 @@ def test_cd02_form_kosong_placeholder_dan_butir4_dilewati(client: TestClient, db
         },
     )
 
-    now_wib = datetime.now(timezone(timedelta(hours=7))).date()
-    tgl_hari_ini = format_tanggal_indonesia(now_wib)
+    tgl_hari_ini = format_tanggal_indonesia(datetime(2026, 12, 20).date())
 
     # A. Ekspor DOCX dengan form kosong
     resp = client.post(
@@ -304,8 +307,8 @@ def test_cd02_form_kosong_placeholder_dan_butir4_dilewati(client: TestClient, db
     assert "-" in full_text
     assert f"Tanggapan atas {draft.title}" in full_text
     assert "…" in full_text
-    # Tanggal harus berupa placeholder '…' dan BUKAN tanggal hari ini
-    assert tgl_hari_ini not in full_text
+    # Tanggal kosong = tanggal hari ini (WIB)
+    assert tgl_hari_ini in full_text
 
     # Penomoran menyesuaikan: ada 1, 2, 3, 4, dan TIDAK ada 5
     assert "1. " in full_text
@@ -326,7 +329,7 @@ def test_cd02_form_kosong_placeholder_dan_butir4_dilewati(client: TestClient, db
     assert "Analis Eksekutif" in pdf_text
     assert f"Tanggapan atas {draft.title}" in pdf_text
     assert "…" in pdf_text
-    assert tgl_hari_ini not in pdf_text
+    assert tgl_hari_ini in pdf_text
 
 
 def test_cd03_butir3_memuat_semua_temuan_urut_pasal_termasuk_pasal_baru(client: TestClient, db_session: Session):
