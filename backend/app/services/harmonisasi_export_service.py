@@ -38,15 +38,16 @@ LABEL_DRAFT_HARMONISASI = "DRAFT / REKOMENDASI — keluaran sistem bukan keputus
 
 JENIS_LABEL_MAP = {
     # Pemetaan jenis temuan internal/engine ke label ekspor (XLSX, DOCX, Catatan Dinas, Lembar Sampling).
-    # Istilah mengikuti LABEL_TEXT pipeline (definisi mitra, PR #233). Kunci internal tidak berubah;
-    # CSV tetap memakai nilai mentah `jenis`.
+    # Istilah mengikuti LABEL_TEXT pipeline (definisi mitra, PR #233), kecuali memperjelas/melengkapi:
+    # "Melengkapi" (keputusan QA 21 Des, UAT 3.16; istilah lembar uji DPEA, sama dengan layar Harmonisasi).
+    # Kunci internal tidak berubah; CSV tetap memakai nilai mentah `jenis`.
     "pasal_baru": "Pasal Baru",
     "baru": "Pasal Baru",
     "duplikasi": "Tumpang Tindih",
     "sama": "Tumpang Tindih",
     "menggantikan": "Menggantikan",
-    "memperjelas": "Selaras / Melengkapi",
-    "melengkapi": "Selaras / Melengkapi",
+    "memperjelas": "Melengkapi",
+    "melengkapi": "Melengkapi",
     "konflik": "Kontradiktif",
 }
 

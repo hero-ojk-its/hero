@@ -307,7 +307,7 @@ def test_x02_sheet_temuan_semua_temuan_urut_pasal_termasuk_pasal_baru(client: Te
     assert rows_data[1]["penilaian"] == "Tidak relevan"
 
     assert rows_data[2]["pasal"] == "Pasal 5"
-    assert rows_data[2]["jenis"] == "Selaras / Melengkapi"
+    assert rows_data[2]["jenis"] == "Melengkapi"
     assert rows_data[2]["penilaian"] == "Belum dinilai"
 
     assert rows_data[3]["pasal"] == "Pasal 10"
@@ -321,7 +321,7 @@ def test_x02_sheet_temuan_semua_temuan_urut_pasal_termasuk_pasal_baru(client: Te
     assert r_map.get("Temuan - Pasal Baru") == 1
     assert r_map.get("Temuan - Tumpang Tindih") == 1
     assert r_map.get("Temuan - Menggantikan") == 1
-    assert r_map.get("Temuan - Selaras / Melengkapi") == 1
+    assert r_map.get("Temuan - Melengkapi") == 1
     assert r_map.get("Penilaian - Valid") == 1
     assert r_map.get("Penilaian - Tidak Relevan") == 1
     assert r_map.get("Penilaian - Belum dinilai") == 2
