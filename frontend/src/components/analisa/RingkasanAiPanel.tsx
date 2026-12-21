@@ -1,4 +1,5 @@
 import { Info } from 'lucide-react';
+import RujukanPasal from './RujukanPasal';
 import { normalisasiRingkasanAi } from '../../lib/analisaApi';
 import type { MlAnalisaAiDetails, MlAnalisaAiSentence } from '../../lib/analisaApi';
 
@@ -10,10 +11,10 @@ export interface RingkasanAiPanelProps {
 }
 
 /**
- * Narasi ringkasan eksekutif AI tanpa chip rujukan pasal teknis.
+ * Narasi ringkasan eksekutif AI; pasal asal tiap kalimat tampil sebagai label merah di bawahnya (UAT 2.4).
  * Ditampilkan sebagai prosa narasi yang mengalir dan mudah dipahami pengguna non-IT.
  */
-export default function RingkasanAiPanel({ ai, ringkasanAi, modeDipakai }: RingkasanAiPanelProps) {
+export default function RingkasanAiPanel({ ai, ringkasanAi, modeDipakai, onJumpToPasal }: RingkasanAiPanelProps) {
   if (modeDipakai === 'ai') {
     const kalimat = normalisasiRingkasanAi(ringkasanAi ?? ai?.ringkasan);
     if (kalimat.length === 0) return null;
@@ -27,9 +28,10 @@ export default function RingkasanAiPanel({ ai, ringkasanAi, modeDipakai }: Ringk
         </div>
         <div className="text-sm font-normal text-gray-800 leading-relaxed font-sans space-y-2.5">
           {kalimat.map((k, kIdx) => (
-            <p key={kIdx} className="leading-relaxed">
+            <div key={kIdx} className="leading-relaxed">
               {k.kalimat}
-            </p>
+              {onJumpToPasal && <RujukanPasal rujukan={k.rujukan} onJump={onJumpToPasal} />}
+            </div>
           ))}
         </div>
       </div>

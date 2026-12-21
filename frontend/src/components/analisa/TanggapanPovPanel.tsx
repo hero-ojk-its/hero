@@ -92,7 +92,7 @@ function labelHarmonisasi(jenis?: string | null): string {
       return 'Menggantikan';
     case 'melengkapi':
     case 'memperjelas':
-      return 'Selaras / Melengkapi';
+      return 'Melengkapi';
     case 'baru':
     case 'pasal_baru':
       return 'Pasal Baru';
