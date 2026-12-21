@@ -56,13 +56,17 @@ function metadataKandidat(cand: CandidateResponse) {
   };
 }
 
+/**
+ * Layak dicentang "Pilih Semua Baru": hanya status Baru dan dokumen utama, sama dengan
+ * select_all_new di backend (temuan UAT 1.8). "Mungkin Ada" tetap bisa dicentang manual.
+ */
 function isEligibleForSelectAllNew(cand: CandidateResponse): boolean {
   const kind = cand.doc_kind || 'utama';
-  return cand.match_status !== 'sudah_ada' && !NON_UTAMA_DOC_KINDS.has(kind);
+  return cand.match_status === 'baru' && !NON_UTAMA_DOC_KINDS.has(kind);
 }
 
 /**
- * Jumlah kandidat yang layak "Pilih Semua Baru" (utama, bukan Sudah Ada) tetapi belum tercentang,
+ * Jumlah kandidat yang layak "Pilih Semua Baru" (utama, berstatus Baru) tetapi belum tercentang,
  * dihitung dari seluruh hasil scan (bukan hanya halaman aktif). Ringkasan scan tidak memuat angka
  * ini karena "Baru" ikut menghitung abstrak/FAQ/lampiran, jadi diambil dari daftar kandidat
  * yang belum tercentang lalu disaring dengan aturan yang sama dengan backend.
@@ -70,12 +74,10 @@ function isEligibleForSelectAllNew(cand: CandidateResponse): boolean {
 async function hitungLayakBelumDipilih(scanId: number, signal: AbortSignal): Promise<number> {
   const BATAS = 200;
   let jumlah = 0;
-  for (const status of ['baru', 'mungkin_ada']) {
-    for (let skip = 0; ; skip += BATAS) {
-      const res = await getScanCandidates(scanId, { match_status: status, selected: false, skip, limit: BATAS }, signal);
-      jumlah += res.items.filter(isEligibleForSelectAllNew).length;
-      if (skip + BATAS >= res.total) break;
-    }
+  for (let skip = 0; ; skip += BATAS) {
+    const res = await getScanCandidates(scanId, { match_status: 'baru', selected: false, skip, limit: BATAS }, signal);
+    jumlah += res.items.filter(isEligibleForSelectAllNew).length;
+    if (skip + BATAS >= res.total) break;
   }
   return jumlah;
 }
@@ -141,13 +143,13 @@ export default function CandidateTable({
   const mungkinAdaCount = summary?.mungkin_ada ?? 0;
   const terpilihCount = summary?.terpilih ?? 0;
 
-  // Kandidat yang memenuhi syarat Select All Baru (tidak sudah_ada & bukan non-utama)
+  // Kandidat yang memenuhi syarat Select All Baru (berstatus Baru & bukan non-utama)
   const selectableOnPage = candidates.filter(isEligibleForSelectAllNew);
   const allSelectedOnPage =
     selectableOnPage.length > 0 && selectableOnPage.every((c) => c.selected);
   // Checkbox header tiga keadaan (retest UAT Fase 1-2): penuh bila tidak ada lagi kandidat layak
-  // (utama, bukan Sudah Ada) yang belum tercentang di SELURUH hasil scan; abstrak/FAQ/lampiran
-  // tidak ikut syarat penuh karena "Pilih Semua Baru" memang tidak mencentangnya
+  // (utama, berstatus Baru) yang belum tercentang di SELURUH hasil scan; abstrak/FAQ/lampiran dan
+  // Mungkin Ada tidak ikut syarat penuh karena "Pilih Semua Baru" memang tidak mencentangnya
   const [sisaLayak, setSisaLayak] = useState<{ kunci: string; jumlah: number } | null>(null);
   const kunciHitung = `${scanId}|${totalCount}|${terpilihCount}|${baruCount}|${mungkinAdaCount}`;
   useEffect(() => {
@@ -241,7 +243,7 @@ export default function CandidateTable({
         <div className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg flex items-start gap-2 text-[11px] text-gray-600">
           <Info size={14} className="text-gray-400 shrink-0 mt-0.5" />
           <span>
-            <strong>Pilih Semua Baru</strong> hanya mencentang dokumen regulasi utama yang belum ada di KB (berkas non-utama seperti lampiran/abstrak/FAQ serta status <em>Sudah Ada</em> dikecualikan secara otomatis dan berkas non-utama tetap dapat dicentang manual).
+            <strong>Pilih Semua Baru</strong> hanya mencentang dokumen regulasi utama yang belum ada di KB (berkas non-utama seperti lampiran/abstrak/FAQ serta status <em>Sudah Ada</em> dan <em>Mungkin Ada</em> dikecualikan secara otomatis; berkas non-utama dan <em>Mungkin Ada</em> tetap dapat dicentang manual).
           </span>
         </div>
       )}
