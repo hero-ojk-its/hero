@@ -74,6 +74,14 @@ _PARTIAL_POKOK = re.compile(r"\bKetentuan\s+mengenai\s+([^;:]{5,160}?)\s+(?:seba
 #   mengenai …" — yang dikecualikan TETAP berlaku, jadi pencabutannya sebagian.
 _KECUALI = re.compile(r"\bkecuali\s+(.{3,220}?)(?=\s*[;:]|\.\s+[A-Z]|\.?\s*$)", re.IGNORECASE)
 
+_NAMA_REG = r"(?:Peraturan|Surat\s+Edaran|POJK|SEOJK)\b[^;:()]{0,80}?\bNomor\s+[\w./-]+(?:\s+Tahun\s+\d{4})?"
+_CABUT_BERSAMA = re.compile(
+    rf"(?P<induk>{_NAMA_REG})(?:(?!\bNomor\s+\d+/|[;:]|\.\s+[A-Z]).){{0,400}}?"
+    r"(?P<ubah>sebagaimana\s+telah\s+(?:beberapa\s+kali\s+)?diubah\b(?:(?!;|\.\s+[A-Z]|sebagaimana\s+telah).){10,1400}?)"
+    r"dicabut\s+dan\s+dinyatakan\s+tidak\s+berlaku", re.IGNORECASE)
+# Nama sesudah "diubah dengan"/"terakhir dengan", bukan induk yang diulang di judulnya ("Perubahan atas …").
+_PERUBAHAN_DARI = re.compile(rf"\bdengan\s+({_NAMA_REG})", re.IGNORECASE)
+
 
 @dataclass
 class AmendmentPlan:
@@ -253,6 +261,18 @@ def relasi_teks(full_text: str, title: str | None, own_key: str | None = None,
             r = refs.setdefault(ref.key, Reference(ref.key, tail[:160], [], "diubah"))
             r.relasi, r.dasar = "diubah", "judul"
             r.kata_kunci = f"judul: {_AMENDS_TITLE.search(head).group(0)} {tail[:120].strip()}"
+    # "POJK A … sebagaimana telah diubah dengan POJK B … dicabut dan dinyatakan tidak berlaku": B
+    # ikut dicabut bersama A (POJK 15/2020 atas POJK 32/2014 dan perubahannya, POJK 10/2017).
+    # Hanya di satu kalimat dan hanya untuk pencabutan penuh.
+    for m in _CABUT_BERSAMA.finditer(text):
+        induk = canonical_ref(m.group("induk"))
+        if induk is None or induk.key not in refs or refs[induk.key].relasi != "dicabut":
+            continue
+        for u in _PERUBAHAN_DARI.finditer(m.group("ubah")):
+            r = refs.get(getattr(canonical_ref(u.group(1)), "key", None))
+            if r is not None and r.relasi == "dirujuk":
+                r.relasi, r.dasar = "dicabut", "pasal penutup"
+                r.kata_kunci = f"{r.teks} (perubahan atas {induk.key.replace('|', ' ')}) … dicabut bersama induknya"
     urut = {"diubah": 0, "dicabut": 1, "dicabut_sebagian": 2, "dirujuk": 3}
     return sorted(refs.values(), key=lambda r: (urut[r.relasi], r.key))
 

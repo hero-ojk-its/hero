@@ -210,6 +210,10 @@ def _amar_menamai_diri(amar: str) -> bool:
     return not re.search(r"\bNomor\b", amar[: tentang.start()], re.IGNORECASE)
 
 
+# Rancangan: disebut di kop, atau nomornya masih titik-titik ("NOMOR ... TAHUN ...").
+_RANCANGAN = re.compile(r"\bRANCANGAN\b|\bNOMOR\s*:?\s*(?:\.{2,}|…|_{2,})", re.IGNORECASE)
+
+
 def _norm_space(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
@@ -561,7 +565,9 @@ def extract_metadata(
     m = RE_DITETAPKAN.search(text)
     if m:
         md.issued_date = _parse_date(text[m.end(): m.end() + 200])
-    if md.issued_date is None:
+    # Rancangan belum ditetapkan: tanggal lain di ekornya milik peraturan yang dirujuk. #2039 terbaca
+    # "29 April 2004" dari Kep-19/PM/2004, lalu backend menurunkan "Tahun 2004" darinya (UAT 2.4).
+    if md.issued_date is None and not _RANCANGAN.search(identity):
         md.issued_date = _parse_date(text[-2500:]) or _parse_date(head)
     if md.issued_date:
         score += 0.15

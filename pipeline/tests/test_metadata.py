@@ -238,3 +238,13 @@ def test_tahun_rancangan_tidak_diambil_dari_mengingat(nomor):
     assert extract_metadata(teks).year is None
     assert extract_metadata(teks.replace(nomor, "... TAHUN 2026")).year == 2026
     assert extract_metadata(teks[teks.index("Menimbang"):]).year is None
+
+
+def test_tanggal_rancangan_tidak_diambil_dari_peraturan_yang_dicabut():
+    # UAT 2.4 (#2039): "29 April 2004" milik Kep-19/PM/2004, bukan tanggal rancangan.
+    teks = ("{}PERATURAN OTORITAS JASA KEUANGAN\nREPUBLIK INDONESIA\nNOMOR {}\nTENTANG\nPELAPORAN INSIDENTAL\n"
+            "Menimbang : a. bahwa perlu;\nPasal 1\nIsi.\nPasal 2\nKeputusan Ketua Badan Pengawas Pasar Modal Nomor "
+            "Kep-19/PM/2004 tanggal 29 April 2004 dicabut dan dinyatakan tidak berlaku.\n")
+    for kop, nomor in (("RANCANGAN\n", "... TAHUN ..."), ("", "... TAHUN ..."), ("", "… TAHUN …")):
+        md = extract_metadata(teks.format(kop, nomor))
+        assert md.issued_date is None and md.year is None

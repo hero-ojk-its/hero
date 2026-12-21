@@ -272,6 +272,19 @@ class _Builder:
                 ref = RegRef(f"DOC|{d['doc_id']}|", (d["doc_type"] or "DOC").upper(), d["doc_id"][:8], d["year"])
             index[d["doc_id"]] = self.register(
                 ref, judul=d["title"], status=d["reg_status"], doc_id=d["doc_id"], priority=3)
+        # Salinan yang dinonaktifkan di backend tidak pernah membuat node. Teksnya tetap dibaca bila
+        # dokumen AKTIF berkunci sama memang peraturan yang sama (±40 relasi pencabutan hanya terbaca
+        # dari salinannya). Tanpa kembaran, kuncinya bisa sisa sebelum koreksi: #314 (10/2017) adalah
+        # salinan #313 yang benarnya 10/2025, dan merebut relasi #1445 (QA 21 Des).
+        for d in self.conn.execute(
+                "SELECT doc_id, doc_type, number, year, title, reg_status FROM documents WHERE status = 'nonaktif'"):
+            ref = ref_for_record(d["doc_type"], d["number"], d["year"])
+            kembar = self.nodes.get(ref.key) if ref else None
+            if kembar and kembar["doc_id"] and title_similarity(kembar["judul"], d["title"]) >= 0.5:
+                index[d["doc_id"]] = ref.key
+                # Status sumber ("Dicabut" dari JDIH) kadang hanya tercatat di salinannya.
+                if self._RANK.get(d["reg_status"], 0) > max(1, self._RANK.get(kembar["status"], 0)):
+                    kembar["status"] = d["reg_status"]
         return index
 
     def load_jdih_relations(self, index: dict[str, str]) -> None:
@@ -309,7 +322,8 @@ class _Builder:
         rows = self.conn.execute(
             "SELECT d.doc_id, d.doc_type, d.number, d.year, d.title, d.subject, d.reg_status, "
             "t.full_text FROM documents d JOIN document_text t ON t.doc_id = d.doc_id "
-            "WHERE d.status = 'ingested' AND COALESCE(d.reg_status, '') <> 'rancangan'").fetchall()
+            "WHERE d.status IN ('ingested', 'nonaktif') AND COALESCE(d.reg_status, '') <> 'rancangan' "
+            "ORDER BY d.status, d.rowid").fetchall()
         for d in rows:
             me = index.get(d["doc_id"])
             if not me or me.startswith("DOC|"):

@@ -554,3 +554,20 @@ def test_rekomendasi_memuat_semua_pasal_duplikasi():
     f = [SimpleNamespace(jenis="duplikasi", pasal_draft=f"Pasal {i}", pembanding=None) for i in range(1, 11)]
     teks = " ".join(recommendations(f, []))
     assert "10 pasal menduplikasi" in teks and all(f"Pasal {i}" in teks for i in range(1, 11))
+
+
+def test_perubahan_ikut_dicabut_bersama_induknya():
+    from hero.harmonisasi.refs import relasi_teks
+    teks = ("Pada saat Peraturan Otoritas Jasa Keuangan ini mulai berlaku, Peraturan Otoritas Jasa Keuangan Nomor "
+            "32/POJK.04/2014 tentang Rencana dan Penyelenggaraan Rapat Umum Pemegang Saham Perusahaan Terbuka (Lembaran "
+            "Negara Republik Indonesia Tahun 2014 Nomor 374) sebagaimana telah diubah dengan Peraturan Otoritas Jasa "
+            "Keuangan Nomor 10/POJK.04/2017 tentang Perubahan atas Peraturan Otoritas Jasa Keuangan Nomor 32/POJK.04/2014 "
+            "tentang Rencana dan Penyelenggaraan Rapat Umum Pemegang Saham Perusahaan Terbuka (Lembaran Negara Republik "
+            "Indonesia Tahun 2017 Nomor 47, Tambahan Lembaran Negara Republik Indonesia Nomor 6031) {}.")
+    rel = lambda t: {r.key: r.relasi for r in relasi_teks(t, None)}                      # noqa: E731
+    assert rel(teks.format("dicabut dan dinyatakan tidak berlaku")) == {
+        "POJK|32|2014": "dicabut", "POJK|10|2017": "dicabut"}
+    assert set(rel(teks.format("tetap berlaku")).values()) == {"dirujuk"}
+    # "Mengingat … sebagaimana telah diubah dengan …" bukan pencabutan, dan titik memutus kalimat.
+    assert rel(teks.format("tetap berlaku") + " POJK Nomor 5/POJK.04/2015 dicabut dan dinyatakan tidak berlaku.")[
+        "POJK|10|2017"] == "dirujuk"
