@@ -136,3 +136,22 @@ def test_baris_judul_dengan_kepala_halaman_dibuang():
     # Isi sungguhan yang kebetulan menyebut satu judul kolom tetap dipertahankan.
     assert not _baris_judul(["Penjelasan atas Pasal ini disampaikan kepada OJK."], judul)
     assert not _baris_judul(["Batang Tubuh", "Penjelasan", "Direksi wajib menyusun kebijakan"], judul)
+
+
+@pytest.mark.parametrize("isi_kiri", ["", "penyelenggara pasar;"])
+def test_halaman_sambungan_penjelasan_tidak_dibaca_utuh(tmp_path, monkeypatch, isi_kiri):
+    """UAT 2.5/2.7 (#2039 hlm 6 & 16): halaman yang nyaris hanya berisi kolom Penjelasan tidak boleh
+    mundur ke teks satu halaman penuh ataupun ke OCR."""
+    path = _tulis_matriks(tmp_path / "m.pdf", halaman=3)
+    doc = pymupdf.open(path)
+    sambungan = pymupdf.open(_tulis_matriks(tmp_path / "s.pdf", halaman=1,
+                                            baris=[(isi_kiri if i == 0 else "", "gangguan teknis tanggal 16 Juni")
+                                                   for i in range(8)]))
+    doc.insert_pdf(sambungan, start_at=2)
+    doc.save(tmp_path / "gabung.pdf")
+    from hero.extract import pdf as modul
+    monkeypatch.setattr(modul, "tesseract_available", lambda: True)
+    monkeypatch.setattr(modul, "ocr_pixmap_bytes", lambda *a, **k: pytest.fail("halaman berlapis teks di-OCR"))
+    halaman = extract_pdf(tmp_path / "gabung.pdf").pages[2].text
+    assert "gangguan teknis" not in halaman and "Penjelasan" not in halaman
+    assert halaman.strip() == isi_kiri

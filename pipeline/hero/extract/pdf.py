@@ -19,7 +19,7 @@ from pathlib import Path
 import pymupdf
 
 from hero.config import OcrSettings, PdfSettings
-from hero.extract.kolom import RencanaKolom, rencana_matriks, teks_matriks
+from hero.extract.kolom import RencanaKolom, garis_halaman, rencana_matriks, teks_matriks
 from hero.extract.ocr import ocr_pixmap_bytes, tesseract_available
 from hero.models import ExtractionResult, PageText
 
@@ -384,7 +384,9 @@ def page_text(page, rencana: "RencanaKolom | None" = None) -> str:
     """
     if rencana is not None:
         teks = teks_matriks(page, rencana)
-        if teks.strip():
+        # Kosong pada halaman yang memang bertabel berarti batang tubuhnya kosong di situ;
+        # hanya halaman tanpa tabel (sampul, lampiran) yang dibaca apa adanya.
+        if teks.strip() or len(garis_halaman(page)[0]) > 2:
             return teks
     blocks = [b for b in page.get_text("blocks") if b[6] == 0 and b[4].strip()]
     if not urutan_acak(blocks):
@@ -453,7 +455,12 @@ def extract_pdf(
                     raw = ""
                 text = reflow_paragraphs(clean_text(raw))
                 page = PageText(number=i + 1, text=text, source="text-layer")
-                if force_ocr or page.char_count < ocr_cfg.min_chars_per_page:
+                # Halaman matriks yang hanya berisi sambungan kolom Penjelasan memang kosong setelah
+                # kolomnya dibuang; itu bukan halaman pindaian. Meng-OCR-nya memasukkan kembali
+                # semua kolom ke tengah pasal (UAT 2.5/2.7, #2039 hlm 6 & 16).
+                berlapis_teks = rencana is not None and not force_ocr and \
+                    len(doc[i].get_text().strip()) >= ocr_cfg.min_chars_per_page
+                if force_ocr or (page.char_count < ocr_cfg.min_chars_per_page and not berlapis_teks):
                     ocr_todo.append(i)
                 elif garbled_text_layer(raw):
                     garbled.add(i)

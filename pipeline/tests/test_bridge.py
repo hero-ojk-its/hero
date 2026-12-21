@@ -1386,3 +1386,33 @@ def test_cermin_mengosongkan_tahun_draf_yang_dulu_salah(tmp_settings, monkeypatc
     sync.mirror(tmp_settings)
     with Catalog(tmp_settings.catalog_db) as cat:
         assert cat.get("be-7")["year"] == tahun_akhir
+
+
+def test_dokumen_nonaktif_tidak_membentuk_graf(tmp_path):
+    """QA 21 Des: #314 (salinan nonaktif #313, tahun salah) merebut kunci dan relasi #1445."""
+    from hero.bridge.relasi import susun_payload
+    from hero.bridge.sync import _record
+    from hero.graph.build import build_graph
+    from hero.kb.catalog import Catalog
+
+    induk = "Perubahan atas Peraturan Otoritas Jasa Keuangan Nomor {} tentang {}"
+    jamin, rups = "Perizinan Usaha Lembaga Penjamin", "Rapat Umum Pemegang Saham"
+    with Catalog(tmp_path / "k.db") as cat:
+        for i, aktif, nomor, tahun, judul in (
+                (314, False, "10", 2017, induk.format("1/POJK.05/2017", jamin)),
+                (313, True, "10", 2025, induk.format("1/POJK.05/2017", jamin)),
+                (1445, True, "10/POJK.04/2017", 2017, induk.format("32/POJK.04/2014", rups)),
+                (20, True, "7 Tahun 2024", 2024, "Tata Kelola Bank"), (21, False, "7 Tahun 2024", 2024, "Tata Kelola Bank")):
+            cat.upsert_document(_record({"id": i, "title": judul, "regulation_type": "POJK", "is_active": aktif,
+                                         "regulation_number": nomor, "regulation_year": tahun, "file_hash": str(i),
+                                         "status_keberlakuan": "dicabut" if i == 21 else None}, f"be-{i}"))
+            # Pencabutan hanya terbaca di salinan nonaktif (#21) milik dokumen aktif #20.
+            cat.save_text(f"be-{i}", "POJK Nomor 9/POJK.03/2016 dicabut dan dinyatakan tidak berlaku."
+                          if i == 21 else "Isi.")
+        build_graph(cat.conn)
+        muatan = susun_payload(cat.conn)
+        tepi = {(r["src"], r["dst"]) for r in muatan.relations}
+    # Status "dicabut" yang hanya tercatat di salinan (#21) tetap terbawa.
+    assert {n["key"]: n["status"] for n in muatan.nodes}["POJK|7|2024"] == "dicabut"
+    assert tepi == {("POJK|10|2025", "POJK|1|2017"), ("POJK|10|2017", "POJK|32|2014"),
+                    ("POJK|7|2024", "POJK|9|2016")}

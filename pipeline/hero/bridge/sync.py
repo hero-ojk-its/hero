@@ -90,11 +90,12 @@ SELECT d.id, d.title, d.regulation_number, d.regulation_type, d.regulation_year,
        d.release_date, d.effective_date, d.bidang, d.status_keberlakuan, d.document_role,
        d.access_classification, d.processing_status, d.file_hash, d.file_size_bytes,
        d.original_filename, d.standardized_filename, d.file_path_pdf, d.source_url,
-       d.extraction_method, d.extraction_engine, d.full_text, d.created_at, d.extracted_at, d.updated_at
+       d.extraction_method, d.extraction_engine, d.full_text, d.created_at, d.extracted_at, d.updated_at,
+       d.is_active
 FROM documents d
 WHERE d.processing_status = ANY(%s)
 {extra}
-ORDER BY d.id
+ORDER BY d.is_active, d.id
 {limit}
 """
 
@@ -198,7 +199,9 @@ def _record(row: dict[str, Any], doc_id: str,
         category=row.get("bidang"),
         size_bytes=int(row.get("file_size_bytes") or 0),
         is_scanned=(row.get("extraction_method") or "") == "ocr",
-        status="ingested",
+        # Dokumen yang dinonaktifkan di backend (mis. duplikat identitas) tetap dicermin agar bisa
+        # dibuka, tetapi tidak ikut korpus dan tidak membuat node graf (lihat ``load_register``).
+        status="nonaktif" if row.get("is_active") is False else "ingested",
         reason=f"cermin backend (processing_status={row.get('processing_status')})",
         metadata=md,
     )
