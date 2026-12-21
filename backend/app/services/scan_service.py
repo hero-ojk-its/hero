@@ -901,9 +901,12 @@ class ScanService:
             # "Pilih Semua Baru" menarik 35 abstrak/faq ke KB karena hanya menyaring
             # match_status, bukan doc_kind). Tetap bisa dipilih manual lewat action='set'
             # bagi kasus yang memang perlu, misalnya audit Lampiran yang belum tertaut.
+            # UAT 1.8: hanya match_status 'baru'. 'mungkin_ada' (nama & ukuran sama dengan dokumen KB)
+            # tidak ikut, selaras dengan pencentangan awal di _compare_candidates_with_kb; pengguna
+            # tetap bisa mencentangnya manual lewat action='set'.
             for c in candidates:
                 kind = c.doc_kind or "utama"
-                if c.match_status != StatusKandidat.sudah_ada and kind not in NON_UTAMA_DOC_KINDS:
+                if c.match_status == StatusKandidat.baru and kind not in NON_UTAMA_DOC_KINDS:
                     c.selected = True
                 else:
                     c.selected = False

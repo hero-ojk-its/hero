@@ -494,7 +494,7 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 ### 3.4 Mengubah Pilihan Centang Berkas (Selection)
 - **Method & Path:** `PATCH /api/v1/scans/{scan_id}/selection`
 - **Aksi yang Didukung:**
-  - `select_all_new`: Centang semua berkas yang belum ada di KB dan ber-`doc_kind` `utama` (abstrak/FAQ/lampiran/non-regulasi tidak ikut).
+  - `select_all_new`: Centang semua berkas yang berstatus `baru` dan ber-`doc_kind` `utama` (abstrak/FAQ/lampiran/non-regulasi tidak ikut). Kandidat `mungkin_ada` dan `sudah_ada` tidak dicentang oleh aksi ini (UAT 1.8); `mungkin_ada` tetap bisa dicentang manual lewat `set`.
   - `select_none`: Hapus semua centangan.
   - `set`: Atur centang berkas tertentu berdasarkan daftar `candidate_ids`.
 - **Pencentangan awal (setelah pindai/perbandingan KB, Temuan UAT No 36):** kandidat `baru` dicentang otomatis HANYA bila `doc_kind` = `utama` (atau kosong). Kandidat `abstrak`, `faq`, `lampiran`, dan `non_regulasi` tidak dicentang otomatis — sama dengan aksi `select_all_new` — tetapi tetap bisa dicentang manual lewat `set`. Berlaku untuk pindai situs/JDIH/OneDrive, mode push, dan folder lokal.
