@@ -3,7 +3,7 @@ backend/tests/test_label_jenis_ekspor.py
 Pengujian label jenis temuan pada peta dan ekspor:
 1. Peta: setiap nilai pasal_baru, baru, duplikasi, sama, memperjelas, melengkapi, menggantikan, konflik menghasilkan label UI yang benar.
 2. Ekspor xlsx, Word, dan Catatan Dinas dari hasil tersimpan berisi temuan duplikasi dan memperjelas:
-   teks yang tampil "Tumpang Tindih" dan "Selaras / Melengkapi", dan TIDAK memuat "Duplikasi" atau "Memperjelas" sebagai label jenis.
+   teks yang tampil "Tumpang Tindih" dan "Melengkapi", dan TIDAK memuat "Duplikasi" atau "Memperjelas" sebagai label jenis.
 3. Nilai tak dikenal (mis. jenis_aneh) tetap tidak galat dan memakai fallback lama di tiap format.
 """
 from datetime import datetime, timezone
@@ -76,8 +76,8 @@ def test_c01_peta_label_jenis():
         "baru": "Pasal Baru",
         "duplikasi": "Tumpang Tindih",
         "sama": "Tumpang Tindih",
-        "memperjelas": "Selaras / Melengkapi",
-        "melengkapi": "Selaras / Melengkapi",
+        "memperjelas": "Melengkapi",
+        "melengkapi": "Melengkapi",
         "menggantikan": "Menggantikan",
         "konflik": "Kontradiktif",
     }
@@ -88,7 +88,7 @@ def test_c01_peta_label_jenis():
 
 
 def test_c02_ekspor_xlsx_word_catatan_dinas_duplikasi_memperjelas(client: TestClient, db_session: Session):
-    """2. Ekspor xlsx, Word, dan Catatan Dinas menampilkan 'Tumpang Tindih' dan 'Selaras / Melengkapi', bukan 'Duplikasi' atau 'Memperjelas'."""
+    """2. Ekspor xlsx, Word, dan Catatan Dinas menampilkan 'Tumpang Tindih' dan 'Melengkapi', bukan 'Duplikasi' atau 'Memperjelas'."""
     draft = _create_doc(db_session, "Draft Kajian Uji Label C02", PeranDokumen.draft_kajian)
     comp = _create_doc(db_session, "POJK Pembanding C02")
 
@@ -128,15 +128,15 @@ def test_c02_ekspor_xlsx_word_catatan_dinas_duplikasi_memperjelas(client: TestCl
     ws_temuan = wb["Temuan"]
     temuan_labels = [row[0] for row in ws_temuan.iter_rows(min_row=2, min_col=4, max_col=4, values_only=True)]
     assert "Tumpang Tindih" in temuan_labels
-    assert "Selaras / Melengkapi" in temuan_labels
+    assert "Melengkapi" in temuan_labels
     assert "Duplikasi" not in temuan_labels
     assert "Memperjelas" not in temuan_labels
 
-    # Sheet Ringkasan: verifikasi hitungan masuk ke "Tumpang Tindih" dan "Selaras / Melengkapi"
+    # Sheet Ringkasan: verifikasi hitungan masuk ke "Tumpang Tindih" dan "Melengkapi"
     ws_ringkasan = wb["Ringkasan"]
     ringkasan_text = "\n".join([str(cell) for row in ws_ringkasan.iter_rows(values_only=True) for cell in row if cell])
     assert "Tumpang Tindih" in ringkasan_text
-    assert "Selaras / Melengkapi" in ringkasan_text
+    assert "Melengkapi" in ringkasan_text
 
     # --- B. Ekspor Word (DOCX) ---
     res_docx = client.get(f"/api/v1/documents/{draft.id}/harmonisasi/ekspor?format=docx")
@@ -146,7 +146,7 @@ def test_c02_ekspor_xlsx_word_catatan_dinas_duplikasi_memperjelas(client: TestCl
     # Periksa tabel temuan
     tbl_cells = [cell.text for row in doc_word.tables[0].rows for cell in row.cells]
     assert "Tumpang Tindih" in tbl_cells
-    assert "Selaras / Melengkapi" in tbl_cells
+    assert "Melengkapi" in tbl_cells
     assert "Duplikasi" not in tbl_cells
     assert "Memperjelas" not in tbl_cells
 
@@ -154,7 +154,7 @@ def test_c02_ekspor_xlsx_word_catatan_dinas_duplikasi_memperjelas(client: TestCl
     p_texts = [p.text for p in doc_word.paragraphs]
     ringkasan_word = "\n".join(p_texts)
     assert "• Tumpang Tindih: 1" in ringkasan_word
-    assert "• Selaras / Melengkapi: 1" in ringkasan_word
+    assert "• Melengkapi: 1" in ringkasan_word
     assert "• Duplikasi" not in ringkasan_word
     assert "• Memperjelas" not in ringkasan_word
 
@@ -164,7 +164,7 @@ def test_c02_ekspor_xlsx_word_catatan_dinas_duplikasi_memperjelas(client: TestCl
     doc_cd = docx.Document(io.BytesIO(res_cd.content))
     cd_text = "\n".join([p.text for p in doc_cd.paragraphs])
     assert "Temuan Tumpang Tindih" in cd_text
-    assert "Temuan Selaras / Melengkapi" in cd_text
+    assert "Temuan Melengkapi" in cd_text
     assert "Temuan Duplikasi" not in cd_text
     assert "Temuan Memperjelas" not in cd_text
 
@@ -214,3 +214,61 @@ def test_c03_nilai_tak_dikenal_fallback_tidak_error(client: TestClient, db_sessi
     doc_cd = docx.Document(io.BytesIO(res_cd.content))
     cd_text = "\n".join([p.text for p in doc_cd.paragraphs])
     assert "Temuan Jenis_aneh" in cd_text
+
+
+def test_c04_label_melengkapi_untuk_memperjelas_dan_melengkapi(client: TestClient, db_session: Session):
+    """4. UAT 3.16 (keputusan QA): jenis `memperjelas` dan `melengkapi` berlabel "Melengkapi" di ekspor
+    DOCX dan XLSX, tanpa sisa label lama "Selaras / Melengkapi"; CSV tetap memuat kode mentah `jenis`."""
+    draft = _create_doc(db_session, "Draft Kajian Uji Label C04", PeranDokumen.draft_kajian)
+    comp = _create_doc(db_session, "POJK Pembanding C04")
+
+    temuan = []
+    for i, jenis in enumerate(("memperjelas", "melengkapi"), start=1):
+        temuan.append({
+            "id": f"t-{jenis}",
+            "pasal_draft": f"Pasal {i}",
+            "jenis": jenis,
+            "pembanding": {"document_id": comp.id, "nomor": comp.regulation_number, "judul": comp.title},
+            "pasal_pembanding": f"Pasal {10 + i}",
+            "alasan": "Rancangan mengatur aspek lain dari ketentuan yang sama.",
+        })
+    payload = {
+        "versi": "1.0",
+        "ringkasan": {"total_temuan": 2, "per_jenis": {"memperjelas": 1, "melengkapi": 1}},
+        "temuan": temuan,
+    }
+    _seed_result(db_session, draft, payload)
+
+    # --- DOCX: kolom Jenis di tabel temuan dan rincian per jenis ---
+    res_docx = client.get(f"/api/v1/documents/{draft.id}/harmonisasi/ekspor?format=docx")
+    assert res_docx.status_code == 200
+    doc_word = docx.Document(io.BytesIO(res_docx.content))
+    tbl = doc_word.tables[0]
+    header = [c.text for c in tbl.rows[0].cells]
+    kol_jenis = header.index("Jenis")
+    jenis_docx = [row.cells[kol_jenis].text for row in tbl.rows[1:]]
+    assert jenis_docx == ["Melengkapi", "Melengkapi"]
+    teks_docx = "\n".join(p.text for p in doc_word.paragraphs) + "\n" + "\n".join(
+        c.text for t in doc_word.tables for r in t.rows for c in r.cells
+    )
+    assert teks_docx.count("• Melengkapi: 1") == 2
+    assert "Selaras" not in teks_docx
+
+    # --- XLSX: sheet Temuan (kolom 4 = Jenis) dan Ringkasan ---
+    res_xlsx = client.get(f"/api/v1/documents/{draft.id}/harmonisasi/ekspor?format=xlsx")
+    assert res_xlsx.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(res_xlsx.content))
+    jenis_xlsx = [r[0] for r in wb["Temuan"].iter_rows(min_row=2, min_col=4, max_col=4, values_only=True) if r[0]]
+    assert jenis_xlsx == ["Melengkapi", "Melengkapi"]
+    ws_r = wb["Ringkasan"]
+    r_map = {ws_r.cell(row=r, column=1).value: ws_r.cell(row=r, column=2).value for r in range(1, 30)}
+    assert r_map.get("Temuan - Melengkapi") == 2
+    semua_sel = [str(c) for ws in wb.worksheets for row in ws.iter_rows(values_only=True) for c in row if c]
+    assert not any("Selaras" in s for s in semua_sel)
+
+    # --- CSV: kode jenis mentah tidak berubah, tanpa label lama ---
+    res_csv = client.get(f"/api/v1/documents/{draft.id}/harmonisasi/ekspor?format=csv")
+    assert res_csv.status_code == 200
+    teks_csv = res_csv.content.decode("utf-8-sig")
+    assert ",memperjelas," in teks_csv and ",melengkapi," in teks_csv
+    assert "Selaras" not in teks_csv

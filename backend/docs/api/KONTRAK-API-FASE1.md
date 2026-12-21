@@ -2125,6 +2125,7 @@ Frontend cukup memanggil satu asal (`API_BASE_URL` backend) tanpa perlu menghubu
 - **Headers Respons:**
   - `Content-Type`: `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (DOCX), `text/csv` (CSV), `application/json` (JSON), atau `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (XLSX)
   - `Content-Disposition`: `attachment; filename="harmonisasi_<slug>_<id>.<ext>"; filename*="UTF-8''..."`
+- **Label jenis temuan (DOCX, XLSX, Catatan Dinas):** `pasal_baru`/`baru` → "Pasal Baru", `duplikasi`/`sama` → "Tumpang Tindih", `menggantikan` → "Menggantikan", `memperjelas`/`melengkapi` → "Melengkapi" (UAT 3.16, sama dengan layar Harmonisasi), `konflik` → "Kontradiktif"; jenis lain memakai nilai mentah. CSV dan JSON tetap memuat kode `jenis` mentah.
 - **Kode Galat:** 404 `harmonisasi_belum_ada` bila belum pernah diharmonisasi, 422 `bukan_draft` bila bukan `draft_kajian`.
 - **Audit:** Mencatat jejak audit `EXPORT_HARMONIZATION`.
 
