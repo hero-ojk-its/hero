@@ -480,6 +480,16 @@ Mendukung pendaftaran situs web dan folder lokal sebagai sumber regulasi.
 }
 ```
 <!-- /AUTO:scan_candidates_response -->
+- **`match_document` (kandidat `sudah_ada`/`mungkin_ada`):** ringkasan dokumen KB yang cocok, `null` bila tidak ada kecocokan. Field: `id`, `title`, `regulation_number`, `is_active`, `access_classification`, `document_role`, serta (opsional, bawaan `null`) `regulation_type`, `bidang`, `release_date` (`YYYY-MM-DD`), `regulation_year`, `status_keberlakuan`. Nilai ini milik **dokumen KB**, bukan kandidat: field kandidat sendiri (`regulation_number`, `bidang`, dll.) tidak berubah. Berguna untuk baris "Sudah Ada" dari folder lokal/OneDrive yang metadatanya hanya dibaca dari nama berkas. Contoh:
+  ```json
+  "match_document": {
+    "id": 2015, "title": "POJK tentang …", "regulation_number": "POJK 11 Tahun 2022", "is_active": true,
+    "access_classification": "non_publik", "document_role": "corpus_eksisting",
+    "regulation_type": "POJK", "bidang": "Perbankan", "release_date": "2022-07-07",
+    "regulation_year": 2022, "status_keberlakuan": "berlaku"
+  }
+  ```
+  Akses sama dengan field `match_document` lain: endpoint dijaga izin `SUMBER_KELOLA`, tanpa penyaringan tambahan per klasifikasi akses.
 
 ### 3.4 Mengubah Pilihan Centang Berkas (Selection)
 - **Method & Path:** `PATCH /api/v1/scans/{scan_id}/selection`
@@ -607,6 +617,7 @@ Mendukung personalisasi nama berkas sesuai urutan tombol di UI (`nama`, `tahun`,
 ```
 <!-- /AUTO:scan_pull_zip_response -->
 - **Unduh ZIP:** `GET /api/v1/scans/{scan_id}/download` setelah status sesi `selesai`.
+- **Pesan sumber setelah penarikan (5.1 & 5.2):** `last_run_message` sumber memuat rincian pindai sesi yang sama **dan** ringkasan tarik, mis. `"Dipindai: 2 halaman, 57 PDF (baru 40, sudah ada 15, mungkin ada 2). Ditarik (knowledge_base): 2 berhasil, 0 duplikat, 0 gagal."` Tujuan ditulis dengan nilai mentah `destination` (`knowledge_base` / `unduh_folder`, label UI di [12.6](#126-tujuan-penarikan-berkas-tujuantarik)).
 
 ---
 

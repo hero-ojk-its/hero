@@ -1377,8 +1377,12 @@ class ScanService:
                 if source:
                     source.last_run_at = datetime.now(timezone.utc)
                     source.last_run_status = "selesai" if session.status == StatusPindai.selesai else "gagal"
+                    # UAT 1.5a: rincian baru/sudah ada/mungkin ada dari sesi pindai yang sama tetap dimuat,
+                    # agar tidak hilang dari kartu sumber setelah penarikan.
                     source.last_run_message = (
-                        f"Dipindai: {session.pages_visited} halaman, {session.candidates_total} PDF. "
+                        f"Dipindai: {session.pages_visited} halaman, {session.candidates_total} PDF "
+                        f"(baru {session.candidates_new}, sudah ada {session.candidates_existing}, "
+                        f"mungkin ada {session.candidates_uncertain}). "
                         f"Ditarik ({session.destination.value if session.destination else '-'}): "
                         f"{job.success_count} berhasil, {job.duplicate_count} duplikat, {job.failed_count} gagal."
                     )
