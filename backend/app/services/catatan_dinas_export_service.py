@@ -562,10 +562,11 @@ def build_catatan_dinas_data(
     lampiran = payload.lampiran or settings.cd_default_lampiran
     hal = payload.hal or resolve_default_hal(judul_draf)
 
-    if payload.tanggal:
-        tanggal_str = format_tanggal_indonesia(payload.tanggal)
-    else:
-        tanggal_str = settings.cd_placeholder_tanggal
+    # Tanggal kosong = tanggal hari ini (WIB), sama dengan Draft Tanggapan PoV (UAT 4.13). Helper PoV diimpor
+    # di sini karena modul PoV mengimpor modul ini (hindari impor melingkar).
+    from app.services.tanggapan_pov_export_service import tanggal_bawaan_hari_ini
+
+    tanggal_str = format_tanggal_indonesia(payload.tanggal or tanggal_bawaan_hari_ini())
 
     identitas_rows = [
         ("Yth.", yth),

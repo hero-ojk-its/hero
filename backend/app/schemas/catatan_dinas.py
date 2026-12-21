@@ -113,7 +113,7 @@ class CatatanDinasExportIn(IsianKopNaskahDinas):
     sifat: Optional[str] = None
     lampiran: Optional[str] = None
     hal: Optional[str] = None
-    tanggal: Optional[date] = None
+    tanggal: Optional[date] = Field(None, description="Tanggal Catatan Dinas (YYYY-MM-DD); kosong = tanggal hari ini (WIB)")
     unit_peminta: Optional[str] = None
     nomor_nd: Optional[str] = None
     tanggal_nd: Optional[date] = None
