@@ -420,7 +420,7 @@ class LaporanTanggapan:
         return asdict(self)
 
 
-_ISTILAH = {"konflik": "Kontradiktif", "duplikasi": "Tumpang Tindih", "memperjelas": "Selaras / Melengkapi",
+_ISTILAH = {"konflik": "Kontradiktif", "duplikasi": "Tumpang Tindih", "memperjelas": "Melengkapi",
             "menggantikan": "Menggantikan", "pasal_baru": "Pasal Baru"}
 
 

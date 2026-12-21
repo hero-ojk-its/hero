@@ -279,6 +279,11 @@ def mirror(settings: Settings, *, dsn: str | None = None, limit: int | None = No
                 existing = cat.exists(rec.sha256)
                 if existing is not None:
                     doc_id = existing["doc_id"]
+                    # ``upsert_document`` mempertahankan tahun lama bila yang baru kosong, sehingga
+                    # tahun yang dulu salah terbaca tidak hilang walau draf sudah diekstraksi ulang
+                    # (UAT 2.4). Hanya draf: tahun korpus ikut membentuk kunci graf.
+                    if rec.metadata.status == "rancangan" and existing["year"] != rec.metadata.year:
+                        cat.set_year(doc_id, rec.metadata.year)
                 st.map_document(bid, doc_id, rec.sha256, versi_backend(d.get("extracted_at"), d.get("updated_at")))
 
                 page_map = pages.get(bid, {})

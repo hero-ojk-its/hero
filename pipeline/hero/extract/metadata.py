@@ -568,7 +568,11 @@ def extract_metadata(
 
     md.year = year or (md.issued_date.year if md.issued_date else None)
     if md.year is None:
-        cands = [int(y) for y in RE_YEAR.findall(head)]
+        # Hanya dari bagian kepala SEBELUM preambul: tahun di Menimbang/Mengingat milik
+        # peraturan yang dirujuk. Rancangan ber-"NOMOR … TAHUN …" dulu terbaca "Tahun 2004"
+        # dari UU di Mengingat (UAT 2.4). Tak tertulis → None, tidak ditebak.
+        pre = _PREAMBLE.search(identity)
+        cands = [int(y) for y in RE_YEAR.findall(identity[:pre.start()] if pre else identity)]
         md.year = max(cands) if cands else None
 
     md.effective_date = _extract_effective_date(text, md.issued_date) if text else None

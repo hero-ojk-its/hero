@@ -408,7 +408,7 @@ def test_selaras_melengkapi_topik_sama_tidak_bertentangan_tidak_mengulang():
     draft = ("Laporan insiden siber kepada Otoritas Jasa Keuangan disampaikan melalui aplikasi pelaporan "
              "daring dengan format sebagaimana tercantum dalam Lampiran.")
     label, _, why, _ = classify(draft, _art(lama), 0.55, False, CFG, semantik=0.7)
-    assert label == "memperjelas" and "selaras/melengkapi" in why
+    assert label == "memperjelas" and why.startswith("melengkapi:")
 
 
 def test_pencabutan_sebagian_hanya_pasal_yang_dicabut_menjadi_penggantian(tmp_path):
@@ -424,7 +424,7 @@ def test_pencabutan_sebagian_hanya_pasal_yang_dicabut_menjadi_penggantian(tmp_pa
 def test_label_tampilan_memakai_istilah_mitra():
     from hero.harmonisasi.engine import LABEL_TEXT
     assert LABEL_TEXT["konflik"] == "Kontradiktif" and LABEL_TEXT["duplikasi"] == "Tumpang Tindih"
-    assert LABEL_TEXT["memperjelas"] == "Selaras / Melengkapi"
+    assert LABEL_TEXT["memperjelas"] == "Melengkapi"
 
 
 def test_pihak_dibaca_dari_perihal_dengan_akronim_dan_payung():
@@ -544,3 +544,13 @@ def test_banding_tidak_pernah_tampak_sama():
     from hero.harmonisasi.engine import _banding
     assert _banding(0.6175, 0.62, "ambang ") == "0.618 < ambang 0.620"
     assert _banding(0.41, 0.62) == "0.41 < 0.62"
+
+
+def test_rekomendasi_memuat_semua_pasal_duplikasi():
+    # UAT 3.16: dulu dipotong di 6 pasal pertama tanpa keterangan.
+    from types import SimpleNamespace
+
+    from hero.harmonisasi.engine import recommendations
+    f = [SimpleNamespace(jenis="duplikasi", pasal_draft=f"Pasal {i}", pembanding=None) for i in range(1, 11)]
+    teks = " ".join(recommendations(f, []))
+    assert "10 pasal menduplikasi" in teks and all(f"Pasal {i}" in teks for i in range(1, 11))

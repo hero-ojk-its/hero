@@ -41,6 +41,7 @@ import {
 import { apiFetch, apiFetchBlob } from '../../lib/api';
 import type { DocumentTextResponse } from '../../lib/api';
 import RingkasanAiPanel from './RingkasanAiPanel';
+import RujukanPasal from './RujukanPasal';
 import AnalisaBreadcrumb from './AnalisaBreadcrumb';
 
 /**
@@ -354,6 +355,12 @@ export default function SummaryView({
       }
     }, 120);
   }, []);
+
+  // Label rujukan di Ringkasan: buka panel Naskah (tertutup secara bawaan) lalu lompat ke pasalnya
+  const handleRujukanRingkasan = useCallback((pasalStr: string) => {
+    setShowNaskahPanel(true);
+    handleJumpToPasal(pasalStr);
+  }, [handleJumpToPasal]);
 
   // 5. Handler Membuka Modal Detail Pasal dari Key Takeaways
   const handleOpenPasalModal = useCallback((pasalStr: string) => {
@@ -808,6 +815,20 @@ export default function SummaryView({
     };
   }, [activeData, docStatus]);
 
+  // Butir ringkasan disimpan sebagai teks bersih; peta ini mengembalikan pasal asalnya (UAT 2.4)
+  const rujukanTeks = useMemo(() => {
+    const peta = new Map<string, string[]>();
+    const tambah = (teks: string, pasal: string[]) => {
+      const kunci = cleanPasalRefs(teks);
+      if (kunci && pasal.length > 0) peta.set(kunci, [...(peta.get(kunci) ?? []), ...pasal]);
+    };
+    for (const p of activeData?.poin_utama ?? []) {
+      if (p.pasal) tambah(p.teks || p.poin || '', [p.pasal]);
+    }
+    for (const r of activeData?.ringkasan ?? []) tambah(r.kalimat, r.rujukan ?? []);
+    return peta;
+  }, [activeData]);
+
   // Ekstraksi laporan terstruktur (Hanya tampilkan bagian yang memiliki data)
   const structuredSections = useMemo(() => {
     if (!structuredSummary) return [];
@@ -959,7 +980,10 @@ export default function SummaryView({
               {displayedKwj.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5 bg-white/80 p-3 rounded-lg border border-gray-200/80">
                   <span className="w-1.5 h-1.5 rounded-full bg-gray-500 mt-2 shrink-0" />
-                  <span>{item}</span>
+                  <div>
+                    {item}
+                    <RujukanPasal rujukan={rujukanTeks.get(item)} onJump={handleRujukanRingkasan} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -991,7 +1015,10 @@ export default function SummaryView({
             {pel.map((item, idx) => (
               <li key={idx} className="flex items-start gap-2.5 bg-white/80 p-3 rounded-lg border border-gray-200/80">
                 <span className="w-1.5 h-1.5 rounded-full bg-gray-500 mt-2 shrink-0" />
-                <span>{item}</span>
+                <div>
+                    {item}
+                    <RujukanPasal rujukan={rujukanTeks.get(item)} onJump={handleRujukanRingkasan} />
+                  </div>
               </li>
             ))}
           </ul>
@@ -1017,7 +1044,10 @@ export default function SummaryView({
               {displayedSnk.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5 bg-white/80 p-3 rounded-lg border border-gray-200/80">
                   <span className="w-1.5 h-1.5 rounded-full bg-gray-500 mt-2 shrink-0" />
-                  <span>{item}</span>
+                  <div>
+                    {item}
+                    <RujukanPasal rujukan={rujukanTeks.get(item)} onJump={handleRujukanRingkasan} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -1056,7 +1086,10 @@ export default function SummaryView({
               {displayedPcb.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5 bg-white/80 p-3 rounded-lg border border-gray-200/80">
                   <span className="w-1.5 h-1.5 rounded-full bg-gray-500 mt-2 shrink-0" />
-                  <span>{item}</span>
+                  <div>
+                    {item}
+                    <RujukanPasal rujukan={rujukanTeks.get(item)} onJump={handleRujukanRingkasan} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -1088,7 +1121,10 @@ export default function SummaryView({
             {msb.map((item, idx) => (
               <li key={idx} className="flex items-start gap-2.5 bg-white/80 p-3 rounded-lg border border-gray-200/80">
                 <span className="w-1.5 h-1.5 rounded-full bg-gray-500 mt-2 shrink-0" />
-                <span>{item}</span>
+                <div>
+                    {item}
+                    <RujukanPasal rujukan={rujukanTeks.get(item)} onJump={handleRujukanRingkasan} />
+                  </div>
               </li>
             ))}
           </ul>
@@ -1097,7 +1133,7 @@ export default function SummaryView({
     }
 
     return list;
-  }, [structuredSummary, isKewajibanExpanded, isSanksiExpanded, isPencabutanExpanded]);
+  }, [structuredSummary, rujukanTeks, handleRujukanRingkasan, isKewajibanExpanded, isSanksiExpanded, isPencabutanExpanded]);
 
   // Perhitungan Kategori Key Takeaways
   const categoryCounts = useMemo(() => {
@@ -1616,6 +1652,7 @@ export default function SummaryView({
                       ai={activeData.ai}
                       ringkasanAi={activeData.ringkasan_ai}
                       modeDipakai="ai"
+                      onJumpToPasal={handleRujukanRingkasan}
                     />
                   ) : structuredSections.length > 0 ? (
                     /* Kondisi B: Mode Deterministik (atau fallback saat AI mati/gagal) -> Tampilkan 8 Kelompok Terstruktur */

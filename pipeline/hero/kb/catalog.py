@@ -499,6 +499,11 @@ class Catalog:
             conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
         return row["stored_path"]
 
+    def set_year(self, doc_id: str, year: int | None) -> None:
+        """Tetapkan tahun apa adanya, termasuk mengosongkannya (upsert tidak bisa)."""
+        self.conn.execute("UPDATE documents SET year = ? WHERE doc_id = ?", (year, doc_id))
+        self.conn.commit()
+
     def rename_source(self, doc_id: str, source_name: str) -> None:
         """Correct a document's ``source_name`` label without touching its
         content — for when an ad-hoc run's label (``"api-test"``) turns out
