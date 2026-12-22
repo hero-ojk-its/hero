@@ -160,7 +160,7 @@ def test_u04_hasil_lolos_guard_url_dan_adapter(dns_tiruan):
 
 def test_u05_simpan_dan_ubah_sumber_dinormalisasi(client, db_session: Session, dns_tiruan):
     resp = client.post("/api/v1/scraping-sources/", json={
-        "name": "Regulasi OJK Rekaan U05", "url": "https://ojk.go.id/id/regulasi/*",
+        "name": "Regulasi OJK Rekaan U05", "url": "https://ojk.go.id/id/regulasi/",
         "source_type": "situs_web", "crawl_depth": 1,
     })
     assert resp.status_code == 201, resp.text
@@ -169,16 +169,21 @@ def test_u05_simpan_dan_ubah_sumber_dinormalisasi(client, db_session: Session, d
 
     # URL yang sama dalam bentuk lain dianggap duplikat (sudah default.aspx)
     dup = client.post("/api/v1/scraping-sources/", json={
-        "name": "Regulasi OJK Rekaan U05 Kembar", "url": "https://ojk.go.id/id/regulasi/",
+        "name": "Regulasi OJK Rekaan U05 Kembar", "url": "https://ojk.go.id/id/regulasi",
         "source_type": "situs_web", "crawl_depth": 1,
     })
     assert dup.status_code == 400
     assert "sudah terdaftar" in dup.json()["detail"]
 
-    # ubah ke situs lain berakhiran /* -> bintang dibuang
+    # ubah ke situs lain berakhiran `*` tanpa garis miring -> bintang dibuang
+    ubah = client.patch(f"/api/v1/scraping-sources/{sid}", json={"url": "https://contoh-rekaan.go.id/dokumen*"})
+    assert ubah.status_code == 200, ubah.text
+    assert ubah.json()["url"] == "https://contoh-rekaan.go.id/dokumen"
+
+    # UAT 1.10 opsi A-1a: akhiran `/*` disimpan apa adanya
     ubah = client.patch(f"/api/v1/scraping-sources/{sid}", json={"url": "https://contoh-rekaan.go.id/dokumen/*"})
     assert ubah.status_code == 200, ubah.text
-    assert ubah.json()["url"] == "https://contoh-rekaan.go.id/dokumen/"
+    assert ubah.json()["url"] == "https://contoh-rekaan.go.id/dokumen/*"
 
     # URL yang sudah benar tidak berubah
     ubah = client.patch(f"/api/v1/scraping-sources/{sid}", json={"url": "https://ojk.go.id/id/regulasi/default.aspx"})
