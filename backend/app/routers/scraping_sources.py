@@ -5,7 +5,7 @@ Router: /api/v1/scraping-sources
 import logging
 from pathlib import Path
 from typing import List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -56,6 +56,15 @@ def _get_allowed_source_roots() -> List[Path]:
     return roots
 
 
+def _path_berakhiran_garis_bintang(url: str) -> bool:
+    """UAT 1.10 opsi A-1a: True bila path URL berakhiran `/*` (tidak berlaku untuk `…/x*` atau `…/**`)."""
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return False
+    return path.endswith("/*")
+
+
 def _validate_source_url_by_type(url_str: str, source_type: JenisSumber) -> str:
     """Validasi URL / jalur berdasarkan jenis sumber."""
     if not url_str or not url_str.strip():
@@ -74,24 +83,31 @@ def _validate_source_url_by_type(url_str: str, source_type: JenisSumber) -> str:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Format URL salah: {str(err)}",
             )
-        # Akhiran `/*` dibuang; halaman regulasi OJK diarahkan ke halaman daftar default.aspx.
+        # Akhiran `*` dibuang; halaman regulasi OJK diarahkan ke halaman daftar default.aspx.
         url_rapi, catatan_url = normalisasi_url_sumber(valid_url)
+        # UAT 1.10 opsi A-1a: alamat yang path-nya berakhiran `/*` disimpan APA ADANYA sebagai sumber sendiri
+        # (boleh berdampingan dengan sumber hasil normalisasinya, mis. default.aspx). Pengecualian HANYA untuk
+        # akhiran `/*`; `…/x*`, `…/id/regulasi`, `…/id/regulasi/` tetap dinormalisasi. Pemindaian tetap memakai
+        # URL hasil normalisasi (scan_service.start_scan), jadi SSRF diperiksa untuk kedua URL di bawah.
+        simpan_apa_adanya = _path_berakhiran_garis_bintang(valid_url)
+        url_disimpan = valid_url if simpan_apa_adanya else url_rapi
         if catatan_url:
             logger.info(
-                "[Sumber] URL '%s' dinormalisasi menjadi '%s': %s.",
+                "[Sumber] URL '%s' %s '%s': %s.",
                 url_untuk_log(valid_url),
+                "disimpan apa adanya (akhiran /*), dipindai sebagai" if simpan_apa_adanya else "dinormalisasi menjadi",
                 url_untuk_log(url_rapi),
                 catatan_url,
             )
-            valid_url = url_rapi
         try:
-            guard_url(valid_url, allow_private=settings.crawl_allow_private_networks)
+            for url_cek in dict.fromkeys((url_rapi, url_disimpan)):
+                guard_url(url_cek, allow_private=settings.crawl_allow_private_networks)
         except BlockedUrlError as bue:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Alamat URL tidak diizinkan demi keamanan (SSRF): {bue}",
             )
-        return valid_url
+        return url_disimpan
 
     elif source_type == JenisSumber.folder_lokal:
         try:

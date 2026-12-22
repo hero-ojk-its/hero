@@ -3,6 +3,8 @@ tests/test_uat_1_10_sumber_kembar.py
 UAT Fase 1 No 1.10 (opsi B): menambah sumber https://ojk.go.id/id/regulasi/* ditolak karena alamatnya kembar
 dengan sumber OJK yang sudah ada. Aturan kembar TIDAK berubah; yang berubah hanya pesan penolakannya, yang kini
 mengarahkan pengguna ke sumber yang sudah ada (ID + nama + tab tempat menjalankan/mengubahnya).
+Sejak opsi A-1a, alamat berakhiran `/*` disimpan apa adanya (tes di test_uat_1_10_a1a_sumber_bintang.py); pesan opsi B
+tetap berlaku untuk alamat lain yang kembar, termasuk `/*` yang sama persis.
 
 Kontrak yang dijaga: HTTP 400, `detail` tetap berupa string, memuat "sudah terdaftar" (dibaca SourceFormModal dan
 RealSyncTab.isAlreadyRegisteredUrlError) dan "ID <angka>" pertama = ID sumber yang ada
@@ -47,9 +49,10 @@ def test_k01_url_kembar_pesan_mengarah_ke_sumber_yang_ada(client, db_session: Se
     assert ada["url"] == DEFAULT_ASPX
     jumlah_sebelum = db_session.query(ScrapingSource).count()
 
-    # Skenario lembar uji 1.10: nama "Uji DPEA", alamat berakhiran /*
+    # Alamat tanpa bintang tetap dinormalisasi ke default.aspx sehingga kembar. (Alamat berakhiran /* sejak
+    # UAT 1.10 opsi A-1a disimpan apa adanya sebagai sumber sendiri: lihat test_uat_1_10_a1a_sumber_bintang.py.)
     resp = client.post("/api/v1/scraping-sources/", json={
-        "name": "Uji DPEA", "url": "https://ojk.go.id/id/regulasi/*",
+        "name": "Uji DPEA", "url": "https://ojk.go.id/id/regulasi",
         "source_type": "situs_web", "crawl_depth": 1,
     })
 
